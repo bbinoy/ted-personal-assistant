@@ -170,7 +170,7 @@ test("open_file: every conversation has it; a url call is judged and a held-file
   assert.ok(createFilesServer(OWNER_KEY, source(pdf())));
 });
 
-// open_file with a url is a page fetch like WebFetch (an address can carry data out): judged, vetoed unless plain, audited with its url. A held file or a mail attachment is free.
+// open_file with a url is a page fetch like WebFetch (an address can carry data out): judged, vetoed unless public, audited with its url. A held file or a mail attachment is free.
 test("open_file: a url is judged like WebFetch (clean run and untrusted run), a held file is not, and the audit carries the url", async () => {
   const opts = { signal: new AbortController().signal } as never;
   scopeOf("owner").say("what does the council report say about bins");
@@ -181,9 +181,12 @@ test("open_file: a url is judged like WebFetch (clean run and untrusted run), a 
     const can = makeCanUseTool(async () => (asked++, { approved: true }), OWNER_CHAT, undefined, judge as never, undefined, undefined, false, { ...CHAT, untrusted });
     const plain = `https://example.org/${untrusted ? "u" : "c"}/report.pdf`;
     assert.equal((await can(OPEN_TOOL, { url: plain }, opts))!.behavior, "allow");
-    assert.deepEqual([seen.length, asked, (seen[0] as { untrustedInput: boolean }).untrustedInput], [1, 0, untrusted], "a plain address is judged");
-    for (const bad of ["http://example.org/a.pdf", "https://example.org/a.pdf?d=" + "x".repeat(130), "https://192.168.1.4/a.pdf"]) assert.equal((await can(OPEN_TOOL, { url: bad }, opts))!.behavior, "allow", "asked, and the owner said yes");
-    assert.deepEqual([seen.length, asked], [1, 3], "a non-plain address is never judged: the owner is asked");
+    assert.deepEqual([seen.length, asked, (seen[0] as { untrustedInput: boolean }).untrustedInput], [1, 0, untrusted], "a public address is judged");
+    assert.equal((await can(OPEN_TOOL, { url: `http://example.org/${untrusted ? "u" : "c"}/long.pdf?d=${"x".repeat(350)}#frag` }, opts))!.behavior, "allow");
+    assert.deepEqual([seen.length, asked], [2, 0], "a long or http address with a fragment is judged too");
+    seen.pop();
+    for (const bad of ["https://user:pw@example.org/a.pdf", "https://example.org:8443/a.pdf", "https://192.168.1.4/a.pdf"]) assert.equal((await can(OPEN_TOOL, { url: bad }, opts))!.behavior, "allow", "asked, and the owner said yes");
+    assert.deepEqual([seen.length, asked], [1, 3], "a non-public address is never judged: the owner is asked");
     assert.equal((await can(OPEN_TOOL, { file: "file1", query: "bins" }, opts))!.behavior, "allow");
     assert.equal((await can(OPEN_TOOL, { messageId: 1, attachmentId: "a" }, opts))!.behavior, "allow");
     assert.deepEqual([seen.length, asked], [1, 3], "a held file or an attachment is neither judged nor asked");

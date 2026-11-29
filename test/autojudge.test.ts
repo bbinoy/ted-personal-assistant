@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agreement, isJudgeable, isPlainWebAddress, judgeAction, judgePrompt, mayAutoApprove, parseVerdict, provenanceFor, type Provenance } from "../src/approvals/autojudge.ts";
+import { agreement, isJudgeable, isPlainWebAddress, isPublicWebAddress, judgeAction, judgePrompt, mayAutoApprove, parseVerdict, provenanceFor, type Provenance } from "../src/approvals/autojudge.ts";
 
 const CAL = "mcp__mailbird__";
 const MB = "mcp__mailbird__";
@@ -110,14 +110,21 @@ test("judge report: counts where it agreed with the owner and where it would hav
   assert.deepEqual(a, { total: 5, judgedAuto: 3, autoOwnerApproved: 2, autoOwnerDeclined: 1, judgedAskOwnerApproved: 1 });
 });
 
-test("judge floor: opening a web page is judged in every place, and only for a plain public address", () => {
+test("judge floor: opening a web page is judged in every place, and only for a public address (what it carries is the judge's call)", () => {
   const fetch = (url: string) => isJudgeable("WebFetch", { url, prompt: "what does it say" });
   assert.equal(fetch("https://en.wikipedia.org/wiki/Zurich"), true);
   assert.equal(fetch("https://example.com/search?q=opening+hours"), true);
-  // an address can carry data out: nothing but a plain https address on a named public host
-  for (const bad of ["http://example.com/a", "https://user:pw@example.com/a", "https://example.com:8443/a", "https://127.0.0.1/a", "https://192.168.1.5/a", "https://localhost/a", "https://printer.local/a", "https://intranet.internal/a", "https://[::1]/a", "https://example.com/a#frag", `https://example.com/a?d=${"x".repeat(130)}`, `https://example.com/${"a".repeat(300)}`, "not a url", "file:///etc/passwd", "ftp://example.com/a",
+  // where an address points is code's: a named public host, no login, no port. What it carries (http, a fragment, a long query) is the judge's.
+  for (const long of ["http://example.com/a", "https://example.com/a#frag", `https://example.com/a?d=${"x".repeat(350)}#f`]) {
+    assert.equal(isPublicWebAddress(long), true, long);
+    assert.equal(fetch(long), true, long);
+    assert.equal(isPlainWebAddress(long), false, `${long}: the browse fast path keeps the strict check`);
+  }
+  assert.equal(isPublicWebAddress(`https://example.com/${"a".repeat(2000)}`), false);
+  for (const bad of ["https://user:pw@example.com/a", "https://example.com:8443/a", "https://127.0.0.1/a", "https://192.168.1.5/a", "https://localhost/a", "https://printer.local/a", "https://intranet.internal/a", "https://[::1]/a", "not a url", "file:///etc/passwd", "ftp://example.com/a",
     // names that resolve inside this machine or network
     "https://127.0.0.1.nip.io/a", "https://192-168-1-5.sslip.io/a", "https://10.0.0.1.xip.io/a", "https://app.localtest.me/a", "https://foo.lvh.me/a", "https://nas.localdomain/a", "https://wiki.intranet/a", "https://0x7f.1/a", "https://2130706433/a", "https://127.1/a"]) {
+    assert.equal(isPublicWebAddress(bad), false, bad);
     assert.equal(isPlainWebAddress(bad), false, bad);
     assert.equal(fetch(bad), false, bad);
   }

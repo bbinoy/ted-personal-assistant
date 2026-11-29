@@ -30,10 +30,10 @@ export interface Verdict {
 }
 
 // The floor, set in code. Whether an action may be judged AT ALL: a veto per action (isJudgeable). The vetoes are data the tool modules bring (src/modules:
-// calendar events for the owner alone, a mail nobody can be named for, the plain-address check for a page, sharing, stopping a tenant); this file reads them.
+// calendar events for the owner alone, a mail nobody can be named for, the public-address check for a page, sharing, stopping a tenant); this file reads them.
 
-// Opening a web page: only a plain public https address may be judged (webaddress.ts). Re-exported, the tests and the browse rules read it from here.
-export { isPlainWebAddress,  } from "../policy/webaddress.ts";
+// Opening a web page: only an address on a named public host (no login, port, IP or local name) may be judged (webaddress.ts). Re-exported, the tests and the browse rules read it from here.
+export { isPlainWebAddress, isPublicWebAddress } from "../policy/webaddress.ts";
 
 // Pure: is there anything the floor forbids judging? The tool's module says which of its actions are never judged (handing a file to other people, stopping or
 // deleting a tenant) and which need a check on the call itself. `view` is the call as mailView() reads it (permissions.ts reads the draft back for a send).

@@ -66,6 +66,10 @@ export function whenOf(input: Record<string, unknown>): string | undefined {
 // Free text the owner is being asked to approve (an email body, event notes) gets more room.
 const LONG_TEXT = new Set(["body", "description", "message", "text", "content", "markdownBody"]);
 
+// An address is shown whole: the judge and the owner decide on what it carries, so it is not clipped short.
+const URL_KEYS = new Set(["url", "href", "link"]);
+const MAX_URL = 2000;
+
 // Shape of an attendee/recipient object: shown as just its address. Anything else is shown whole.
 const PERSON_KEYS = new Set(["email", "address", "name", "displayName", "responseStatus", "optional"]);
 
@@ -77,7 +81,7 @@ function show(key: string, value: unknown): string {
     if (typeof id === "string" && Object.keys(o).every((k) => PERSON_KEYS.has(k))) return clip(id, 200);
     return clip(JSON.stringify(value), 300);
   }
-  return clip(String(value), LONG_TEXT.has(key) ? MAX_SHOWN : 200);
+  return clip(String(value), LONG_TEXT.has(key) ? MAX_SHOWN : URL_KEYS.has(key) ? MAX_URL : 200);
 }
 
 function humanise(tool: string): string {
