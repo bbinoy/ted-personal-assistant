@@ -176,7 +176,8 @@ async function renderCall(conversation: string | undefined, tool: string, input:
     if (!view || (view.action !== "forward" && view.to.length === 0)) return { unreadable: true };
     description = describeCall(tool, input, view);
   }
-  if (!own?.payment && !own?.description) description += await objectLines(conversation ?? UNSCOPED_KEY, tool, input);
+  // The code facts (what the call notifies, bin or permanent, tasks) are part of the one text every reader gets: the judge, the question writer and its check, the hash and a grant.
+  if (!own?.payment && !own?.description) description += (await objectLines(conversation ?? UNSCOPED_KEY, tool, input)) + notifyNote(tool, input) + tasksNote(tool, conversation ?? UNSCOPED_KEY);
   return { description, view };
 }
 
@@ -330,7 +331,7 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     const typed = outside.filter((a) => mentions(typedAtStart, a));
     if (outside.length) log(tool, "judge-fact", source, { reason: "recipients-outside", recipients: outside.length });
     if (settings.autoApprove !== "off" && provenance && !g?.payment && (g?.kind !== "ask" || g.judge === true) && (g?.judge === true || isJudgeable(tool, input, view))) {
-      judged = await judge({ description: description + notifyNote(tool, input) + tasksNote(tool, conversation), provenance, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, ...(reached && isUntrusted() ? { outside, typed } : {}) });
+      judged = await judge({ description, provenance, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, ...(reached && isUntrusted() ? { outside, typed } : {}) });
       if (declinedMs !== undefined && judged.decision !== "ask") {
         judgeSaid = judged.decision;
         judged = { decision: "ask", reason: judged.reason };

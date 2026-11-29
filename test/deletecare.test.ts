@@ -99,9 +99,9 @@ test("through the permission path: classify asks, the judge sees the care line, 
 });
 
 test("the judge's prompt: a delete is judged by bin and reach, not by who made it; never fix", () => {
-  assert.match(SYSTEM, /Deleting is judged by reversibility and reach, not by who made the thing/);
-  assert.match(SYSTEM, /"Delete:" line written by code/);
-  assert.match(SYSTEM, /Any other permanent delete is ask/);
+  assert.match(SYSTEM, /Deleting \(a calendar event, a draft, a page to the bin\) is auto when the run has a sensible reason/);
+  assert.match(SYSTEM, /"Delete:" line is written by code/);
+  assert.doesNotMatch(SYSTEM, /Any other permanent delete is ask|irreversible loss \(deleting/);
   assert.match(SYSTEM, /Never choose fix for a delete\./);
   assert.ok(!/Created by the assistant/.test(SYSTEM));
 });
