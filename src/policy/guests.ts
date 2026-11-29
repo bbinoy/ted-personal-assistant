@@ -34,12 +34,21 @@ export function peopleIn(v: unknown, depth = 0): string[] {
   if (!v || typeof v !== "object") return [];
   return Object.entries(v).flatMap(([k, x]) => (isPeopleKey(k) ? texts(x) : peopleIn(x, depth + 1)));
 }
-export const namesNoGuests = (input: Record<string, unknown>): boolean => !namesPeople(input);
+
+// The fields of a call that ask the calendar to email people, as "key=value", whatever the connector calls them: notifyAttendees / sendNotifications true, sendUpdates "all" or
+// "externalOnly", notificationLevel anything but "NONE". A flag set to false, "none" or "NONE" asks for nothing. ONE reader: the "Notifies:" line and the delete veto use it.
+const asks = (k: string, v: unknown): boolean => {
+  const t = String(v).trim().toLowerCase();
+  return /^(notifyAttendees|sendNotifications)$/i.test(k) ? t === "true" : /^(sendUpdates|send_updates)$/i.test(k) ? t === "all" || t === "externalonly" : /^notificationLevel$/i.test(k) ? t !== "" && t !== "none" && t !== "false" : false;
+};
+const notifyFields = (input: Record<string, unknown>): string[] => Object.entries(input).filter(([k, v]) => asks(k, v)).map(([k, v]) => `${k}=${String(v).slice(0, 40)}`);
+export const asksToNotify = (input: Record<string, unknown>): boolean => notifyFields(input).length > 0;
+// Would this call email anyone: it names guests or asks to notify. A delete that does is the person's call (the judge never sees it).
+export const reachesPeople = (input: Record<string, unknown>): boolean => namesPeople(input) || asksToNotify(input);
 
 // Pure: for a calendar write, one line for the judge (not the owner) saying whether this call names guests or asks for notifications. It only reads the call's own
 // arguments (a flag set to false asks for nothing); whether an existing event has guests is not known here.
-const NOTIFY_FIELD = /^(notificationLevel|sendUpdates|send_updates|sendNotifications|notifyAttendees|confirm)$/i;
 export function notifyLine(input: Record<string, unknown>): string {
-  const notify = Object.entries(input).filter(([k, v]) => NOTIFY_FIELD.test(k) && v !== false && String(v).toLowerCase() !== "false").map(([k, v]) => `${k}=${String(v).slice(0, 40)}`);
+  const notify = notifyFields(input);
   return `\nNotifies: ${namesPeople(input) ? "this call names guests" : "this call names no guests"}${notify.length ? `; ${notify.join(", ")}` : "; this call asks for no notifications"} (guests already on an existing event are not shown here)`;
 }

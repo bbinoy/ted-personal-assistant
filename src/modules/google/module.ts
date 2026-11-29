@@ -1,4 +1,4 @@
-import { namesNoGuests, notifyLine } from "../../policy/guests.ts";
+import { notifyLine, reachesPeople } from "../../policy/guests.ts";
 import { DELETE_CONFIRM } from "../../policy/neverallowed.ts";
 import { nativeView } from "../../policy/mailview.ts";
 import { archiveGate } from "../archivecap.ts";
@@ -72,7 +72,7 @@ export const googleModule: ToolModule = {
     onDeny: (tool) => (tool.startsWith(GOOGLE_PREFIX) ? { withIds: true } : undefined),
     // A mail nobody can be named for is not judged; a calendar event is judged when it is created or changed, guests included, like a send (every answer to an
     // invite is the person's call; a delete that names guests is asked, never judged: judgeVeto below).
-    judgeVeto: { send: named, "calendar-write": (input) => ["create", "update"].includes(calendarAction(input)), [DELETE_CONFIRM]: namesNoGuests },
+    judgeVeto: { send: named, "calendar-write": (input) => ["create", "update"].includes(calendarAction(input)), [DELETE_CONFIRM]: (input) => !reachesPeople(input) },
     creates: (name, input) => (name === "manage_event" && calendarAction(input) === "create") || name === "draft_gmail_message",
     noFix: ["send"],
     judgeNote: { "calendar-write": notifyLine },
