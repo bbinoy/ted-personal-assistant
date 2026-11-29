@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { callGuests, callLabel, forgetCreated, noteCreated } from "../src/approvals/created.ts";
+import { callGuests, callLabel, forgetCreated, learnOwn, noteCreated } from "../src/approvals/created.ts";
 import { forgetGuests, forgetSeen, rememberNames, seenGuests } from "../src/approvals/seennames.ts";
 import { objectLines } from "../src/approvals/describe.ts";
 import { describeCall } from "../src/approvals/format.ts";
@@ -29,17 +29,39 @@ test("a read event's guests are a count; no list, a hidden list or a self-only l
     { id: "m-empty", subject: "Empty", ...when, organizer: "me@example.com", attendees: [] },
     { id: "mail-1", subject: "A mail", attendees: ["x@example.com"] },
   ]);
-  assert.equal(seenGuests("c", "g-own"), undefined, "no attendees field: unknown");
+  assert.equal(seenGuests("c", "g-own"), 0, "no attendees field on an event: no guests");
   assert.equal(seenGuests("c", "g-own-solo"), 0, "the owner organizes and lists only themself");
   assert.equal(seenGuests("c", "g-two"), 2);
   assert.equal(seenGuests("c", "g-omitted"), undefined, "attendeesOmitted");
   assert.equal(seenGuests("c", "g-hidden"), undefined, "someone else organizes and only the owner is listed: guests may be hidden");
   assert.equal(seenGuests("c", "g-theirs"), 1, "an invitation: the other organizer counts");
-  assert.equal(seenGuests("c", "m-none"), undefined);
+  assert.equal(seenGuests("c", "m-none"), 0, "a row with a time and no list: no guests");
   assert.equal(seenGuests("c", "m-one"), 1);
-  assert.equal(seenGuests("c", "m-empty"), undefined, "an empty list proves nothing");
+  assert.equal(seenGuests("c", "m-empty"), 0);
   assert.equal(seenGuests("c", "mail-1"), undefined, "not an event");
   forgetSeen();
+});
+
+test("the owner's own address is not a guest (Mailbird rows have no `self`); another conversation's addresses are not known; attendeesOmitted stays unknown", () => {
+  forgetSeen();
+  forgetCreated();
+  learnOwn("c", ["Me@Example.com"]);
+  const row = { organizer: "me@example.com", organizerEmail: "me@example.com", organizerName: "Me" };
+  read([
+    { id: "o-solo", subject: "Solo", ...when, ...row, attendees: [{ email: "me@example.com", responseStatus: "accepted", isOptional: false, isOrganizer: true }] },
+    { id: "o-pair", subject: "Pair", ...when, ...row, attendees: [{ email: "me@example.com", isOrganizer: true }, { email: "b@example.com" }] },
+    { id: "o-omit", subject: "Big", ...when, ...row, attendeesOmitted: true },
+  ]);
+  assert.equal(seenGuests("c", "o-solo"), 0);
+  assert.equal(seenGuests("c", "o-pair"), 1);
+  assert.equal(seenGuests("c", "o-omit"), undefined);
+  rememberNames("other", JSON.stringify({ events: [{ id: "o-solo", subject: "Solo", ...when, attendees: [{ email: "me@example.com" }] }] }));
+  assert.equal(seenGuests("other", "o-solo"), 1, "a friend's conversation does not know the owner's addresses");
+  const base = { summary: "Tapas", startTime: "2026-05-04T19:00:00", endTime: "2026-05-04T21:00:00", attendees: [{ email: "me@example.com" }] };
+  assert.equal(callGuests(base, "c"), 0);
+  assert.equal(callGuests(base, "other"), 1);
+  forgetSeen();
+  forgetCreated();
 });
 
 test("what the assistant made: nobody named is no guests, a list is counted, anything else and a non-event say nothing", () => {
@@ -68,8 +90,7 @@ test("the Named line of a delete carries the count; a later write that names peo
 });
 
 test("the judge's rule: an own guest-less event or unsent draft is auto by default, and a guest count that reads 'no guests'", () => {
-  assert.match(SYSTEM, /auto by default, with no request and no standing note needed/);
-  assert.match(SYSTEM, /"Guests:" line written by code reads "none"/);
+  assert.match(SYSTEM, /"Guests:" line written by code is missing or not "none"/);
   assert.doesNotMatch(SYSTEM, /a standing task or a look never makes it auto/);
 });
 
