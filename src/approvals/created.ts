@@ -45,12 +45,23 @@ export function idsInCall(input: Record<string, unknown>): string[] {
 // The guest count as its own line (never inside the Named line: a title could say anything), written by code; a count only, never a name.
 export const guestsLine = (n: number): string => `\nGuests: ${n === 0 ? "none" : n} (counted by code)`;
 
-// Pure. How many people a creating call invites: none when it names nobody, the length of its `attendees` list (the person themself, marked `self`, not counted), else unknown. Only an event (a call with a time) has guests.
-export function callGuests(input: Record<string, unknown>): number | undefined {
+// The person's own mail addresses per conversation (what the provider reports, read by the run's tool hook), so a count of guests can leave them out without an async call.
+// A conversation never reads another's: a friend's own addresses are not the owner's.
+const own = new Map<string, Set<string>>();
+export const learnOwn = (conversation: string, addresses: readonly string[]): void => void (addresses.length && own.set(conversation, new Set(addresses.map((a) => a.trim().toLowerCase()))));
+// An attendee that is the person themself: flagged `self`, or carrying one of their own addresses.
+export const isOwnAttendee = (conversation: string, a: unknown): boolean => {
+  if (!a || typeof a !== "object") return false;
+  const o = a as Record<string, unknown>;
+  return o.self === true || (typeof o.email === "string" && !!own.get(conversation)?.has(o.email.trim().toLowerCase()));
+};
+
+// Pure. How many people a creating call invites: none when it names nobody, the length of its `attendees` list (the person themself not counted), else unknown. Only an event (a call with a time) has guests.
+export function callGuests(input: Record<string, unknown>, conversation = ""): number | undefined {
   if (!whenOf(input)) return undefined;
   if (!namesPeople(input)) return 0;
   const a = input.attendees;
-  return Array.isArray(a) ? a.filter((x) => !(x && typeof x === "object" && (x as Record<string, unknown>).self === true)).length : undefined;
+  return Array.isArray(a) ? a.filter((x) => !isOwnAttendee(conversation, x)).length : undefined;
 }
 
 // Pure. What the creating call said the thing is: its title (summary, title, subject or name, wherever the call has one) and when it is, as in an approval text.
@@ -109,4 +120,4 @@ export function forgetCreatedGuests(conversation: string, ids: readonly string[]
   }
 }
 
-export const forgetCreated = (): void => seen.clear(); // tests
+export const forgetCreated = (): void => (seen.clear(), own.clear()); // tests
