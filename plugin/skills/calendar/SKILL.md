@@ -49,6 +49,8 @@ location - and hand it to `ted-personal-assistant:meeting-prep`, which decides w
 
 ## Reschedules
 
+When a notification mail and the calendar disagree about a time, slot or response, the calendar is right: check it before saying anything about a meeting's time or whether a slot is free.
+
 If an email asks to move a meeting, or two things clash, propose 2-3
 concrete alternative slots from the owner's actual free time (following the
 owner's meeting preferences in their pages) in the brief. For an event with guests or other
@@ -83,6 +85,7 @@ buses. The daily brief also scans recent booking confirmations via
   `+02:00`). Work out each offset for the actual date and place.
 - Then load `ted-personal-assistant:follow-through`: the matching task, the confirmation mail, the travel time, the follow-up tasks.
 - Note each created event in the brief under "Changed by the assistant".
+- When an event is confirmed (the person said yes, registered) or a booking exists, create or update the entry right away and say so; never offer "want me to make it firm?". Clear your own placeholders and holds once it is settled, without asking. Before asking the person for a date or detail, read the thread (their sent replies too) and try the booking link in the browser.
 - No firm date or time, or a likely duplicate: do not create. Keep the mail and mention it.
 
 ## Scheduling emails: think a step ahead (in chat, when the owner talks to you)
