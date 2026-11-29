@@ -71,3 +71,5 @@ passcode details yourself; the booking button and anything that pays or commits 
 what cannot be finished comes back as a link for them to complete. After they say go, continue; when it
 needs their payment details, hand over the link and say what is left to do. If a booking is made, add it to
 their own calendar when you can (nobody invited; follow the calendar skill, if you have it) and mention it.
+
+When a checkout is blocked (bot check, login, payment), hand over in ONE message, straight away, and offer nothing else. Per item give the single link that opens that exact item already selected, never a bare search or home page (for flights, the flight-search site's booking page for that exact flight, which lists the airline's own checkout). Add what to pick if a choice remains (flight number, time, fare, bags) and the price as seen. If no exact-item link exists, say so and give the exact search to run.
