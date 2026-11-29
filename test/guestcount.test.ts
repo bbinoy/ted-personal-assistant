@@ -101,3 +101,13 @@ test("a time zone or a key with a line break cannot start a line of its own", ()
   assert.equal(callLabel({ summary: "Tea", startTime: "2026-11-11T11:00:00", endTime: "2026-11-11T12:00:00", timeZone: forged })?.includes("\n"), false);
 });
 
+
+test("own addresses are learned only from a tool whose module can say whose they are: Mailbird's calendar reads, never a non-mail read", async () => {
+  const { mailToolsOf } = await import("../src/policy/toolmanifest.ts");
+  const { setAccountsReader } = await import("../src/modules/mailbird/module.ts");
+  setAccountsReader(async () => ["me@example.com"]);
+  assert.deepEqual(await mailToolsOf("mcp__mailbird__list_calendar_events", "mailbird")?.ownAddresses?.("owner"), ["me@example.com"]);
+  assert.equal(mailToolsOf("WebFetch", "mailbird"), undefined, "a non-mail read teaches nothing");
+  assert.equal(mailToolsOf("mcp__claude_ai_Notion__notion-fetch", "mailbird"), undefined);
+  setAccountsReader(undefined);
+});

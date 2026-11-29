@@ -22,7 +22,6 @@ import { routineNoteReply } from "../modules/tasks/routinelist.ts";
 import { builtinModule } from "../modules/builtin.ts";
 import { createsOf, entryFor, mailToolsOf } from "../policy/toolmanifest.ts";
 import { isReadTool } from "../policy/policy.ts";
-import { mailSlot } from "../modules/index.ts";
 import { forgetGuests } from "../approvals/seennames.ts";
 import { namesPeople } from "../policy/guests.ts";
 import { callGuests, callLabel, idsInResult, learnOwn, noteCreated } from "../approvals/created.ts";
@@ -151,7 +150,7 @@ export function buildOptions(approve: Approve, opts: RunOptions, resume: string 
         writeIndex(notes, new Date(), opts.memory?.zone); // a note changed: the index is code's, made again from the notes (whatever the model wrote there is replaced)
       }
     }
-    if (isReadTool(tool) || createsOf(tool, input)) learnOwn(conversation, (await (mailToolsOf(tool) ?? mailSlot())?.ownAddresses?.(conversation).catch(() => [])) ?? []); // (the provider caches them) so the guest counts leave the person out
+    if (isReadTool(tool) || createsOf(tool, input)) learnOwn(conversation, (await mailToolsOf(tool)?.ownAddresses?.(conversation).catch(() => [])) ?? []); // (the provider caches them) so the guest counts leave the person out
     if (createsOf(tool, input)) noteCreated(conversation, idsInResult(response), Date.now(), callLabel(input), callGuests(input, conversation)); // what the assistant made here, so a later delete of it can be told to the judge (created.ts)
     if (/^calendar-/.test(entryFor(tool)?.action ?? "") && namesPeople(input)) forgetGuests(conversation, input); // a write that names people on an event: its recorded guest count is stale
     void noteDone({ conv: conversation, run, source: auditSource(opts.kind), tool, input, response }); // the journal line of an action, with the why the permission layer recorded (core/events.ts)
