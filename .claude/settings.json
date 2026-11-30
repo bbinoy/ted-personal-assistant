@@ -18,7 +18,6 @@
     ],
     "deny": [
       "Read(/conversations/friend-*/**)",
-      "Read(/conversations/group-*/**)",
       "Read(/instance/**)",
       "Read(/state/**)",
       "Read(/memory/**)",
