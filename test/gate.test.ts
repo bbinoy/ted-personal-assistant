@@ -10,7 +10,7 @@ import { logTail, tailLine } from "../src/run/chattail.ts";
 import { clampCheck, lookState, lookWhy, wakeText } from "../src/conversation/ledger.ts";
 import { compactIfNeeded, findMessage, messagesSince, recordMessage, type Kind, type Sent } from "../src/core/messages.ts";
 import { conversationLines } from "../src/conversation/dream.ts";
-import { groupContext, groupLogFile } from "../src/conversation/groupstore.ts";
+import { groupContext, groupLogFile, setSponsor } from "../src/conversation/groupstore.ts";
 import { AuthError, RateLimitError } from "../src/tenants/errors.ts";
 import { settings } from "../src/core/settings.ts";
 import { dataPath } from "../src/core/state.ts";
@@ -194,6 +194,23 @@ test("gate: a look is shown the notes the caller already read, not a second read
   await askGateWith({ ...base, conv: owner(), notes: "- [scheduling] fun.md: given by the caller" }, io);
   assert.match(seen[0]!.prompt, /given by the caller/);
   assert.doesNotMatch(seen[0]!.system, /personality_notes/); // a private chat's gate is told no style
+});
+
+test("gate: a friend-sponsored group's gate is told the owner's style like any group's", async () => {
+  const note = join(convPaths(OWNER_CONV).notes, "style.md");
+  mkdirSync(dirname(note), { recursive: true });
+  writeFileSync(note, "- warm and folksy, few emoji\n");
+  try {
+    const seen: string[] = [];
+    const io = { query: ((p: any) => (seen.push(String(p.options.systemPrompt)), Object.assign((async function* () { yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_api_ms: 0 }; })(), { close() {} }))) as any };
+    const g = group("g-sponsored-style");
+    setSponsor("g-sponsored-style", "friend-1");
+    assert.ok(g.sponsor);
+    await askGateWith({ ...base, conv: g, notes: "x" }, io);
+    assert.match(seen[0]!, /warm and folksy/);
+  } finally {
+    rmSync(note, { force: true });
+  }
 });
 
 test("gate: a refused call (usage limit, expired login) is an error, not a quiet 'no'; any other empty answer is still 'no'", async () => {
