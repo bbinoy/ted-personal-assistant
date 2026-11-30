@@ -70,11 +70,11 @@ const ownerShape = (conv: Conversation, i: RunInputs): Shape => ({
   notes: { dir: conv.notesDir, zone: zoneOf(conv) },
 });
 
-// A group a friend sponsors is on her key and her ledger, or it does not run (never the owner's login in her place), and its persona is the owner's style notes as for any group.
+// A group a friend sponsors is on her key and her ledger, or it does not run (never the owner's login in her place).
 const groupShape = (conv: Conversation, i: RunInputs): Shape => {
   if (conv.sponsor && !i.apiKey) throw new Error("a friend's group run needs the instance API key");
   return {
-    systemPrompt: groupSystem({ style: conv.sponsor ? undefined : styleLines(i.now ?? new Date()), caps: capabilitiesOf(conv), looker: lookerOf(conv) }), // the owner's style notes are a group's
+    systemPrompt: groupSystem({ style: styleLines(i.now ?? new Date()), caps: capabilitiesOf(conv), looker: lookerOf(conv) }), // the owner's style page (tone and wording only) goes to every conversation but the owner's own, which has it as notes
     notes: { dir: conv.notesDir, zone: zoneOf(conv) },
     ...(conv.sponsor ? { sponsor: { id: conv.sponsor, apiKey: i.apiKey!, keyTag: createHash("sha256").update(i.apiKey!).digest("hex").slice(0, 8), ledger: friendConvId(conv.sponsor) } } : {}),
   };
@@ -89,7 +89,7 @@ const tenantShape = (conv: Conversation, i: RunInputs): Shape => {
   if (!apiKey) throw new Error("a tenant's run needs the instance API key"); // never a quiet fall back to the owner's login
   const caps = capabilitiesOf(conv);
   return {
-    systemPrompt: tenantSystem({ name: ctx.name, caps, looker: lookerOf(conv), timed: allows(conv, "heartbeat") && allows(conv, "wake"), language: ctx.language, persona: ctx.persona }),
+    systemPrompt: tenantSystem({ name: ctx.name, caps, looker: lookerOf(conv), timed: allows(conv, "heartbeat") && allows(conv, "wake"), style: styleLines(i.now ?? new Date()), language: ctx.language, persona: ctx.persona }),
     notes: { dir: ctx.notesDir, zone: zoneOf(conv) },
     tenant: {
       id: ctx.id,
