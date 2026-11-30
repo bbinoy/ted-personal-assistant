@@ -65,6 +65,14 @@ test("approval text: opening a web page shows the exact address", () => {
   assert.match(text, /Address: https:\/\/calendly\.com\/someone\/intro\?utm=a/);
 });
 
+test("approval text: a long address is shown whole, and open_file with a url is titled like a page fetch", () => {
+  const url = `https://links.example.com/c?u=${"a1b2".repeat(80)}#frag`;
+  assert.ok(describeCall("WebFetch", { url, prompt: "x" }).includes(`Address: ${url}`));
+  const text = describeCall("mcp__files__open_file", { url });
+  assert.match(text, /^🌐 Download a file/);
+  assert.ok(text.includes(`Address: ${url}`));
+});
+
 test("approval text: a send looks the same for every provider and always shows bcc, attachments and an empty recipient list", () => {
   const mailbird = describeCall("mcp__mailbird__send_message_now", { messageId: 1 }, { to: ["a@example.com"], cc: ["c@example.com"], bcc: ["b@example.com"], subject: "Hi", body: "Text", hasAttachments: true, attachments: ["tax.pdf", "mailbird://mcp/messages/1/attachments/2"] });
   assert.equal(mailbird, "✉️ Send email now\nTo: a@example.com\nCc: c@example.com\nBcc: b@example.com\nSubject: Hi\nAttachments: tax.pdf, mailbird://mcp/messages/1/attachments/2\n\nText");

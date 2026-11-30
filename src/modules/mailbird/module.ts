@@ -17,7 +17,7 @@ export const setDraftReader = (fn: typeof draftReader) => void (draftReader = fn
 let accountsReader: (() => Promise<readonly string[]>) | undefined;
 export const setAccountsReader = (fn: typeof accountsReader) => void (accountsReader = fn);
 
-const mail: MailSlot = {
+export const mail: MailSlot = {
   brief: { tool: () => `${MB}send_self_briefing`, how: () => "Deliver the full brief by email with the Mailbird send_self_briefing tool, exactly once, with the subject the skill names (never its default subject)." },
   chat: { skill: "ted-personal-assistant:mailbird", name: "Mailbird", find: "get_message with its id if you know it, else look in the drafts", send: "send_message_now with messageId and confirm true", edit: "update_draft" },
   readBack: async (kind, input) => {

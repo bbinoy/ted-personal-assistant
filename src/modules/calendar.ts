@@ -1,4 +1,4 @@
-import { namesPeople, notifyLine } from "../policy/guests.ts";
+import { notifyLine, reachesPeople } from "../policy/guests.ts";
 import { DELETE_CONFIRM } from "../policy/neverallowed.ts";
 import { rowsOf, type ModuleFloor, type ToolModule } from "./types.ts";
 
@@ -8,11 +8,10 @@ import { rowsOf, type ModuleFloor, type ToolModule } from "./types.ts";
 
 // The floor for events: a calendar write that names attendees, guests, invitees or recipients (whatever the field is called: attendees, attendeeEmails,
 // addedAttendees, addedAttendeeEmails, ...; guests.ts namesPeople) is judged like a mail send: in a run that read untrusted mail or pages, a guest the person's
-// words do not name is asked (permissions.ts). A delete that names guests or asks to notify them (notifyAttendees) would email a cancellation: never judged. An EXISTING
+// words do not name is asked (permissions.ts). A delete that names guests or asks to notify them (notifyAttendees, sendUpdates, notificationLevel) would email a cancellation: never judged. An EXISTING
 // event may have guests who would be emailed by an update even when the call names nobody, which is why the judge is told so in the Notifies line.
-const notifies = (input: Record<string, unknown>): boolean => namesPeople(input) || input.notifyAttendees === true || input.notifyAttendees === "true";
 export const calendarFloor = (create: string): ModuleFloor => ({
-  judgeVeto: { [DELETE_CONFIRM]: (input) => !notifies(input) }, // a delete that emails guests a cancellation: the owner's call
+  judgeVeto: { [DELETE_CONFIRM]: (input) => !reachesPeople(input) }, // a delete that emails guests a cancellation: the owner's call
   creates: (name) => name === create, // (its result's event id names it in a later question and the journal)
   noFix: ["calendar-respond"], // answering an invite is the owner's call, not a matter of wrong arguments
   judgeNote: { "calendar-write": notifyLine, [DELETE_CONFIRM]: notifyLine },

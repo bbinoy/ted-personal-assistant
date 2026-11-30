@@ -4,7 +4,7 @@ import { classify } from "../src/policy/policy.ts";
 import { isJudgeable, mayFix, notifyNote } from "../src/approvals/autojudge.ts";
 import { describeCall } from "../src/approvals/format.ts";
 import { entryFor, isFree } from "../src/policy/toolmanifest.ts";
-import { notifyLine } from "../src/policy/guests.ts";
+import { asksToNotify, notifyLine } from "../src/policy/guests.ts";
 import { OWNER_CHAT, OWNER_LOOK, GROUP_CHAT } from "./runkinds.ts";
 
 // Mailbird's calendar, contacts and folder tools (src/modules/mailbird/calendar.ts, module.ts) under the one floor every calendar has.
@@ -34,8 +34,16 @@ test("calendar: a delete that would email guests is never judged; the judge is t
   assert.equal(mayFix(`${MB}delete_calendar_event`, { input: { eventId: "e1" } }), false);
   assert.equal(mayFix(`${MB}respond_to_calendar_event`), false, "answering an invitation is the owner's call");
   assert.match(notifyNote(`${MB}create_calendar_event`, event), /names no guests; this call asks for no notifications/, "false flags ask for nothing");
-  assert.match(notifyNote(`${MB}create_calendar_event`, { ...event, attendees: [{ email: "guest@example.com" }], notifyAttendees: true, confirm: true }), /names guests; notifyAttendees=true, confirm=true/);
+  assert.match(notifyNote(`${MB}create_calendar_event`, { ...event, attendees: [{ email: "guest@example.com" }], notifyAttendees: true, confirm: true }), /names guests; notifyAttendees=true/);
   assert.match(notifyLine({ notifyAttendees: "false" }), /asks for no notifications/);
+  assert.match(notifyLine({ notificationLevel: "NONE", sendUpdates: "none" }), /asks for no notifications/, "NONE asks for nothing");
+  assert.match(notifyLine({ notificationLevel: "all" }), /notificationLevel=all/);
+  for (const n of [{ notificationLevel: "ALL" }, { notificationLevel: "EXTERNAL_ONLY" }, { sendUpdates: "all" }, { sendUpdates: "externalOnly" }, { sendNotifications: true }, { notifyAttendees: "true" }]) {
+    assert.equal(asksToNotify(n), true, JSON.stringify(n));
+    assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", ...n }), false, `a delete that ${JSON.stringify(n)} is never judged`);
+    assert.equal(isJudgeable("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e1", ...n }), false);
+  }
+  for (const n of [{ notificationLevel: "NONE" }, { sendUpdates: "none" }, { sendNotifications: false }]) assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", ...n }), true, JSON.stringify(n));
 });
 
 test("calendar: the question shows the event in its own zone, and only a flag that is on", () => {

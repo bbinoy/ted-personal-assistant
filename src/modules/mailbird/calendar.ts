@@ -1,6 +1,7 @@
 import { DELETE_CONFIRM } from "../../policy/neverallowed.ts";
 import { calendarFloor } from "../calendar.ts";
 import { rowsOf, type ToolModule } from "../types.ts";
+import { mail } from "./module.ts";
 
 // The calendar of Mailbird (MAIL_PROVIDER=mailbird), served by the same local MCP server as the mail, over every calendar account the owner has. A module of its own
 // because the connection is recorded as "calendar" (the calendar review, meeting prep and setup ask for it), while the mail is "mail"; which tools the model sees is
@@ -28,6 +29,7 @@ export const mailbirdCalendarModule: ToolModule = {
     [`${MB}delete_calendar_event`]: { icon: "🗑️", title: "Delete calendar event", labels: { eventId: "Event" } },
   },
   floor: calendarFloor("create_calendar_event"),
+  mailTools: mail, // the same server and accounts as the mail: whose addresses a calendar row may call its own (agentrun.ts learnOwn)
   skills: [{ name: "calendar", required: true }],
   setup: [{ file: "setup/calendars.md", label: "calendars (which to check, time zone)", needs: "calendar" }],
 };

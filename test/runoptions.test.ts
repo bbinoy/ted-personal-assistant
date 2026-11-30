@@ -1,7 +1,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,6 +21,7 @@ const { runFor, turnContext } = await import("../src/run/runoptions.ts");
 const { FIRST_CONTACT } = await import("../src/run/persona.ts");
 const { allRows } = await import("../src/policy/toolmanifest.ts");
 const { group, owner, tenant } = await import("../src/conversation/conversation.ts");
+const { setSponsor } = await import("../src/conversation/groupstore.ts");
 const { convPaths, OWNER_CONV } = await import("../src/core/convpaths.ts");
 
 const FIXTURE = new URL("./fixtures/run-options.json", import.meta.url);
@@ -120,6 +121,21 @@ test("run options: the owner's chat, a group and a tenant, for a message and for
   const y = leaves(stored);
   const drifted = Object.keys({ ...x, ...y }).filter((k) => x[k] !== y[k]).map((k) => k.replace(/\.(key|sha)$/, "")); // (a prompt is {key, sha}: name the key)
   assert.deepEqual(got, stored, `run options drifted from test/fixtures/run-options.json at: ${[...new Set(drifted)].join(", ")} (a deliberate change: SNAPSHOT_WRITE=1 npm test)`);
+});
+
+test("run options: a friend's chat and a friend-sponsored group get the owner's style block, like any group", () => {
+  const style = join(convPaths(OWNER_CONV).notes, "style.md");
+  mkdirSync(join(convPaths(OWNER_CONV).notes), { recursive: true });
+  writeFileSync(style, "- warm and folksy, few emoji\n");
+  try {
+    setSponsor("g-sponsored-run", bea.id);
+    for (const r of [runs.tenant(bea), runFor(group("g-sponsored-run"), "message", { apiKey: INSTANCE_KEY, now: NOW }), runs.group()]) {
+      assert.match(String(r.systemPrompt), /tone and wording only|personality, tone and wording/);
+      assert.match(String(r.systemPrompt), /warm and folksy/);
+    }
+  } finally {
+    rmSync(style, { force: true });
+  }
 });
 
 test("run options: what differs between the owner, a group and a tenant, and only that", () => {

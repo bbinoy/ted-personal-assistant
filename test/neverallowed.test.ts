@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isJudgeable, mayFix, notifyNote } from "../src/approvals/autojudge.ts";
-import { namesNoGuests, namesPeople } from "../src/policy/guests.ts";
+import { namesPeople } from "../src/policy/guests.ts";
 import { describeCall } from "../src/approvals/format.ts";
 import { DELETE_CONFIRM, destinationIsTrashOrSpam, NEVER_ACTIONS, nameIsNever, namesLocalFile } from "../src/policy/neverallowed.ts";
 import { sweepStaleRuns } from "../src/modules/browse/browse.ts";
@@ -241,7 +241,6 @@ test("guests: every field that names people counts, by token, in any case; remov
   ];
   for (const input of names) {
     assert.ok(namesPeople(input), JSON.stringify(input));
-    assert.equal(namesNoGuests(input), false);
     assert.equal(isJudgeable(`${CAL}delete_calendar_event`, { eventId: "e", ...input }), false, JSON.stringify(input));
     assert.match(notifyNote(`${CAL}create_calendar_event`, { summary: "s", ...input }), /this call names guests/, JSON.stringify(input));
     assert.equal(applyChanges(`${CAL}create_calendar_event`, { summary: "s", ...input }, [{ field: Object.keys(input)[0]!, value: "x@example.org" }]), undefined, "never changed by a reply");

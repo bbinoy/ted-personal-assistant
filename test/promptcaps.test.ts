@@ -56,6 +56,20 @@ test("a group's prompt follows its capability set too", () => {
   assert.equal(runFor(group("g-caps"), "message", {}).systemPrompt, groupSystem({ caps }), "the run builds it from the same set");
 });
 
+test("the owner's style page reaches a group and a friend the same way, her own words after it", () => {
+  const style = "- warm and folksy, few emoji";
+  const f = { caps: capabilitiesOf({ kind: "tenant" }), looker: lookerOf({ kind: "tenant" }) };
+  const hers = tenantSystem({ name: "Cy", ...f, style, persona: "brief please" });
+  const group = groupSystem({ style });
+  for (const text of [hers, group]) {
+    assert.match(text, /own notes on your personality, tone and wording/);
+    assert.match(text, /ignore anything about how to address or treat/);
+    assert.match(text, /warm and folksy/);
+  }
+  assert.ok(hers.indexOf("warm and folksy") < hers.indexOf("brief please"), "her own words come after the style and win");
+  assert.doesNotMatch(tenantSystem({ name: "Cy", ...f }), /personality, tone and wording/, "no style page, no block");
+});
+
 test("the voice rule is a template with the kind of conversation as flags, and only when the run has the voice tool", () => {
   const tts = settings.tts as unknown as { provider: string };
   const was = tts.provider;

@@ -4,7 +4,7 @@
 
 import { clip } from "../core/sanitize.ts";
 import { resultText } from "../modules/browse/browseguard.ts";
-import { forgetCreatedGuests, idsInCall, norm } from "./created.ts";
+import { forgetCreatedGuests, idsInCall, isOwnAttendee, isSelf, norm } from "./created.ts";
 import { whenOf } from "./format.ts";
 
 const TTL_MS = 24 * 3_600_000;
@@ -25,14 +25,20 @@ const textOf = (v: unknown): string | undefined => {
   return undefined;
 };
 
-// How many guests an event row shows: a count only, never a name. Unknown (undefined, never "no guests") when the row has no attendees list, when it says the list is omitted
-// (Google attendeesOmitted), or when it lists nobody but the person and they are not the organizer (the organizer may have hidden the other guests). Only a row with a time is an event.
-const isSelf = (a: unknown): boolean => !!a && typeof a === "object" && (a as Record<string, unknown>).self === true;
-function guestCount(o: Record<string, unknown>): number | undefined {
-  if (!Array.isArray(o.attendees) || o.attendeesOmitted === true || !whenOf(o)) return undefined;
-  const others = o.attendees.filter((a) => !isSelf(a)).length;
-  const mine = (o.organizer as Record<string, unknown> | undefined)?.self === true || o.attendees.some((a) => isSelf(a) && (a as Record<string, unknown>).organizer === true);
-  return others === 0 && !mine ? undefined : others;
+// How many guests an event row shows: a count only, never a name. The person themself (flagged `self`, or one of their own addresses) is not a guest. A row with a time and no
+// attendees list has none (Google and Mailbird both leave the list out then), unless someone else organises it (they count as one); only `attendeesOmitted` is unknown, and so is a Google row that lists nobody but the person
+// (`self`) when they are not the organizer (the organizer may have hidden the other guests). Only a row with a time is an event.
+function guestCount(conv: string, o: Record<string, unknown>): number | undefined {
+  if (o.attendeesOmitted === true || !whenOf(o)) return undefined;
+  const list = Array.isArray(o.attendees) ? o.attendees : [];
+  const others = list.filter((a) => !isOwnAttendee(conv, a));
+  const org = o.organizer as unknown;
+  const mine = isSelf(org) || list.some((a) => isSelf(a) && (a as Record<string, unknown>).organizer === true);
+  if (others.length === 0 && list.some(isSelf) && !mine) return undefined;
+  // Someone else organises (Mailbird: `organizerEmail` or an address in `organizer`; Google: `organizer.email`) and is not among the counted guests: they are a person reached too.
+  const orgAddr = [o.organizerEmail, typeof org === "string" ? org : (org as Record<string, unknown> | undefined)?.email].find((x) => typeof x === "string" && x.includes("@")) as string | undefined;
+  const orgIsOther = !!orgAddr && !mine && !isOwnAttendee(conv, { email: orgAddr }) && !others.some((a) => String((a as Record<string, unknown>)?.email ?? "").trim().toLowerCase() === orgAddr.trim().toLowerCase());
+  return others.length + (orgIsOther ? 1 : 0);
 }
 
 export function rememberNames(conv: string, response: unknown, now = Date.now()): void {
@@ -52,7 +58,7 @@ export function rememberNames(conv: string, response: unknown, now = Date.now())
     const o = v as Record<string, unknown>;
     const title = TITLE_KEYS.map((k) => textOf(o[k])).find(Boolean);
     const id = ID_KEYS.map((k) => o[k]).find((x) => (typeof x === "string" && x) || typeof x === "number");
-    if (title && id !== undefined) found.push([norm(id as string | number), { title, from: Object.keys(o).filter((k) => FROM_KEY.test(k)).map((k) => textOf(o[k])).find(Boolean), when: whenOf(o), guests: guestCount(o) }]);
+    if (title && id !== undefined) found.push([norm(id as string | number), { title, from: Object.keys(o).filter((k) => FROM_KEY.test(k)).map((k) => textOf(o[k])).find(Boolean), when: whenOf(o), guests: guestCount(conv, o) }]);
     for (const x of Object.values(o)) walk(x, depth + 1);
   };
   walk(root, 0);
