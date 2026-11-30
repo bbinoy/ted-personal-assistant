@@ -15,6 +15,7 @@ const read = (rows: unknown[]) => rememberNames("c", JSON.stringify({ events: ro
 
 test("a read event's guests are a count; no list, a hidden list or a self-only list that is not the owner's own is unknown, never 'no guests'", () => {
   forgetSeen();
+  learnOwn("c", ["me@example.com"]);
   read([
     // Google Calendar API shapes: attendees[{email, self, organizer, responseStatus}], organizer{self}, attendeesOmitted
     { id: "g-own", summary: "Mine", ...when, organizer: { email: "me@example.com", self: true } },
@@ -60,6 +61,39 @@ test("the owner's own address is not a guest (Mailbird rows have no `self`); ano
   const base = { summary: "Tapas", startTime: "2026-05-04T19:00:00", endTime: "2026-05-04T21:00:00", attendees: [{ email: "me@example.com" }] };
   assert.equal(callGuests(base, "c"), 0);
   assert.equal(callGuests(base, "other"), 1);
+  forgetSeen();
+  forgetCreated();
+});
+
+test("someone else organising the event is a person reached; the owner organising, or no organizer info, is not", () => {
+  forgetSeen();
+  forgetCreated();
+  learnOwn("c", ["me@example.com"]);
+  read([
+    { id: "r-theirs", subject: "Invite", ...when, organizerEmail: "boss@example.org", attendees: [{ email: "me@example.com", isOrganizer: false }] },
+    { id: "r-listed", subject: "Listed", ...when, organizerEmail: "boss@example.org", attendees: [{ email: "me@example.com" }, { email: "Boss@Example.org", isOrganizer: true }] },
+    { id: "r-mine", subject: "Mine", ...when, organizerEmail: "me@example.com", attendees: [{ email: "me@example.com", isOrganizer: true }] },
+    { id: "r-none", subject: "Bare", ...when, attendees: [{ email: "me@example.com" }] },
+    { id: "r-google", subject: "G", ...when, organizer: { email: "boss@example.org" }, attendees: [{ email: "me@example.com" }] },
+  ]);
+  assert.equal(seenGuests("c", "r-theirs"), 1);
+  assert.equal(seenGuests("c", "r-listed"), 1, "the organizer is already one of the counted guests");
+  assert.equal(seenGuests("c", "r-mine"), 0);
+  assert.equal(seenGuests("c", "r-none"), 0);
+  assert.equal(seenGuests("c", "r-google"), 1);
+  forgetSeen();
+  forgetCreated();
+});
+
+test("own addresses learned in one conversation never apply in another", () => {
+  forgetSeen();
+  forgetCreated();
+  learnOwn("one", ["me@example.com"]);
+  const row = { id: "x1", subject: "Solo", ...when, attendees: [{ email: "me@example.com" }] };
+  rememberNames("one", JSON.stringify({ events: [row] }));
+  rememberNames("two", JSON.stringify({ events: [row] }));
+  assert.equal(seenGuests("one", "x1"), 0);
+  assert.equal(seenGuests("two", "x1"), 1);
   forgetSeen();
   forgetCreated();
 });

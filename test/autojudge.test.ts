@@ -123,12 +123,15 @@ test("judge floor: opening a web page is judged in every place, and only for a p
   assert.equal(isPublicWebAddress(`https://example.com/${"a".repeat(2000)}`), false);
   for (const bad of ["https://user:pw@example.com/a", "https://example.com:8443/a", "https://127.0.0.1/a", "https://192.168.1.5/a", "https://localhost/a", "https://printer.local/a", "https://intranet.internal/a", "https://[::1]/a", "not a url", "file:///etc/passwd", "ftp://example.com/a",
     // names that resolve inside this machine or network
-    "https://127.0.0.1.nip.io/a", "https://192-168-1-5.sslip.io/a", "https://10.0.0.1.xip.io/a", "https://app.localtest.me/a", "https://foo.lvh.me/a", "https://nas.localdomain/a", "https://wiki.intranet/a", "https://0x7f.1/a", "https://2130706433/a", "https://127.1/a"]) {
+    "https://127.0.0.1.nip.io/a", "https://192-168-1-5.sslip.io/a", "https://10.0.0.1.xip.io/a", "https://app.localtest.me/a", "https://foo.lvh.me/a", "https://nas.localdomain/a", "https://wiki.intranet/a", "https://0x7f.1/a", "https://2130706433/a", "https://127.1/a",
+    // a trailing dot is the same name; private-use suffixes
+    "http://localhost./x", "http://nas.local./", "http://metadata.google.internal./", "http://127.0.0.1.nip.io./", "https://router.home.arpa/a", "https://fritz.box/a", "https://nas/a", "https://nas./a"]) {
     assert.equal(isPublicWebAddress(bad), false, bad);
     assert.equal(isPlainWebAddress(bad), false, bad);
     assert.equal(fetch(bad), false, bad);
   }
   for (const ok of ["https://example.com/a", "https://en.wikipedia.org/wiki/Tea", "https://docs.github.com/en/actions", "https://news.ycombinator.com/item?id=1"]) assert.equal(isPlainWebAddress(ok), true, ok);
+  assert.equal(isPublicWebAddress("http://example.com./a"), true, "a public name with a trailing dot stays judgeable");
   assert.equal(isPlainWebAddress(undefined), false);
   assert.equal(isJudgeable("WebFetch", {}), false);
 });

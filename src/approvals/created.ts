@@ -50,10 +50,11 @@ export const guestsLine = (n: number): string => `\nGuests: ${n === 0 ? "none" :
 const own = new Map<string, Set<string>>();
 export const learnOwn = (conversation: string, addresses: readonly string[]): void => void (addresses.length && own.set(conversation, new Set(addresses.map((a) => a.trim().toLowerCase()))));
 // An attendee that is the person themself: flagged `self`, or carrying one of their own addresses.
+export const isSelf = (a: unknown): boolean => !!a && typeof a === "object" && (a as Record<string, unknown>).self === true;
 export const isOwnAttendee = (conversation: string, a: unknown): boolean => {
   if (!a || typeof a !== "object") return false;
   const o = a as Record<string, unknown>;
-  return o.self === true || (typeof o.email === "string" && !!own.get(conversation)?.has(o.email.trim().toLowerCase()));
+  return isSelf(a) || (typeof o.email === "string" && !!own.get(conversation)?.has(o.email.trim().toLowerCase()));
 };
 
 // Pure. How many people a creating call invites: none when it names nobody, the length of its `attendees` list (the person themself not counted), else unknown. Only an event (a call with a time) has guests.
