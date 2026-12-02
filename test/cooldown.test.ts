@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BASE_BACKOFF_MS, coolingDown, noteRateLimit, noteSuccess, observeRateLimit, resetCooldown, skipForCooldown } from "../src/core/cooldown.ts";
+import { BASE_BACKOFF_MS, coolingDown, noteRateLimit, noteSuccess, observeRateLimit, onLimitLifted, resetCooldown, skipForCooldown } from "../src/core/cooldown.ts";
 import { failure, RateLimitError } from "../src/tenants/errors.ts";
 import { group, type Conversation } from "../src/conversation/conversation.ts";
 import { recordMessage, type Kind } from "../src/core/messages.ts";
@@ -117,4 +117,23 @@ test("cooldown: the clock look makes no model call while it is active, logs once
   resetCooldown(); // lifted
   assert.equal(await r.w.look(r.conv, min(60)), "silent");
   assert.equal(r.runs(), 1);
+});
+
+test("onLimitLifted fires once per lift, for the key that lifted, and a throwing listener does not break the call", () => {
+  const seen: string[] = [];
+  onLimitLifted(() => { throw new Error("boom"); });
+  onLimitLifted((k) => void seen.push(k));
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    noteSuccess(""); // nothing was cooling: no lift
+    noteRateLimit(Date.now(), "");
+    noteSuccess("");
+    noteSuccess(""); // already working: no second lift
+    noteRateLimit(Date.now(), "instance-key");
+    noteSuccess("instance-key");
+  } finally {
+    console.error = quiet;
+  }
+  assert.deepEqual(seen, ["", "instance-key"]);
 });

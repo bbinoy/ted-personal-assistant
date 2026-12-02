@@ -43,13 +43,19 @@ export function noteRateLimit(now: number = Date.now(), key = ""): void {
   st.until = Math.max(st.until, reset ?? now + backoff);
 }
 
+// Who hears when a payer's limit lifts (main.ts: what the limit left unanswered is answered now, replay.ts). Once per lift; a listener that throws is logged and forgotten.
+const liftListeners: ((key: string) => void)[] = [];
+export const onLimitLifted = (fn: (key: string) => void): void => void liftListeners.push(fn);
+
 // A call went through: the limit is over.
 export function noteSuccess(key = ""): void {
   const st = states.get(key);
   if (!st) return;
+  const lifted = st.until > 0 || st.failures > 0;
   if (st.until && st.announced) console.log(key ? "cooldown: model calls work again for a tenant" : "cooldown: model calls work again, background jobs resume");
   if (key) states.delete(key);
   else Object.assign(st, { until: 0, failures: 0, announced: false, knownReset: undefined });
+  if (lifted) for (const fn of liftListeners) try { fn(key); } catch (e) { console.error("cooldown: lift listener failed:", (e as Error).message); }
 }
 
 export const coolingDown = (now: number = Date.now(), key = ""): boolean => now < (states.get(key)?.until ?? 0);

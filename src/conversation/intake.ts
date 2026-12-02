@@ -13,7 +13,7 @@ import { reactionMessage, reactionPrompt } from "../core/reaction.ts";
 import { journalAround } from "../memory/journalread.ts";
 import { scopeOf } from "../approvals/turnscope.ts";
 import { createGroupAnswering, speaker, type Go } from "./group.ts";
-import { replayPrompt } from "./replay.ts";
+import { replayPrompt, type LateWhy } from "./replay.ts";
 import { forgetCutShort, interruptTurn } from "../run/interrupt.ts";
 import { forgetDeclined } from "../approvals/declined.ts";
 import type { RunProvenance } from "../approvals/autojudge.ts";
@@ -206,7 +206,7 @@ export function createIntake(deps: PipelineDeps, queue: Queue, delivery: Deliver
       if (x.quote) console.log(`owner is replying to an earlier message (${x.quote.text.length} chars)`);
     }
     const late = ms.filter((x) => x.late);
-    const said = late.length ? replayPrompt(late.map((x) => ({ at: x.late!.at, text: x.text })), late.some((x) => x.late!.acted)) : ms.length ? ownerPrompt(ms) : "";
+    const said = late.length ? replayPrompt(late.map((x) => ({ at: x.late!.at, text: x.text })), late.some((x) => x.late!.acted), late[0]!.late!.why) : ms.length ? ownerPrompt(ms) : "";
     const shown = [said, ...cont.map((x) => x.text)].filter(Boolean).join("\n\n");
     await runTurn(conv, {
       run: (hooks) => deps.run(conv, shown, ms.map((x) => x.text).join("\n"), ms.flatMap((x) => x.picture ?? []).slice(-MAX_PICTURES), hooks, takeDocuments(ms.map((x) => x.document)), undefined, undefined, ms[0]?.timestamp, cont[0]?.continuation),
@@ -427,12 +427,12 @@ export function createIntake(deps: PipelineDeps, queue: Queue, delivery: Deliver
   // recorded already, and neither a command nor an approval answer is ever replayed (an old "yes" is no new one). In a private chat the lines are one turn. In a group a line is answered only
   // when it addressed us (the log says so) or when the gate, asked again on the tail, says act. The caller has dropped what is too old or may have been done already.
   // `acted`: the run may have acted before it died; the turn is told (replay.ts actedNote) so it finishes the rest and does not redo it.
-  async function replay(conv: Conversation, lines: readonly Sent[], acted = false): Promise<void> {
+  async function replay(conv: Conversation, lines: readonly Sent[], acted = false, why: LateWhy = "restart"): Promise<void> {
     const w = waysOf(conv);
     if (w.vouch && !(await deps.vouch(conv.groupId!))) return;
     const t = now();
     const entries = lines
-      .map((l): Entry => ({ from: l.by ?? "", text: l.text, timestamp: l.ts, direct: conv.direct, addressedToMe: !!l.addressed, line: l.text, said: l.text, author: l.by, arrivedAt: t, late: { at: l.at, ...(acted ? { acted } : {}) } }))
+      .map((l): Entry => ({ from: l.by ?? "", text: l.text, timestamp: l.ts, direct: conv.direct, addressedToMe: !!l.addressed, line: l.text, said: l.text, author: l.by, arrivedAt: t, late: { at: l.at, why, ...(acted ? { acted } : {}) } }))
       .filter((e) => w.mayAnswer(e));
     for (const e of entries) w.note(conv, e);
     await Promise.all(entries.map((e) => settle(conv, w, e))); // (all joined into the burst first: the last one settles it)

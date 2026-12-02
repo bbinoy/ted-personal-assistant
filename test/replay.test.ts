@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPipeline, group, owner, type Conversation, type Incoming } from "../src/conversation/conversation.ts";
 import { createOutbound } from "../src/conversation/outbound.ts";
-import { LATE_NOTE } from "../src/conversation/group.ts";
-import { actedNote, replayPrompt, replayUnanswered, unansweredSince } from "../src/conversation/replay.ts";
+import { lateNote } from "../src/conversation/group.ts";
+import { actedNote, replayAfterLimit, replayPrompt, replayUnanswered, unansweredSince } from "../src/conversation/replay.ts";
 import { settings } from "../src/core/settings.ts";
 import type { AuditEntry } from "../src/core/audit.ts";
 import { recordMessage, type Sent } from "../src/core/messages.ts";
@@ -82,7 +82,7 @@ test("replay: an addressed group message logged just before a restart is answere
   assert.equal(n, 1);
   assert.equal(r.groupRuns.length, 1, "answered once");
   assert.match(r.groupRuns[0]!, /You were addressed[\s\S]*when is the game\?/);
-  assert.ok(r.groupRuns[0]!.includes(LATE_NOTE), "and says it is late");
+  assert.ok(r.groupRuns[0]!.includes(lateNote()), "and says it is late");
   assert.deepEqual(r.sent, ["Back now"]);
   assert.deepEqual(r.records.filter((x) => x.kind === "member"), [], "replay writes no second copy of the line");
 });
@@ -99,7 +99,7 @@ test("replay: untagged group chatter is not answered unless the gate, asked agai
   await settle();
   assert.deepEqual([chatty.gates.length, chatty.groupRuns.length], [1, 1]);
   assert.doesNotMatch(chatty.groupRuns[0]!, /You were addressed/);
-  assert.ok(chatty.groupRuns[0]!.includes(LATE_NOTE));
+  assert.ok(chatty.groupRuns[0]!.includes(lateNote()));
   // in "tagged" mode an unaddressed line can never be answered, so nothing is even asked
   const was = settings.groupParticipation;
   (settings as { groupParticipation: string }).groupParticipation = "tagged";
@@ -128,7 +128,7 @@ test("replay: a run that acted before it died is replayed through the model with
   run(addressed, [g], { [g.key]: [member(5, "@Ted put the game in the calendar", true)] }, [row(4, "mcp__calendar__create_event", "group")]);
   await settle();
   assert.equal(addressed.groupRuns.length, 1);
-  assert.ok(addressed.groupRuns[0]!.includes(LATE_NOTE) && addressed.groupRuns[0]!.includes("do not redo those steps"), "the group turn is told");
+  assert.ok(addressed.groupRuns[0]!.includes(lateNote()) && addressed.groupRuns[0]!.includes("do not redo those steps"), "the group turn is told");
   const priv = rig();
   run(priv, [owner()], { owner: [line(5, "owner", "put dinner in my calendar", { by: OWNER })] }, [row(4, "mcp__calendar__create_event", "chat")]);
   await settle();
@@ -224,4 +224,56 @@ test("one intake: an edit is a new line in both kinds, never a command, an appro
     assert.deepEqual(r.records.map((x) => x.kind), ["edit", "chat"], conv.kind);
     assert.equal(r.sent[0], conv.direct ? "done" : "Back now");
   }
+});
+
+// ---- a usage limit that lifts: what it refused is answered then ----
+
+test("a limit refusal answers nothing: the line stays unanswered until a real reply", () => {
+  const refused = [line(60, "owner", "add milk to the list"), line(59, "limit", "I've hit my usage limit"), line(30, "owner", "and book the dentist")];
+  assert.deepEqual(unansweredSince(refused, NOW, 12 * 3600_000).map((m) => m.text), ["add milk to the list", "and book the dentist"]);
+  assert.deepEqual(unansweredSince([...refused, line(10, "chat", "Done")], NOW, 12 * 3600_000), [], "a later real reply answers them");
+  assert.deepEqual(unansweredSince([line(60, "owner", "a"), line(59, "other", "Something broke")], NOW, 12 * 3600_000), [], "any other notice still answers");
+});
+
+test("after a limit: only lines the refusal left, within the window, and a line after the last refusal is not touched", () => {
+  const log = [line(13 * 60, "owner", "too old"), line(5 * 60, "owner", "add milk"), line(5 * 60 - 1, "limit", "limit"), line(10, "owner", "arrived after the last refusal")];
+  assert.deepEqual(unansweredSince(log, NOW, 12 * 3600_000, true).map((m) => m.text), ["add milk"]);
+  assert.deepEqual(unansweredSince([line(20, "owner", "chatter")], NOW, 12 * 3600_000, true), [], "no refusal: nothing to replay");
+});
+
+test("replayPrompt says it was the usage limit, not a restart", () => {
+  const p = replayPrompt([{ at: "x", text: "y" }], false, "limit");
+  assert.match(p, /while the assistant had hit its usage limit/);
+  assert.doesNotMatch(p, /restart/);
+  assert.match(lateNote("limit"), /usage limit/);
+});
+
+test("replayAfterLimit: the owner's refused lines are answered once, by the key's own conversations only", async () => {
+  const r = rig();
+  const friend = tenantLike();
+  const logs = { [owner().key]: [line(300, "chat", "old chatter"), line(90, "owner", "add milk to the list"), line(89, "limit", "I've hit my usage limit")], [friend.key]: [line(90, "member", "friend line"), line(89, "limit", "x")] };
+  const silence = console.log;
+  console.log = () => {};
+  try {
+    replayAfterLimit({ pipeline: r.pipeline, conversations: () => [owner(), friend], now: () => NOW, read: (c) => logs[c.key] ?? [], audit: () => [] }, "");
+    await settle();
+  } finally {
+    console.log = silence;
+  }
+  assert.equal(r.privateRuns.length, 1, "the friend is on another key");
+  assert.match(r.privateRuns[0]!.prompt, /while the assistant had hit its usage limit[\s\S]*add milk to the list/);
+});
+
+test("replayAfterLimit reads the log after the turn that ended the limit has answered", async () => {
+  const r = rig();
+  const log: Sent[] = [line(90, "owner", "add milk"), line(89, "limit", "limit")];
+  let release!: () => void;
+  const running = r.pipeline.enqueue(owner(), () => new Promise<void>((res) => (release = res))); // (the turn whose call ended the limit)
+  await settle(); // (the turn is running)
+  replayAfterLimit({ pipeline: r.pipeline, conversations: () => [owner()], now: () => NOW, read: () => log, audit: () => [] }, "");
+  log.push(line(1, "chat", "Done")); // the turn answered meanwhile
+  release();
+  await running;
+  await settle();
+  assert.equal(r.privateRuns.length, 0, "answered already: not twice");
 });

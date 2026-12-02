@@ -34,7 +34,7 @@ const KEEP_AFTER_COMPACTION = 0.7; // compact down to this share of the limit, s
 // "journal" is the third ledger kind: one line per thing the assistant DID (an archive, a calendar change, a sent mail...) with why and how to undo it, written by the journal sink
 // (core/events.ts), read by the `journal` tool, /today and the daily brief. It carries a category (`cat`: archive, mail, calendar...). Not conversation, so everything above skips it; the
 // F10 search indexes it; compaction keeps it verbatim for JOURNAL_KEEP_DAYS (below) and never folds it into the summary (compactIfNeeded).
-export type Kind = "chat" | "notice" | "approval" | "draft" | "brief" | "other" | "owner" | "reaction" | "member" | "action" | "wake" | "journal" | "edit" | "delete";
+export type Kind = "chat" | "notice" | "approval" | "draft" | "brief" | "limit" | "other" | "owner" | "reaction" | "member" | "action" | "wake" | "journal" | "edit" | "delete";
 
 // The ledger's "wake" line: the chosen next look, as JSON.
 export interface Wake {
@@ -68,6 +68,7 @@ export const KIND_INFO: Readonly<Record<Kind | "summary", KindInfo>> = {
   chat: { said: true, answers: true, search: "assistant" },
   other: { said: true, answers: true, search: "assistant" },
   notice: { said: true, search: "assistant" },
+  limit: { said: true, search: "assistant" }, // the fixed refusal of the plan's usage limit: said, but it answers nothing (replay.ts finds the lines it left unanswered)
   brief: { said: true, search: "assistant" },
   draft: { said: true, asks: true, search: "assistant" },
   approval: { said: true, asks: true, search: "none" },
