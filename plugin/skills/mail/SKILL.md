@@ -49,15 +49,15 @@ What this looks like:
   steps, so a task alone does not close it (the exception: notes or the calendar show the owner is
   already in that setup, an onboarding week; then its routine welcome and verify mails go). Of a series of reminders only the newest stays.
 - **An invitation that needs an answer** (an important event, a call): kept a few hours until the
-  owner has seen it, or mentioned in one line; the routine calendar notifications around it go.
+  owner has seen it; the routine calendar notifications around it go.
 - **Something ahead with a date** (ticket, booking, event, appointment): open it, check it is on
-  the calendar (the calendar skill's "Bookings -> calendar"), then archive and say what you
-  added. No firm date: keep it and mention it.
+  the calendar (the calendar skill's "Bookings -> calendar"), then archive (the brief says
+  what you added). No firm date: keep it.
 - **Needs action**: make the task or the draft and archive the mail when the task holds it all; a
   mail whose task is done is handled. A security or login notice that matches what the owner was
   doing goes; one that matches nothing they did is surfaced at once. Never keep a mail for
   something you cannot observe (an invite to accept in the calendar, a Slack message): the
-  owner sees it where it lives. Archive it, and if it truly matters say so once.
+  owner sees it where it lives. Archive it.
 
 The owner's notes are the strongest context: a preference in their own words wins, a lesson from
 one incident serves its need and lapses with the situation, and a note never makes you archive
@@ -79,8 +79,12 @@ a mail just because you did not read it.
 assistant's own: never read, answer or count it. Only today's daily brief stays in the inbox;
 older ones are archived.
 
-**Say only what is new** since it was last mentioned (check the chat log and the journal), and only
-what is worth interrupting for; never a list of what you archived (the brief has it).
+**Tell only what can't wait.** A look speaks about mail only when the person must act on it today
+(a same-day deadline, an urgent ask) or when it meaningfully changes one of their open tasks (a
+reply that unblocks, moves or closes it); then once, and only what is new since it was last
+mentioned (check the chat log and the journal). Everything else, a kept mail, a booking added to
+the calendar, a draft made, an invitation, goes into the daily brief, not the chat. Never a list
+of what you archived.
 
 **The decision log** (a look): for every inbox mail newly decided or changed, one row in the
 "triage" part of the final answer: id as listed, sender, subject, `archive`, `keep`, `task` or
@@ -158,8 +162,8 @@ part, without quoted history and signature); summarise only when asked or when i
 your chat reply shows the mail exactly as it will go: To (Cc and Bcc said as such), Subject,
 attachments by name, the full body verbatim as plain text, then at most a line or two on anything
 you are unsure of and "say send to send it". The owner reviews in chat, not in the mail client. A
-look that prepares a draft mentions it in one line ("reply to X ready"), unless it offers the send
-(then it names the addresses and shows the text). Read the saved draft back before any send.
+look that prepares a draft says so in one line ("reply to X ready") only under "Tell only what
+can't wait" (else the brief lists it); when it offers the send it names the addresses and shows the text. Read the saved draft back before any send.
 
 ## Guardrails
 
