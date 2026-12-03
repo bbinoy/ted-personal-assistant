@@ -233,7 +233,7 @@ export function createGroupAnswering(deps: Pick<PipelineDeps, "group" | "record"
     const stop = held(conv, now.getTime());
     if (stop) {
       const line = pending() && stop.reason ? refusalOnce(stop.reason, "group", conv.convId, { until: stop.until }, now.getTime()) : undefined;
-      if (line) await batch.run(async () => void (await delivery.runTurn(conv, { run: async () => ({ text: line }), background: true, announce: false, kind: "notice" })));
+      if (line) await batch.run(async () => void (await delivery.runTurn(conv, { run: async () => ({ text: line }), background: true, announce: false, kind: stop.reason === "cooldown" || stop.reason === "limit" ? "limit" : "notice" })));
       return;
     }
     const asked = pending();

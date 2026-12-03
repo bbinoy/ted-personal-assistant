@@ -237,8 +237,21 @@ test("a limit refusal answers nothing: the line stays unanswered until a real re
 
 test("after a limit: only lines the refusal left, within the window, and a line after the last refusal is not touched", () => {
   const log = [line(13 * 60, "owner", "too old"), line(5 * 60, "owner", "add milk"), line(5 * 60 - 1, "limit", "limit"), line(10, "owner", "arrived after the last refusal")];
-  assert.deepEqual(unansweredSince(log, NOW, 12 * 3600_000, true).map((m) => m.text), ["add milk"]);
-  assert.deepEqual(unansweredSince([line(20, "owner", "chatter")], NOW, 12 * 3600_000, true), [], "no refusal: nothing to replay");
+  assert.deepEqual(unansweredSince(log, NOW, 12 * 3600_000, { direct: true }).map((m) => m.text), ["add milk", "arrived after the last refusal"], "a line written during the cooldown was refused too");
+  assert.deepEqual(unansweredSince([line(20, "owner", "chatter")], NOW, 12 * 3600_000, { direct: true }), [], "no refusal: nothing to replay");
+});
+
+test("after a limit, a group's unaddressed chatter is not replayed, an addressed line is", () => {
+  const log = [member(50, "so who brings the ball?"), member(40, "@Ted when is the game?", true), line(39, "limit", "limit")];
+  assert.deepEqual(unansweredSince(log, NOW, 12 * 3600_000, { direct: false }).map((m) => m.text), ["Eve (a member): @Ted when is the game?"]);
+});
+
+test("a restart replays a limit-refused line younger than 30 minutes", async () => {
+  const r = rig();
+  const { n } = run(r, [owner()], { [owner().key]: [line(20, "owner", "add milk"), line(19, "limit", "limit")] });
+  await settle();
+  assert.equal(n, 1);
+  assert.equal(r.privateRuns.length, 1);
 });
 
 test("replayPrompt says it was the usage limit, not a restart", () => {

@@ -3,7 +3,7 @@ import { isReadTool } from "../policy/policy.ts";
 import { foldEdits, kindIs, messagesSince, withoutDeleted, type Sent } from "../core/messages.ts";
 import { auditSource } from "../core/runkind.ts";
 import { LIMITS } from "../core/sanitize.ts";
-import { INSTANCE_KEY_COOLDOWN } from "../tenants/payer.ts";
+import { cooldownKeyOfConv } from "../tenants/payer.ts";
 import { listTenants } from "../tenants/tenants.ts";
 import { group, owner, tenant, type Conversation } from "./conversationmodel.ts";
 import { listGroups } from "./groupstore.ts";
@@ -27,20 +27,21 @@ export const lateWhy = (why: LateWhy): string => (why === "limit" ? "while the a
 
 // Pure: the lines of someone's own (owner, member) that were never answered and are younger than `maxAgeMs`, oldest first. Edits are folded into their original and
 // deleted messages are gone (an edit is not a second message; a deleted one must not be acted on). Reactions, the ledger and approval answers are never replayed.
-// `refused`: only the lines before the last usage-limit refusal that nothing has answered since: what the limit left unanswered, not chatter it never touched.
-export function unansweredSince(log: readonly Sent[], now: number, maxAgeMs: number = REPLAY_MS, refused = false): Sent[] {
+// `refused` (a lifted usage limit): only when a limit refusal came after the last answer; then every unanswered line since that answer was refused just the same (a line written during the cooldown too).
+// A group's unaddressed chatter is never one of them: of a group only the lines addressed to the assistant; `direct`: a private chat, whose lines are all meant for it.
+export function unansweredSince(log: readonly Sent[], now: number, maxAgeMs: number = REPLAY_MS, refused?: { direct: boolean }): Sent[] {
   if (maxAgeMs <= 0) return [];
   const lines = foldEdits(withoutDeleted(log));
   let from = 0;
   lines.forEach((m, i) => { if (kindIs(m.kind, "answers")) from = i + 1; });
-  const until = refused ? lines.findLastIndex((m) => m.kind === "limit") : lines.length; // (a line after the last refusal was never refused)
+  if (refused && !lines.some((m, i) => i >= from && m.kind === "limit")) return [];
   const out: Sent[] = [];
   let before: Sent | undefined; // the last thing the assistant said before this line
   let answerSeen = false; // the one line right after an open question has been set aside
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i]!;
     if (kindIs(m.kind, "said")) (before = m), (answerSeen = false);
-    if (i < from || i > until || !kindIs(m.kind, "inbound")) continue;
+    if (i < from || !kindIs(m.kind, "inbound") || (refused && !refused.direct && !m.addressed)) continue;
     const age = now - Date.parse(m.at);
     if (!(age >= 0 && age <= maxAgeMs)) continue; // too old (or a clock that makes no sense)
     if (before && kindIs(before.kind, "asks") && !answerSeen) { answerSeen = true; continue; } // the first line after an open question
@@ -85,7 +86,7 @@ export interface ReplayDeps {
 function replayOne(conv: Conversation, deps: ReplayDeps, why: LateWhy): boolean {
   const now = (deps.now ?? Date.now)();
   const log = deps.read ? deps.read(conv) : messagesSince(undefined, conv.logFile);
-  const lines = why === "limit" ? unansweredSince(log, now, LIMIT_REPLAY_MS, true) : unansweredSince(log, now);
+  const lines = why === "limit" ? unansweredSince(log, now, LIMIT_REPLAY_MS, { direct: conv.direct }) : unansweredSince(log, now);
   if (!lines.length) return false;
   console.log(`replay: ${lines.length} unanswered message(s) in ${conv.kind}${conv.tenantId ? ` ${conv.tenantId}` : ""} from ${why === "limit" ? "the usage limit" : "before the restart"}`);
   // The run may have acted (a calendar event, archived mail, a note) before it died: the replayed turn is told so, as a fact, and finishes the rest without redoing it.
@@ -113,10 +114,12 @@ export function replayUnanswered(deps: ReplayDeps): number {
 
 // The usage limit of one payer's cooldown key has lifted (cooldown.ts onLimitLifted): what the limit refused in that payer's conversations (the owner's and her groups on the login's key,
 // friends and their sponsored groups on the instance key's) is answered now. The log is read in the conversation's own queue, after any turn running there (the call that ended the limit may
-// be that turn's own, and it is about to answer its lines), so nothing is answered twice. Never throws and never waits for the turns.
+// be that turn's own, and it is about to answer its lines), so nothing is answered twice: when a new message's own successful turn is what lifts the limit, its reply answers the older lines too (they
+// are in its chat context). A friend's "paused" reply while her key cools down is a plain chat reply (tenantrun.ts), so it answers her earlier lines: only her first refusal is kept as unanswered.
+// Never throws and never waits for the turns.
 export function replayAfterLimit(deps: ReplayDeps, key: string): void {
   for (const conv of (deps.conversations ?? replayConversations)()) {
-    if ((conv.tenantId || conv.sponsor ? INSTANCE_KEY_COOLDOWN : "") !== key) continue;
+    if (cooldownKeyOfConv(conv) !== key) continue;
     deps.pipeline.enqueue(conv, async () => void replayOne(conv, deps, "limit")).catch((e) => console.error("replay: after the limit failed:", (e as Error).message));
   }
 }
