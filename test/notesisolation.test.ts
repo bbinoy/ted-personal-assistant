@@ -20,8 +20,12 @@ const { LOGIN } = await import("../src/tenants/payer.ts");
 const T = await import("../src/tenants/tenants.ts");
 const { setSponsor } = await import("../src/conversation/groupstore.ts");
 const { askGateWith } = await import("../src/conversation/gate.ts");
-const { judgeContext } = await import("../src/approvals/judgecontext.ts");
-const { indexText, namesPrompt } = await import("../src/memory/notes.ts");
+const { makeCanUseTool } = await import("../src/approvals/permissions.ts");
+const { setDraftReader } = await import("../src/modules/mailbird/module.ts");
+const { scopeOf } = await import("../src/approvals/turnscope.ts");
+const { CHAT } = await import("./util.ts");
+const { OWNER_CHAT } = await import("./runkinds.ts");
+const { namesPrompt } = await import("../src/memory/notes.ts");
 const { dreamPrompt, readNoteFiles } = await import("../src/conversation/dream.ts");
 const { dreamScope } = await import("../src/modules/memory/dreamscope.ts");
 const { dreamSystem } = await import("../src/run/persona.ts");
@@ -75,7 +79,15 @@ async function handedTo(name: keyof typeof KINDS): Promise<Record<string, string
   }
   const built = runFor(conv, "message", inputs);
   out["runFor system"] = built.systemPrompt;
-  out["judge notes"] = judgeContext({ details: "an action", notes: indexText(built.memory!.dir) });
+  // The judge's notes block through the real path (permissions.ts reads the run's own folder at its start): a send reaches a fake judge, which keeps what it was shown.
+  setDraftReader((async () => ({ to: ["claims@example.org"], cc: [], bcc: [], subject: "s", body: "b", hasAttachments: false })) as never);
+  const shown: string[] = [];
+  const judge = async (i: { notes?: string }) => (shown.push(i.notes ?? ""), { decision: "ask" as const, reason: "x" });
+  scopeOf(conv.key).say("send it");
+  const canUse = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, built.memory!.dir, judge as never, undefined, undefined, false, { ...CHAT, provenance: scopeOf(conv.key).read, conversation: conv.key, untrusted: true });
+  await canUse("mcp__mailbird__send_message_now", { messageId: 1, confirm: true }, { signal: new AbortController().signal } as never);
+  assert.equal(shown.length, 1, `${name}: the judge was asked`);
+  out["judge notes"] = shown[0]!;
   out["dream"] = dreamPrompt(AT, "someone", readNoteFiles(dreamScope(conv).notesDir), []) + dreamSystem({ subject: "someone", kind: conv.kind });
   out["names"] = namesPrompt(conv.notesDir) ?? "";
   out["search"] = await searchConversation(searchScope(conv.convId), { query: NAMES.map((n) => KINDS[n].tag + "body").join(" ") });

@@ -26,7 +26,7 @@ const { convPaths, OWNER_CONV } = await import("../src/core/convpaths.ts");
 
 const FIXTURE = new URL("./fixtures/run-options.json", import.meta.url);
 const NOW = new Date("2026-10-19T09:00:00.000Z");
-const STYLE = "be brief"; // the owner's style note, which a group's run is told of
+const STYLE = "be brief"; // an ordinary page of the owner's, not the style page: it must reach no prompt
 mkdirSync(convPaths(OWNER_CONV).notes, { recursive: true });
 writeFileSync(join(convPaths(OWNER_CONV).notes, "style-test.md"), STYLE);
 const noop = async () => ({ approved: false });

@@ -210,7 +210,7 @@ test("gate: a group's gate is told that group's own style page in its prompt, ne
   writeFileSync(note, "- owner only rule\n");
   try {
     const seen: { prompt: string; system: string }[] = [];
-    const io = { query: ((p: any) => (seen.push({ prompt: String(p.prompt), system: String(p.options.systemPrompt) }), Object.assign((async function* () { yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_api_ms: 0 }; })(), { close() {} }))) as any };
+    const io = { start: (() => Promise.resolve({ close() {} })) as never, query: ((p: any) => (seen.push({ prompt: String(p.prompt), system: String(p.options.systemPrompt) }), Object.assign((async function* () { yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_api_ms: 0 }; })(), { close() {} }))) as any };
     await askGateWith({ ...base, conv: mine, notes: "x" }, io);
     setSponsor("g-own-style", "friend-1");
     await askGateWith({ ...base, conv: mine, notes: "x" }, io);

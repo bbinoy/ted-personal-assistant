@@ -160,12 +160,21 @@ test("persona: the index reaches the expert; chat gets the memory conventions, t
   for (const p of [chat, expertSystem("")]) assert.ok(!/em dash/i.test(p), "that preference lives in notes");
 });
 
-test("style: the groups' personality is the style page, a rule a line", () => {
+test("style: a conversation's own style page, a rule a line", () => {
   reset();
   assert.equal(styleLines(new Date(), NOTES_DIR), "");
   put("style.md", "- warm and folksy\n- short replies\n");
   put("other.md", "never shown");
   assert.equal(styleLines(new Date(), NOTES_DIR), "- warm and folksy\n- short replies");
+});
+
+test("style: a runaway page is capped in rules and in the length of each rule", () => {
+  reset();
+  put("style.md", Array.from({ length: 80 }, (_, i) => `- rule ${i} ${"x".repeat(900)}`).join("\n"));
+  const lines = styleLines(new Date(), NOTES_DIR).split("\n");
+  assert.equal(lines.length, 30);
+  assert.ok(lines.every((l) => l.length <= 604));
+  assert.match(lines[0]!, /^- rule 0 /);
 });
 
 test("the dream: a quote, when there is one, must be the person's own words; a merge needs none", () => {

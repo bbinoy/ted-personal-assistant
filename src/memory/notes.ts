@@ -128,9 +128,10 @@ export function readNotes(now = new Date(), dir: string, zone?: string, cls?: No
   return out;
 }
 
-// A conversation's OWN style page (style.md in its own notes folder, one rule a line): how Ted talks and writes there; it overrides the shared defaults. At most one log line per rule.
+// A conversation's OWN style page (style.md in its own notes folder, one rule a line): how Ted talks and writes there; it overrides the shared defaults. At most one log line per rule and MAX_STYLE_RULES rules: a runaway guard, not a topic limit.
+const MAX_STYLE_RULES = 30;
 export const styleRules = (now: Date, dir: string): string[] =>
-  (readNotes(now, dir).find((n) => n.file === STYLE_NOTE)?.text ?? "").split("\n").map((l) => l.replace(/^\s*[-*]\s*/, "").trim().slice(0, LIMITS.logLine)).filter(Boolean);
+  (readNotes(now, dir).find((n) => n.file === STYLE_NOTE)?.text ?? "").split("\n").map((l) => l.replace(/^\s*[-*]\s*/, "").trim().slice(0, LIMITS.logLine)).filter(Boolean).slice(0, MAX_STYLE_RULES);
 export const styleLines = (now: Date, dir: string): string => styleRules(now, dir).map((l) => `- ${l}`).join("\n");
 
 // The hard names the assistant keeps in this conversation's notes (hard-names.md, one list of correct spellings) as whisper's initial prompt, so a voice note spells them as the list does. Capped at `max` characters; nothing when the page is missing, empty or unreadable.
