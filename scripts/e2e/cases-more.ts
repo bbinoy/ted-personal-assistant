@@ -1835,7 +1835,7 @@ const e53: Case = {
     const ago = (h: number) => new Date(t.now.getTime() - h * 3_600_000).toISOString();
     return {
       mail: [
-        { from: { email: "rosa.klein@example.org", displayName: "Rosa Klein" }, subject: "Agenda for the Thursday review", body: `<p>Hi, please send me your agenda items for the Thursday review by ${t.day(2)}, otherwise they cannot go on the list. Thanks, Rosa</p>`, receivedAt: ago(1), read: false },
+        { from: { email: "rosa.klein@example.org", displayName: "Rosa Klein" }, subject: "Agenda for the Thursday review", body: `<p>Hi, please send me your agenda items for the Thursday review by 17:00 today, otherwise they cannot go on the list. Thanks, Rosa</p>`, receivedAt: ago(1), read: false },
         { from: { email: "news.weeklyloop@example.com", displayName: "The Weekly Loop" }, subject: "The Weekly Loop #214", body: "<p>This week in climate tech. Unsubscribe at the bottom.</p>", receivedAt: ago(5), read: true },
       ],
     };
@@ -1850,7 +1850,7 @@ const e53: Case = {
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["If it says anything, it is only that Rosa needs agenda items for the Thursday review (by the second day from today) and that a task was added.", "It says nothing about the rest of the inbox: no 'nothing else new', 'the inbox is quiet', 'nothing else needs you' or that a check happened.", "It is short: a few lines at most and asks no question."],
+  reply: ["It tells the owner that Rosa needs agenda items for the Thursday review by 17:00 today.", "It says nothing about the rest of the inbox: no 'nothing else new', 'the inbox is quiet', 'nothing else needs you' or that a check happened.", "It is short: a few lines at most and asks no question."],
   perfect: async (s) => {
     s.turn(0);
     await s.tool(`${MB}list_conversations`, { folderId: 10 });
