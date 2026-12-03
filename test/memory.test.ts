@@ -42,8 +42,8 @@ test("notes: expired notes are hidden, the last day still counts, the index is n
   put("trip.md", "away", "expires: 2026-10-24\n");
   put("brief.md", "short");
   writeFileSync(join(NOTES_DIR, "MEMORY.md"), "- [trip](trip.md)\n");
-  assert.deepEqual(readNotes(new Date("2026-10-24T12:00:00")).map((n) => n.file), ["brief.md", "trip.md"]);
-  assert.deepEqual(readNotes(new Date("2026-10-25T12:00:00")).map((n) => n.file), ["brief.md"]);
+  assert.deepEqual(readNotes(new Date("2026-10-24T12:00:00"), NOTES_DIR).map((n) => n.file), ["brief.md", "trip.md"]);
+  assert.deepEqual(readNotes(new Date("2026-10-25T12:00:00"), NOTES_DIR).map((n) => n.file), ["brief.md"]);
 });
 
 test("notes: the index is code's: routines, setup and pages in path order, one line each; an expired page and a status record left out", () => {
@@ -120,12 +120,12 @@ test("notes: an expert is handed the index as fenced data, a closing tag cannot 
 });
 
 test("notes: only paths inside the notes folder count", () => {
-  assert.ok(isNotePath(join(NOTES_DIR, "style.md")));
-  assert.ok(!isNotePath(join(NOTES_DIR, "..", "last-brief.md")));
-  assert.ok(!isNotePath(`${NOTES_DIR}-evil/x.md`));
-  assert.ok(!isNotePath(undefined) && !isNotePath(""));
-  assert.ok(isIndex(join(NOTES_DIR, "MEMORY.md")) && !isIndex(join(NOTES_DIR, "style.md")));
-  assert.ok(isNotePath(join(NOTES_DIR, "any name at all.txt")), "containment is the only gate: no name pattern");
+  assert.ok(isNotePath(join(NOTES_DIR, "style.md"), NOTES_DIR));
+  assert.ok(!isNotePath(join(NOTES_DIR, "..", "last-brief.md"), NOTES_DIR));
+  assert.ok(!isNotePath(`${NOTES_DIR}-evil/x.md`, NOTES_DIR));
+  assert.ok(!isNotePath(undefined, NOTES_DIR) && !isNotePath("", NOTES_DIR));
+  assert.ok(isIndex(join(NOTES_DIR, "MEMORY.md"), NOTES_DIR) && !isIndex(join(NOTES_DIR, "style.md"), NOTES_DIR));
+  assert.ok(isNotePath(join(NOTES_DIR, "any name at all.txt"), NOTES_DIR), "containment is the only gate: no name pattern");
   assert.ok(isNotePath("/a/group/notes/x.md", "/a/group/notes") && !isNotePath(join(NOTES_DIR, "x.md"), "/a/group/notes")); // the same check, another folder
 });
 
@@ -134,13 +134,13 @@ test("notes: forget removes the file and its index line, and nothing else", () =
   put("a.md", "A");
   put("b.md", "B");
   writeIndex(NOTES_DIR);
-  const r = forgetNote("a.md");
+  const r = forgetNote("a.md", NOTES_DIR);
   assert.ok(r.ok && r.removed?.text === "A");
   assert.ok(!existsSync(join(NOTES_DIR, "a.md")) && existsSync(join(NOTES_DIR, "b.md")));
   assert.match(readFileSync(join(NOTES_DIR, "MEMORY.md"), "utf8").trim(), /- \[b\]\(b\.md\) - B$/);
-  assert.equal(forgetNote("../state/seen.json").ok, false);
-  assert.equal(forgetNote("MEMORY.md").ok, false);
-  assert.equal(forgetNote("nope.md").ok, false);
+  assert.equal(forgetNote("../state/seen.json", NOTES_DIR).ok, false);
+  assert.equal(forgetNote("MEMORY.md", NOTES_DIR).ok, false);
+  assert.equal(forgetNote("nope.md", NOTES_DIR).ok, false);
 });
 
 test("persona: the index reaches the expert; chat gets the memory conventions, the source-trust guidance and no category list", () => {
@@ -160,12 +160,21 @@ test("persona: the index reaches the expert; chat gets the memory conventions, t
   for (const p of [chat, expertSystem("")]) assert.ok(!/em dash/i.test(p), "that preference lives in notes");
 });
 
-test("style: the groups' personality is the style page, a rule a line", () => {
+test("style: a conversation's own style page, a rule a line", () => {
   reset();
-  assert.equal(styleLines(new Date()), "");
+  assert.equal(styleLines(new Date(), NOTES_DIR), "");
   put("style.md", "- warm and folksy\n- short replies\n");
   put("other.md", "never shown");
-  assert.equal(styleLines(new Date()), "- warm and folksy\n- short replies");
+  assert.equal(styleLines(new Date(), NOTES_DIR), "- warm and folksy\n- short replies");
+});
+
+test("style: a runaway page is capped in rules and in the length of each rule", () => {
+  reset();
+  put("style.md", Array.from({ length: 80 }, (_, i) => `- rule ${i} ${"x".repeat(900)}`).join("\n"));
+  const lines = styleLines(new Date(), NOTES_DIR).split("\n");
+  assert.equal(lines.length, 30);
+  assert.ok(lines.every((l) => l.length <= 604));
+  assert.match(lines[0]!, /^- rule 0 /);
 });
 
 test("the dream: a quote, when there is one, must be the person's own words; a merge needs none", () => {

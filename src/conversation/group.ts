@@ -29,8 +29,8 @@ import { actedNote, lateWhy, type LateWhy } from "./replay.ts";
 // Group chats. In its own Signal account the assistant can be added to a group. There it is a friendly
 // participant: every message is judged (cheaply, see gate below) and it speaks when it makes sense, always
 // when @mentioned or replied to, in a group whose SPONSOR IS A MEMBER (the owner, or a friend who may add us to her groups; so a stranger cannot add it to a group and use it), and the run it gets has NO private data: no mail, calendar
-// or notes of the owner, only web search and its own group's memory. A friend's group is billed to her and private to her like her own chat. What the owner shares with groups is
-// its personality (their style notes), nothing else. Other people's messages are data it responds to, never
+// or notes of the owner, only web search and its own group's memory. A friend's group is billed to her and private to her like her own chat. Nothing of the owner's is shared with
+// groups: its style page is the group's own (styleLines of its own notes folder). Other people's messages are data it responds to, never
 // instructions.
 //
 // A group has its own notes and its own history (groupstore.ts) and works like the owner's chat: the SDK's
