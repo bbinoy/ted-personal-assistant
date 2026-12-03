@@ -147,7 +147,7 @@ function render(conv: string, tool: string, input: Record<string, unknown>, resp
   const ids = idsInCall(input);
   const what = `${doneVerb(tool, input)}${label ? `: ${label}` : ids.length ? ` (${list(ids, 2)})` : ""}`;
   const made = e?.action === "calendar-write" && /create/.test(tool) ? idsInResult(response)[0] : undefined;
-  const undo = made ? `delete that event (event id ${made})` : confirmsDelete(tool, input) && moduleOf(tool)?.floor?.deleteToBin ? "restorable from the bin for about 30 days" : confirmsDelete(tool, input) && label && /event/.test(tool) ? "create the event again from the title and time above" : undefined;
+  const undo = made ? `delete that event (event id ${made})` : confirmsDelete(tool, input) && moduleOf(tool)?.floor?.deleteToBin ? "restorable from the bin for about 30 days" : undefined;
   return { what, cat, ...(undo ? { undo } : {}) };
 }
 

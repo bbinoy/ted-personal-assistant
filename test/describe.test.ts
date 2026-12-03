@@ -86,7 +86,7 @@ test("a delete of an event the run never saw is sent back to be looked up, not a
   rememberNames("owner", LIST);
   await canUse(DELETE, { calendarId: "primary", eventId: "_clr78bbkdhc46obadh3n6lidedm66h20clr6arjkecn6ot9edlgg" }, opts);
   assert.match(asked[1]!, /Named: “Embassy reception”/);
-  assert.match(asked[1]!, /\nNotifies: this call names no guests[\s\S]*\nDelete: permanent/, "the question writer and its check read the same code facts as the judge");
+  assert.match(asked[1]!, /\nNotifies: this call names no guests[\s\S]*\nDelete: goes to the bin/, "the question writer and its check read the same code facts as the judge");
 });
 
 test("questionfacts: a question needs no id, but still the address and the amount", () => {

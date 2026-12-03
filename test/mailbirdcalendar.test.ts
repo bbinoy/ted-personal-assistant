@@ -31,6 +31,8 @@ test("calendar: containers are no rows; deleting a whole calendar is denied for 
 test("calendar: a delete that would email guests is never judged; the judge is told what the call notifies", () => {
   assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", notifyAttendees: false, confirm: false }), true);
   assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", notifyAttendees: true, confirm: true }), false);
+  assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", attendees: ["a@example.org"], notifyAttendees: false, confirm: false }), false, "guests named in the call: emailed, so the owner's call");
+  assert.match(notifyNote(`${MB}delete_calendar_event`, { eventId: "e1", notifyAttendees: false }), /Delete: goes to the bin, restorable/, "a calendar delete is bin-backed");
   assert.equal(mayFix(`${MB}delete_calendar_event`, { input: { eventId: "e1" } }), false);
   assert.equal(mayFix(`${MB}respond_to_calendar_event`), false, "answering an invitation is the owner's call");
   assert.match(notifyNote(`${MB}create_calendar_event`, event), /names no guests; this call asks for no notifications/, "false flags ask for nothing");
