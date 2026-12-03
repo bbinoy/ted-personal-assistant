@@ -25,20 +25,23 @@ const textOf = (v: unknown): string | undefined => {
   return undefined;
 };
 
-// How many guests an event row shows: a count only, never a name. The person themself (flagged `self`, or one of their own addresses) is not a guest. A row with a time and no
-// attendees list has none (Google and Mailbird both leave the list out then), unless someone else organises it (they count as one); only `attendeesOmitted` is unknown, and so is a Google row that lists nobody but the person
-// (`self`) when they are not the organizer (the organizer may have hidden the other guests). Only a row with a time is an event.
+// How many guests a delete of an event row would reach: a count only, never a name. The person themself (flagged `self`, or one of their own addresses) is not a guest, and as a mere invitee of
+// someone else's event they reach nobody (0). A row with a time and no attendees list has none (Google and Mailbird both leave it out then); `attendeesOmitted` is unknown. Only a row with a time is an event.
 function guestCount(conv: string, o: Record<string, unknown>): number | undefined {
-  if (o.attendeesOmitted === true || !whenOf(o)) return undefined;
+  if (!whenOf(o)) return undefined;
   const list = Array.isArray(o.attendees) ? o.attendees : [];
   const others = list.filter((a) => !isOwnAttendee(conv, a));
   const org = o.organizer as unknown;
   const mine = isSelf(org) || list.some((a) => isSelf(a) && (a as Record<string, unknown>).organizer === true);
-  if (others.length === 0 && list.some(isSelf) && !mine) return undefined;
-  // Someone else organises (Mailbird: `organizerEmail` or an address in `organizer`; Google: `organizer.email`) and is not among the counted guests: they are a person reached too.
+  // Someone else organises (Mailbird: `organizerEmail` or an address in `organizer`; Google: `organizer.email`).
   const orgAddr = [o.organizerEmail, typeof org === "string" ? org : (org as Record<string, unknown> | undefined)?.email].find((x) => typeof x === "string" && x.includes("@")) as string | undefined;
-  const orgIsOther = !!orgAddr && !mine && !isOwnAttendee(conv, { email: orgAddr }) && !others.some((a) => String((a as Record<string, unknown>)?.email ?? "").trim().toLowerCase() === orgAddr.trim().toLowerCase());
-  return others.length + (orgIsOther ? 1 : 0);
+  const orgOther = !!orgAddr && !mine && !isOwnAttendee(conv, { email: orgAddr });
+  // The person is only an invitee: deleting their own copy reaches nobody (the others keep theirs), so there are no guests to count, even when the list is hidden or omitted.
+  if (orgOther && list.some((a) => isOwnAttendee(conv, a))) return 0;
+  if (o.attendeesOmitted === true) return undefined;
+  if (others.length === 0 && list.some(isSelf) && !mine) return undefined;
+  const orgListed = others.some((a) => String((a as Record<string, unknown>)?.email ?? "").trim().toLowerCase() === orgAddr?.trim().toLowerCase());
+  return others.length + (orgOther && !orgListed ? 1 : 0);
 }
 
 export function rememberNames(conv: string, response: unknown, now = Date.now()): void {
@@ -112,7 +115,7 @@ export const seenName = (conv: string, id: string | number): string | undefined 
   return e ? `“${clip(e.title, 120)}”${e.from ? ` from ${clip(e.from, 50)}` : ""}${e.when ? `, ${e.when}` : ""}` : undefined;
 };
 
-// A calendar write named people on an event: its recorded guest count (made or read) no longer holds, so a delete of it is asked until it is read again.
+// A calendar write named people on an event: its recorded guest count (made or read) no longer holds, so the judge is no longer told a count for it until it is read again.
 export function forgetGuests(conv: string, input: Record<string, unknown>): void {
   const ids = idsInCall(input);
   forgetCreatedGuests(conv, ids);
@@ -122,7 +125,7 @@ export function forgetGuests(conv: string, input: Record<string, unknown>): void
   }
 }
 
-// The guest count of a read event (guestCount), if a read in this conversation showed one within 24 hours and nothing named people on it since.
+// The guest count of a read event (guestCount, an informational fact for the judge), if a read in this conversation showed one within 24 hours and nothing named people on it since.
 export const seenGuests = (conv: string, id: string | number): number | undefined => {
   const e = seen.get(conv)?.get(norm(id));
   return e && Date.now() - e.at < TTL_MS ? e.guests : undefined;

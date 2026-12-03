@@ -12,6 +12,7 @@ import { rowsOf, type ModuleFloor, type ToolModule } from "./types.ts";
 // event may have guests who would be emailed by an update even when the call names nobody, which is why the judge is told so in the Notifies line.
 export const calendarFloor = (create: string): ModuleFloor => ({
   judgeVeto: { [DELETE_CONFIRM]: (input) => !reachesPeople(input) }, // a delete that emails guests a cancellation: the owner's call
+  deleteToBin: true, // a deleted event lands in the calendar's bin (restorable), so a delete is reversible
   creates: (name) => name === create, // (its result's event id names it in a later question and the journal)
   noFix: ["calendar-respond"], // answering an invite is the owner's call, not a matter of wrong arguments
   judgeNote: { "calendar-write": notifyLine, [DELETE_CONFIRM]: notifyLine },

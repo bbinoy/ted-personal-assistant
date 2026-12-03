@@ -4,6 +4,7 @@ import { judgeContext } from "./judgecontext.ts";
 import { DELETE_CONFIRM } from "../policy/neverallowed.ts";
 import { OWNER } from "../core/settings.ts";
 import { addrs, type MailView } from "../policy/mailview.ts";
+import { occurrenceLine } from "../policy/guests.ts";
 import { actionOf, confirmsDelete, entryFor, moduleOf, neverAllowedTool } from "../policy/toolmanifest.ts";
 import type { Source } from "../core/audit.ts";
 import { LIMITS } from "../core/sanitize.ts";
@@ -97,10 +98,10 @@ export function mayFix(tool: string, o: { guardStep?: boolean; payment?: boolean
 }
 
 // Pure: one line for the judge (not the owner) that a module may add about its own call: for a calendar write, whether the call names guests or asks for
-// notifications; for a delete, whether it goes to a bin (restorable) or is permanent (the module's `deleteToBin`). It only reads the call's own arguments; whether an existing event has guests is not known here, which is why the judge is told so.
+// notifications; for a delete, whether it goes to a bin (usually restorable for a while) or is permanent (the module's `deleteToBin`). It only reads the call's own arguments; whether an existing event has guests is not known here, which is why the judge is told so.
 export function notifyNote(tool: string, input: Record<string, unknown>): string {
   const floor = moduleOf(tool)?.floor;
-  const del = confirmsDelete(tool, input) ? `\nDelete: ${floor?.deleteToBin ? "goes to the bin, restorable for about 30 days" : "permanent, not known to go to a bin"}` : "";
+  const del = confirmsDelete(tool, input) ? `\nDelete: ${floor?.deleteToBin ? "goes to the bin (usually restorable for a while)" : "permanent, not known to go to a bin"}${/event/.test(tool) ? occurrenceLine(input) : ""}` : "";
   return (floor?.judgeNote?.[actionOf(tool)]?.(input) ?? "") + del;
 }
 

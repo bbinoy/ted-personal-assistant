@@ -128,7 +128,7 @@ export function classify(tool: string, input: Record<string, unknown>, run: RunK
   if (NOTE_FILE_TOOLS.has(tool)) {
     const dir = notesDir ?? (login ? NOTES_DIR : undefined); // (the login's notes are the owner's)
     const ok = (!!dir && isInside(input.file_path, dir)) || (login && tool === "Read" && isReadableData(input.file_path));
-    if (!ok || !withinCaps(tool, input, dir)) return "deny";
+    if (!dir || !ok || !withinCaps(tool, input, dir)) return "deny";
   }
   return verdict;
 }

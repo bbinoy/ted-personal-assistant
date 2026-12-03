@@ -20,7 +20,7 @@ export interface Planned {
   key: string; // the reminder's identity for this item: at:<remind_at>, snooze:<until>
   fireAt: number; // UTC ms: when it was meant to go
 }
-export interface PlanOptions {
+interface PlanOptions {
   zone: string;
   done?: ReadonlySet<string>; // `${id}|${key}` of reminders already claimed, sent or folded
 }

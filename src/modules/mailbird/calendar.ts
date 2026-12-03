@@ -19,7 +19,7 @@ export const mailbirdCalendarModule: ToolModule = {
     ...cal("read", "list_calendars list_calendar_events"),
     ...cal("calendar-write", "create_calendar_event update_calendar_event"),
     ...cal("calendar-respond", "respond_to_calendar_event"), // emails the organizer: confirm true, after the approval
-    ...cal(DELETE_CONFIRM, "delete_calendar_event"), // no undo
+    ...cal(DELETE_CONFIRM, "delete_calendar_event"), // goes to the calendar's bin (restorable)
   ],
   free: ["read"],
   titles: {

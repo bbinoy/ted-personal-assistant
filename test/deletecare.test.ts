@@ -53,10 +53,10 @@ test("which calls count as creating something: a draft, an event, a page; not an
 });
 
 test("the judge is told by code, for a delete only, whether it goes to a bin or is permanent", () => {
-  assert.match(notifyNote(`${N}notion-update-page`, { page_id: "p", in_trash: true }), /\nDelete: goes to the bin, restorable for about 30 days/);
+  assert.match(notifyNote(`${N}notion-update-page`, { page_id: "p", in_trash: true }), /\nDelete: goes to the bin \(usually restorable for a while\)/);
   assert.equal(notifyNote(`${N}notion-update-page`, { page_id: "p" }), "");
   assert.match(notifyNote(`${MB}discard_draft`, { messageId: 1 }), /\nDelete: permanent, not known to go to a bin/);
-  assert.match(notifyNote(`${CAL}delete_calendar_event`, { eventId: "e" }), /Notifies: this call names no guests[\s\S]*\nDelete: permanent/);
+  assert.match(notifyNote(`${CAL}delete_calendar_event`, { eventId: "e" }), /Notifies: this call names no guests[\s\S]*\nDelete: goes to the bin/);
   assert.equal(notifyNote(`${MB}archive_conversation`, { conversationId: "c" }), "");
 });
 
@@ -117,11 +117,11 @@ test("the journal line of a delete to the bin says it can be restored; a permane
   await noteDone({ conv: key, source: "chat", tool: `${MB}discard_draft`, input: { messageId: 5 }, response: "ok" });
   const added = lines().slice(before);
   assert.equal(added.length, 2);
-  assert.match(added[0]!, /restorable from the bin for about 30 days/);
+  assert.match(added[0]!, /bin \(usually restorable for a while\)/);
   assert.doesNotMatch(added[1]!, /restorable/);
 });
 
-test("the journal line of a deleted event keeps its title and time and says how to recreate it", async () => {
+test("the journal line of a deleted event keeps its title and time and says it is restorable from the calendar bin", async () => {
   const { noteDone } = await import("../src/approvals/journalrender.ts");
   const { ledgerEntries } = await import("../src/core/messages.ts");
   const { convIdOfKey, convPaths } = await import("../src/core/convpaths.ts");
@@ -132,5 +132,5 @@ test("the journal line of a deleted event keeps its title and time and says how 
   const added = lines().slice(before);
   assert.equal(added.length, 1);
   assert.match(added[0]!, /Dentist/);
-  assert.match(added[0]!, /create the event again from the title and time/);
+  assert.match(added[0]!, /bin \(usually restorable for a while\), or create it again/);
 });

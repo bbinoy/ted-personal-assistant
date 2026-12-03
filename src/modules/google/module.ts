@@ -75,6 +75,7 @@ export const googleModule: ToolModule = {
     judgeVeto: { send: named, "calendar-write": (input) => ["create", "update"].includes(calendarAction(input)), [DELETE_CONFIRM]: (input) => !reachesPeople(input) },
     creates: (name, input) => (name === "manage_event" && calendarAction(input) === "create") || name === "draft_gmail_message",
     noFix: ["send"],
+    deleteToBin: true, // her deleted event lands in the calendar's bin (restorable)
     judgeNote: { "calendar-write": notifyLine },
     editable: ["calendar-write"],
   },

@@ -162,8 +162,8 @@ export function settleMeeting(db: Db, m: Pick<Meeting, "eventId" | "startMs">, s
 }
 
 /** A look that did not tell it: given back for another try while there is time and tries left, else failed. */
-export function giveBack(db: Db, m: MeetingRow, now: number, why: string, countTry = true): MeetingState {
-  const tries = m.tries + (countTry ? 1 : 0);
+export function giveBack(db: Db, m: MeetingRow, now: number, why: string): MeetingState {
+  const tries = m.tries + 1;
   const state: MeetingState = tries < MAX_TRIES && m.startMs - now > MIN_LEAD_MS ? "retry" : "failed";
   settleMeeting(db, m, state, now, { why, tries });
   return state;
