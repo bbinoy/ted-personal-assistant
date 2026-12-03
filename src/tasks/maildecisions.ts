@@ -69,7 +69,6 @@ export function inboxBlock(conv: ConvId, now: number): string {
 export interface Triage {
   record: (rows: readonly TriageRow[], now: number) => void; // the look answered: its decisions are the new last ones
   judged: (ids: readonly string[], outcome: string, reason?: string) => void; // the code floor / judge said this about an archive of these ids (permissions.ts)
-  verdict: (id: string) => { outcome: string; reason?: string } | undefined;
 }
 
 const idOf = (raw: string): string => String(raw).trim().slice(0, MAX_ID_CHARS);
@@ -94,6 +93,5 @@ export function createTriage(conv: ConvId, max: number = MAX_DECISIONS): Triage 
     judged(ids, outcome, reason) {
       for (const id of ids) verdicts.set(idOf(id), { outcome, ...(reason ? { reason } : {}) });
     },
-    verdict: (id) => verdicts.get(idOf(id)),
   };
 }

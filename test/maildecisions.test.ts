@@ -55,7 +55,6 @@ test("an archive the code allowed leaves the inbox, so its row goes; one the jud
   assert.doesNotMatch(text, /a1 \|/, "archived mails drop out");
   assert.match(text, /a2 \| archive not done yet 1 h ago/);
   assert.match(text, /k \| kept 4 h ago/);
-  assert.deepEqual(triage.verdict("a2"), { outcome: "skipped", reason: "unsure" });
 });
 
 test("an unchanged mail keeps its age: only the rows a look reports are touched; old decisions and a long block are bounded", () => {

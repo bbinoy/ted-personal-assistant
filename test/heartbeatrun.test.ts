@@ -715,7 +715,7 @@ test("routines: an expert that came back with nothing (it ran out of turns) is a
   assert.equal(blank.rec.status, "failed");
 });
 
-test("the decision log: a look's per-mail decisions become triage journal lines, an archive with the safety check's outcome; they stay out of the default journal read and the chat", async () => {
+test("the decision log: only a decision with no tool call (keep) becomes a triage journal line; an archive, task or draft is journaled by its own call; they stay out of the default journal read and the chat", async () => {
   const { w, conv, seen } = rig(() => ({
     judged: ["m1", "allowed", "routine alert"],
     triage: [
@@ -729,10 +729,8 @@ test("the decision log: a look's per-mail decisions become triage journal lines,
   const before = ledgerEntries().filter((e) => e.kind === "journal").length;
   await w.look(conv, DAY);
   const lines = ledgerEntries().filter((e) => e.kind === "journal" && e.cat === "triage").slice(-3).map((e) => e.text);
-  assert.equal(ledgerEntries().filter((e) => e.kind === "journal").length - before, 3, "one line per well-formed row");
-  assert.match(lines[0]!, /^Archived “Security alert” from Acme Alerts\. Why: automated notice, nothing open; safety check: allowed \(routine alert\)\./);
-  assert.match(lines[1]!, /^Kept “Friday” from Eve\. Why: Eve waits for an answer\.$/);
-  assert.match(lines[2]!, /^Made a task from “Order shipped” from Shop\. Why: delivery on Friday\.$/);
+  assert.equal(ledgerEntries().filter((e) => e.kind === "journal").length - before, 1, "one line, for the keep only");
+  assert.match(lines[0]!, /^Kept “Friday” from Eve\. Why: Eve waits for an answer\.$/);
   assert.deepEqual(seen.posted, [], "nothing in the chat");
 });
 
