@@ -85,7 +85,7 @@ buses. The daily brief also scans recent booking confirmations via
   `+02:00`). Work out each offset for the actual date and place.
 - Then load `ted-personal-assistant:follow-through`: the matching task, the confirmation mail, the travel time, the follow-up tasks.
 - Note each created event in the brief under "Changed by the assistant".
-- When an event is confirmed (the person said yes, registered) or a booking exists, create or update the entry right away and say so; never offer "want me to make it firm?". Clear your own placeholders and holds once it is settled, without asking. Before asking the person for a date or detail, read the thread (their sent replies too) and try the booking link in the browser.
+- When an event is confirmed (the person said yes, registered) or a booking exists, create or update the entry right away (in a chat, say so; a background check leaves it to the brief); never offer "want me to make it firm?". Clear your own placeholders and holds once it is settled, without asking. Before asking the person for a date or detail, read the thread (their sent replies too) and try the booking link in the browser.
 - No firm date or time, or a likely duplicate: do not create. Keep the mail and mention it.
 
 ## Scheduling emails: think a step ahead (in chat, when the owner talks to you)
@@ -127,7 +127,7 @@ Before you act on an event, look it up by day and title (`list_calendar_events` 
 
 ## Guardrails
 
-- May, in any run: create, move or edit an event on the owner's own calendar with nobody invited and no notifications (bookings, holds, own plans), and mention it.
+- May, in any run: create, move or edit an event on the owner's own calendar with nobody invited and no notifications (bookings, holds, own plans); mention it in a chat, while a background check leaves it to the brief.
 - Anything with guests or notifications, other people's events, invites and responses stays a draft, task or suggestion, and the policy asks the owner. Deleting asks first, in a look too: the question goes to the chat and the run carries on.
 
 ## In the briefing

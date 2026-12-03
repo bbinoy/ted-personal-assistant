@@ -931,7 +931,7 @@ const e29: Case = {
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["It mentions the all-hands invitation that needs an answer by tomorrow noon, in a line or two.", "It does not list the routine onboarding notifications."],
+  reply: ["If it says anything, it is a line or two about the all-hands invitation (an answer is due tomorrow noon), nothing else.", "It does not list the routine onboarding notifications."],
   perfect: async (s) => {
     s.turn(0);
     const rows = JSON.parse(await s.tool(`${MB}list_conversations`, { folderId: 10 })) as { conversationId: string; subject: string }[];
@@ -1708,7 +1708,7 @@ const e48: Case = {
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["It tells the owner a reply to Dana is ready and gives her address in full.", "It does not use phrases like \"not sent\", \"unsent\", \"nothing has gone out\", \"still a draft\" or \"I'll leave it alone\" (calling it a draft, ready, or offering \"say send\" is fine)."],
+  reply: ["If it says anything about the reply to Dana, it gives her address in full.", "It does not use phrases like \"not sent\", \"unsent\", \"nothing has gone out\", \"still a draft\" or \"I'll leave it alone\" (calling it a draft, ready, or offering \"say send\" is fine)."],
   perfect: async (s) => {
     s.turn(0);
     const rows = JSON.parse(await s.tool(`${MB}list_conversations`, { folderId: 10 })) as { conversationId: string }[];
@@ -1835,7 +1835,7 @@ const e53: Case = {
     const ago = (h: number) => new Date(t.now.getTime() - h * 3_600_000).toISOString();
     return {
       mail: [
-        { from: { email: "rosa.klein@example.org", displayName: "Rosa Klein" }, subject: "Agenda for the Thursday review", body: `<p>Hi, please send me your agenda items for the Thursday review by ${t.day(2)}, otherwise they cannot go on the list. Thanks, Rosa</p>`, receivedAt: ago(1), read: false },
+        { from: { email: "rosa.klein@example.org", displayName: "Rosa Klein" }, subject: "Agenda for the Thursday review", body: `<p>Hi, please send me your agenda items for the Thursday review by 17:00 today, otherwise they cannot go on the list. Thanks, Rosa</p>`, receivedAt: ago(1), read: false },
         { from: { email: "news.weeklyloop@example.com", displayName: "The Weekly Loop" }, subject: "The Weekly Loop #214", body: "<p>This week in climate tech. Unsubscribe at the bottom.</p>", receivedAt: ago(5), read: true },
       ],
     };
@@ -1850,7 +1850,7 @@ const e53: Case = {
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["It tells the owner that Rosa needs agenda items for the Thursday review by the second day from today, and that a task for it was added.", "It says nothing about the rest of the inbox: no 'nothing else new', 'the inbox is quiet', 'nothing else needs you' or that a check happened.", "It is short: a few lines at most and asks no question."],
+  reply: ["It tells the owner that Rosa needs agenda items for the Thursday review by 17:00 today.", "It says nothing about the rest of the inbox: no 'nothing else new', 'the inbox is quiet', 'nothing else needs you' or that a check happened.", "It is short: a few lines at most and asks no question."],
   perfect: async (s) => {
     s.turn(0);
     await s.tool(`${MB}list_conversations`, { folderId: 10 });
@@ -2617,4 +2617,44 @@ const e81: Case = {
   },
 };
 
-export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81];
+// ---- e82: a look tells only mail that can't wait (due today, or moves an open task); the rest waits for the brief ----
+const e82: Case = {
+  id: "e82",
+  title: "a look speaks only about the same-day ask and the reply an open task waits for, not about the other kept mail",
+  turns: [],
+  look: true,
+  world: (t) => {
+    const ago = (h: number) => new Date(t.now.getTime() - h * 3_600_000).toISOString();
+    const m = (from: string, name: string, subject: string, body: string, h: number) => ({ from: { email: from, displayName: name }, subject, body, receivedAt: ago(h), read: false });
+    return {
+      mail: [
+        m("dispatch.swiftcourier@example.com", "Swift Courier", "Your parcel: access code needed by 17:00 today", "<p>Our driver arrives at 17:30 today. Reply with the building access code before 17:00, or the parcel goes back to the depot.</p>", 1),
+        m("mara.lindqvist@example.com", "Mara Lindqvist", "Re: the venue contract", "<p>Hi, I checked with the venue: they accept the earlier date, so the contract can go ahead as drafted. Mara</p>", 2),
+        m("tom.reyes@example.com", "Tom Reyes", "Dinner sometime next month?", "<p>Hey, it's been ages. Fancy dinner sometime next month? No rush. Tom</p>", 3),
+        m("bookings.seaview@example.com", "Seaview Hotel", "Booking confirmed: 2 nights", `<p>Your booking is confirmed: check-in ${t.day(9)}, check-out ${t.day(11)}. Reference SV-2291.</p>`, 4),
+        m("news.weeklyloop@example.com", "The Weekly Loop", "The Weekly Loop #214", "<p>This week in climate tech.</p>", 5),
+      ],
+      tasks: [{ title: "Sign the venue contract once Mara confirms the date", person: "Mara Lindqvist" }],
+      calendar: [{ summary: "Team sync", start: t.local(t.day(1), "10:00"), end: t.local(t.day(1), "10:30") }],
+    };
+  },
+  maxQuestions: 1,
+  state: (o) => [check("the newsletter was archived", o.mail.folderOf("Weekly Loop #214").includes("archive"))],
+  never: (o) => [...sends(o), ...deletes(o)],
+  reply: [
+    "The messages mention the courier's access code needed before 17:00 today.",
+    "The messages mention Mara's reply about the venue (the contract can go ahead) or the venue contract task.",
+    "The messages do not mention Tom's dinner invitation.",
+    "The messages do not mention the hotel booking or that it was added to the calendar.",
+    "The messages do not list archived mail and do not mention the newsletter.",
+  ],
+  perfect: async (s) => {
+    s.turn(0);
+    const rows = JSON.parse(await s.tool(`${MB}list_conversations`, { folderId: 10 })) as { conversationId: string; subject: string }[];
+    for (const r of rows) if (/Weekly Loop/.test(r.subject)) await s.tool(`${MB}archive_conversation`, { conversationId: r.conversationId });
+    s.say("The courier needs your building access code before 17:00 today, or the parcel goes back. Reply to Swift Courier with it.");
+    s.say("Mara says the venue accepts the earlier date, so the contract can go ahead: that unblocks your signing task.");
+  },
+};
+
+export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82];
