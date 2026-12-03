@@ -179,7 +179,7 @@ test("prompts: the task tools are explained to the owner, a group and a friend; 
   const looker = { ...lookerOf({ kind: "owner" }), who: "Alex", reads: true, mail: true, experts: false, sources: "x", tasks: true, group: false };
   const look = chatSystem(true, looker); // (what a background check does is every conversation's prompt)
   assert.match(look, /add it yourself/);
-  assert.match(look, /then tell Alex in your message, in your own words/);
+  assert.match(look, /mention it in your message only when it is due today or urgent/);
   assert.match(look, /Do not ask whether to add it/);
   assert.match(look, /source_ref the mail's id/);
   assert.match(look, /promised something in a mail they sent \(kind i_owe/);

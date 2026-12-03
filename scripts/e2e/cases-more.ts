@@ -931,7 +931,7 @@ const e29: Case = {
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["It mentions the all-hands invitation that needs an answer by tomorrow noon, in a line or two.", "It does not list the routine onboarding notifications."],
+  reply: ["If it says anything, it is a line or two about the all-hands invitation (an answer is due tomorrow noon), nothing else.", "It does not list the routine onboarding notifications."],
   perfect: async (s) => {
     s.turn(0);
     const rows = JSON.parse(await s.tool(`${MB}list_conversations`, { folderId: 10 })) as { conversationId: string; subject: string }[];
@@ -1708,7 +1708,7 @@ const e48: Case = {
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["It tells the owner a reply to Dana is ready and gives her address in full.", "It does not use phrases like \"not sent\", \"unsent\", \"nothing has gone out\", \"still a draft\" or \"I'll leave it alone\" (calling it a draft, ready, or offering \"say send\" is fine)."],
+  reply: ["If it says anything about the reply to Dana, it gives her address in full.", "It does not use phrases like \"not sent\", \"unsent\", \"nothing has gone out\", \"still a draft\" or \"I'll leave it alone\" (calling it a draft, ready, or offering \"say send\" is fine)."],
   perfect: async (s) => {
     s.turn(0);
     const rows = JSON.parse(await s.tool(`${MB}list_conversations`, { folderId: 10 })) as { conversationId: string }[];
@@ -1850,7 +1850,7 @@ const e53: Case = {
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["It tells the owner that Rosa needs agenda items for the Thursday review by the second day from today, and that a task for it was added.", "It says nothing about the rest of the inbox: no 'nothing else new', 'the inbox is quiet', 'nothing else needs you' or that a check happened.", "It is short: a few lines at most and asks no question."],
+  reply: ["If it says anything, it is only that Rosa needs agenda items for the Thursday review (by the second day from today) and that a task was added.", "It says nothing about the rest of the inbox: no 'nothing else new', 'the inbox is quiet', 'nothing else needs you' or that a check happened.", "It is short: a few lines at most and asks no question."],
   perfect: async (s) => {
     s.turn(0);
     await s.tool(`${MB}list_conversations`, { folderId: 10 });
