@@ -33,9 +33,9 @@ test("a read event's guests are a count; no list, a hidden list or a self-only l
   assert.equal(seenGuests("c", "g-own"), 0, "no attendees field on an event: no guests");
   assert.equal(seenGuests("c", "g-own-solo"), 0, "the owner organizes and lists only themself");
   assert.equal(seenGuests("c", "g-two"), 2);
-  assert.equal(seenGuests("c", "g-omitted"), undefined, "attendeesOmitted");
-  assert.equal(seenGuests("c", "g-hidden"), undefined, "someone else organizes and only the owner is listed: guests may be hidden");
-  assert.equal(seenGuests("c", "g-theirs"), 1, "an invitation: the other organizer counts");
+  assert.equal(seenGuests("c", "g-omitted"), 0, "an invitee's delete reaches nobody, whatever the list");
+  assert.equal(seenGuests("c", "g-hidden"), 0, "an invitee's delete reaches nobody");
+  assert.equal(seenGuests("c", "g-theirs"), 0, "an invitee's delete reaches nobody, the organizer included");
   assert.equal(seenGuests("c", "m-none"), 0, "a row with a time and no list: no guests");
   assert.equal(seenGuests("c", "m-one"), 1);
   assert.equal(seenGuests("c", "m-empty"), 0);
@@ -65,7 +65,7 @@ test("the owner's own address is not a guest (Mailbird rows have no `self`); ano
   forgetCreated();
 });
 
-test("someone else organising the event is a person reached; the owner organising, or no organizer info, is not", () => {
+test("an invitee of someone else's event reaches nobody by deleting it; the owner organising, or no organizer info, reaches the listed guests", () => {
   forgetSeen();
   forgetCreated();
   learnOwn("c", ["me@example.com"]);
@@ -76,11 +76,11 @@ test("someone else organising the event is a person reached; the owner organisin
     { id: "r-none", subject: "Bare", ...when, attendees: [{ email: "me@example.com" }] },
     { id: "r-google", subject: "G", ...when, organizer: { email: "boss@example.org" }, attendees: [{ email: "me@example.com" }] },
   ]);
-  assert.equal(seenGuests("c", "r-theirs"), 1);
-  assert.equal(seenGuests("c", "r-listed"), 1, "the organizer is already one of the counted guests");
+  assert.equal(seenGuests("c", "r-theirs"), 0);
+  assert.equal(seenGuests("c", "r-listed"), 0);
   assert.equal(seenGuests("c", "r-mine"), 0);
   assert.equal(seenGuests("c", "r-none"), 0);
-  assert.equal(seenGuests("c", "r-google"), 1);
+  assert.equal(seenGuests("c", "r-google"), 0);
   forgetSeen();
   forgetCreated();
 });
