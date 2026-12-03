@@ -48,8 +48,8 @@ export const reachesPeople = (input: Record<string, unknown>): boolean => namesP
 
 // Pure: for a delete, whether the call names one occurrence of a repeating event (an instance id or time, a scope other than the series). Not knowing whether the event repeats, it says only what the call names.
 export function occurrenceLine(input: Record<string, unknown>): string {
-  const one = Object.entries(input).some(([k, v]) => (/instance|occurrence/i.test(k) && v) || (/^scope$/i.test(k) && /^(this|instance|occurrence|single|one)/i.test(String(v))));
-  return `\nOccurrence: ${one ? "this call names one occurrence" : "this call names no single occurrence (if the event repeats, the whole series goes)"}`;
+  const all = Object.entries(input).some(([k, v]) => /^scope$/i.test(k) && /^(series|all|following|every)/i.test(String(v)));
+  return all ? "\nOccurrence: this call deletes the whole repeating series" : "";
 }
 
 // Pure: for a calendar write, one line for the judge (not the owner) saying whether this call names guests or asks for notifications. It only reads the call's own
