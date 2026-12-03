@@ -1,3 +1,4 @@
+import { clip } from "../../core/sanitize.ts";
 import { authoredPart, mailText } from "../../approvals/format.ts";
 import { addrs, attachmentsNamed as attachmentsOf, type MailView } from "../../policy/mailview.ts";
 
@@ -20,7 +21,7 @@ export function conversationLabel(res: unknown): string | undefined {
   const text = (v: unknown): string | undefined => {
     const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
     const t = typeof v === "string" ? v : (o.name ?? o.email ?? o.address);
-    return typeof t === "string" ? t.replace(/\s+/g, " ").trim().slice(0, 120) || undefined : undefined;
+    return typeof t === "string" ? clip(t.replace(/[“”]/g, '"'), 120) || undefined : undefined; // (one line, hidden characters out, and no quote that could close the label early)
   };
   const find = (v: unknown, key: RegExp, depth: number): string | undefined => {
     if (depth > 3 || !v || typeof v !== "object") return undefined;

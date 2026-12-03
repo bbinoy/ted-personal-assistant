@@ -15,7 +15,21 @@ let draftReader: ((messageId: number) => Promise<DraftView | undefined>) | undef
 export const setDraftReader = (fn: typeof draftReader) => void (draftReader = fn);
 // Set by runtime.ts: a conversation's subject and sender as one line (get_conversation), for the approval of an action on a mail the run has not read.
 let conversationReader: ((conversationId: string) => Promise<string | undefined>) | undefined;
-export const setConversationReader = (fn: typeof conversationReader) => void (conversationReader = fn);
+export const setConversationReader = (fn: typeof conversationReader) => void ((conversationReader = fn), labels.clear());
+// A label once shown stays the same for 10 minutes (only successes are kept): the hash of what the person approved must not change because a later lookup fails.
+const LABEL_TTL_MS = 10 * 60_000;
+const LABEL_MAX = 200;
+const labels = new Map<string, { label: string; at: number }>();
+async function labelOf(id: string): Promise<string | undefined> {
+  const kept = labels.get(id);
+  if (kept && Date.now() - kept.at < LABEL_TTL_MS) return kept.label;
+  const label = await conversationReader?.(id).catch(() => undefined);
+  if (!label) return undefined;
+  labels.delete(id);
+  labels.set(id, { label, at: Date.now() });
+  while (labels.size > LABEL_MAX) labels.delete(labels.keys().next().value!);
+  return label;
+}
 // Set by runtime.ts: the person's own accounts (cached list_accounts), for the recipient floor.
 let accountsReader: (() => Promise<readonly string[]>) | undefined;
 export const setAccountsReader = (fn: typeof accountsReader) => void (accountsReader = fn);
@@ -42,11 +56,13 @@ export const mailbirdModule: ToolModule = {
   slot: "mail",
   // A draft that is about to be thrown away is shown by its subject, read back from Mailbird like a draft that is about to be sent; a mail the run has not read (an archive, a move) by its subject and sender.
   describe: async (tool, input) => {
+    if (tool === `${MB}discard_draft`) {
+      const id = Number(input.messageId);
+      const d = draftReader && Number.isFinite(id) ? await draftReader(id).catch(() => undefined) : undefined;
+      return d?.subject ? `Draft “${d.subject}”${d.to.length ? ` to ${d.to.join(", ")}` : ""}` : undefined;
+    }
     const cid = input.conversationId;
-    if (conversationReader && (typeof cid === "string" || typeof cid === "number") && String(cid).trim()) return conversationReader(String(cid)).catch(() => undefined);
-    const id = Number(input.messageId);
-    const d = tool === `${MB}discard_draft` && draftReader && Number.isFinite(id) ? await draftReader(id).catch(() => undefined) : undefined;
-    return d?.subject ? `Draft “${d.subject}”${d.to.length ? ` to ${d.to.join(", ")}` : ""}` : undefined;
+    return typeof cid === "string" || typeof cid === "number" ? (String(cid).trim() ? labelOf(String(cid)) : undefined) : undefined;
   },
   connection: { kind: "connector", key: "mail", server: /^mailbird$/i, prefix: MB },
   rows: [
