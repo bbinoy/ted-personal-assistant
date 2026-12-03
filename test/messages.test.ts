@@ -102,8 +102,8 @@ test("messages: one table of kinds; every reader's set is a lookup into it", asy
   assert.deepEqual(withFlag("inbound"), ["member", "owner"]);
   assert.deepEqual(withFlag("answers"), ["chat", "other"]);
   assert.deepEqual(withFlag("asks"), ["approval", "draft"]);
-  assert.deepEqual(withFlag("said"), ["approval", "brief", "chat", "draft", "notice", "other"]);
-  assert.deepEqual([...SEARCHED_KINDS].sort(), ["brief", "chat", "draft", "edit", "journal", "member", "notice", "other", "owner", "summary"]);
+  assert.deepEqual(withFlag("said"), ["approval", "brief", "chat", "draft", "limit", "notice", "other"]);
+  assert.deepEqual([...SEARCHED_KINDS].sort(), ["brief", "chat", "draft", "edit", "journal", "limit", "member", "notice", "other", "owner", "summary"]);
   assert.ok(!("suggestions" in KIND_INFO) && !("proposals" in KIND_INFO));
   assert.equal(kindIs("constructor", "said"), false);
   assert.equal(searchOf("reaction"), "none");
