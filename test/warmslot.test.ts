@@ -109,12 +109,14 @@ const gid = () => `warm-${++n}-0123456789abcdef`;
 test("group warm: built from that group's own options only, exactly like a normal group run", () => {
   const was = settings.warm;
   (settings as { warm: boolean }).warm = true;
-  const note = join(convPaths(OWNER_CONV).notes, "style.md"); // the owner's style page is what a group's run is told of
+  const note = join(convPaths(OWNER_CONV).notes, "style.md"); // the owner's own page is not the group's
   mkdirSync(convPaths(OWNER_CONV).notes, { recursive: true });
-  writeFileSync(note, "be warm");
+  writeFileSync(note, "owner only");
+  const conv = group(gid());
+  mkdirSync(conv.notesDir, { recursive: true });
+  writeFileSync(join(conv.notesDir, "style.md"), "be warm"); // the group's run is told its own page
   try {
     const rig = startRig();
-    const conv = group(gid());
     prepare(conv, { start: rig.start, keep: true });
     assert.equal(rig.started.length, 1);
     const o = rig.started[0];
@@ -123,6 +125,7 @@ test("group warm: built from that group's own options only, exactly like a norma
     assert.deepEqual([o.settingSources, o.strictMcpConfig, o.plugins, o.skills, Object.keys(o.mcpServers ?? {})], [[], true, [{ type: "local", path: settings.pluginDir, skipMcpDiscovery: true }], skillsFor(groupCapabilities()), ["send", "files", "weather", "draw", "tasks", "voice", "memory", "people", "browse"]]);
     assert.deepEqual(o.tools, ["Skill", "Read", "Write", "Edit", "WebSearch", "WebFetch", "Agent"]);
     assert.match(JSON.stringify(o.systemPrompt), /be warm/);
+    assert.doesNotMatch(JSON.stringify(o.systemPrompt), /owner only/);
   } finally {
     rmSync(note, { force: true });
     (settings as { warm: boolean }).warm = was;
@@ -312,8 +315,8 @@ test("gate spare: serves one group message look whatever the group, only for the
     const used: string[] = [];
     const qs = (log: string[], name: string) => Object.assign(stream(log, name), { close() {} }); // a Query can be closed
     const start = ((o: any) => (started.push(o.options), Promise.resolve({ query: (p: string) => (used.push(p), qs([], "warm")), close() {}, [Symbol.asyncDispose]: async () => {} }))) as any;
-    prepareGate(T0, start);
-    prepareGate(T0, start); // already warm for these options
+    prepareGate(start);
+    prepareGate(start); // already warm for these options
     assert.equal(started.length, 1);
     assert.deepEqual([started[0].tools, started[0].mcpServers, started[0].settingSources, started[0].model], [[], {}, [], "haiku"]);
     assert.doesNotMatch(String(started[0].systemPrompt), /conversation_log|<notes>|CURRENT TIME/); // nothing of any conversation is in the options

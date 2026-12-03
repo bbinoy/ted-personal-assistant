@@ -34,7 +34,7 @@ import { Ledger } from "./modules/browse/payments.ts";
 import { messengerDoctor } from "./conversation/messenger.ts";
 import { settings } from "./core/settings.ts";
 import { disconnected, readConnectors, readSeen, reportable } from "./modules/connectors.ts";
-import { readNotes } from "./memory/notes.ts";
+import { NOTES_DIR, readNotes } from "./memory/notes.ts";
 import { brokenLinks } from "./memory/links.ts";
 import { unmigrated } from "./memory/migrate.ts";
 import { missingSetup } from "./modules/index.ts";
@@ -432,7 +432,7 @@ export async function doctor() {
       else line(conn[r.key] !== false ? true : "warn", `${r.label} connector`, conn[r.key] !== false ? "" : `not available in the last run (${localTime(conn.at)}): add it in your Claude account (Settings, Connectors); without it: ${r.skipped}`);
     }
   }
-  const gaps = missingSetup(readNotes(), disconnected(conn), settings.mail);
+  const gaps = missingSetup(readNotes(new Date(), NOTES_DIR), disconnected(conn), settings.mail);
   line(gaps.length === 0 ? true : "warn", "setup notes", gaps.length ? `not set up yet: ${gaps.join("; ")}. Message the assistant "set up".` : settings.mail ? "calendars, tasks, meetings and writing voice are set up" : "calendars, tasks and meetings are set up");
 
   const layoutIssue = layoutProblem(settings.dataDir);
@@ -443,7 +443,7 @@ export async function doctor() {
     line((statSync(dir).mode & 0o077) === 0, `${name}/ directory is owner-only`, (statSync(dir).mode & 0o077) === 0 ? "" : `fix: chmod 700 ${dir}`);
     line(loose.length === 0 ? true : "warn", `${name}/ files are owner-only`, loose.length ? `group/world-readable: ${loose.join(", ")}` : "");
   }
-  line(unmigrated() === 0 ? true : "warn", "the owner's notes", `${readNotes().length} pages, ${brokenLinks(readNotes()).length} broken links, ${unmigrated()} conversation(s) not yet moved to pages`); // counts only, never a name
+  line(unmigrated() === 0 ? true : "warn", "the owner's notes", `${readNotes(new Date(), NOTES_DIR).length} pages, ${brokenLinks(readNotes(new Date(), NOTES_DIR)).length} broken links, ${unmigrated()} conversation(s) not yet moved to pages`); // counts only, never a name
 
   const voice = voiceReady(settings.whisperModel);
   line(voice.ok ? true : "warn", "voice messages", voice.ok ? "transcribed locally with whisper.cpp" : `not available, missing: ${voice.missing.join("; ")}`);

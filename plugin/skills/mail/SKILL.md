@@ -85,8 +85,8 @@ what is worth interrupting for; never a list of what you archived (the brief has
 **The decision log** (a look): for every inbox mail newly decided or changed, one row in the
 "triage" part of the final answer: id as listed, sender, subject, `archive`, `keep`, `task` or
 `draft`, and a short reason (for a keep: what it needs from the owner AND when that ends, e.g.
-"Eve waits for an answer, until Fri"). Code writes it into the journal (category "triage") and
-hands it to every later run; it is not a message.
+"Eve waits for an answer, until Fri"). Code keeps it (a keep also goes into the journal, category "triage"; an archive, task or draft is
+journaled by its own call) and hands it to every later run; it is not a message.
 
 **Sent mail.** Read the Sent folder of every account for mail sent since the last look (the owner
 may have archived a thread by hand). A task the reply finished is closed; every promise ("I will
