@@ -66,7 +66,7 @@ export interface RunInputs {
 type Shape = Pick<RunOptions, "systemPrompt" | "tenant" | "sponsor"> & { notes: { dir: string; zone: string } };
 
 const ownerShape = (conv: Conversation, i: RunInputs): Shape => ({
-  systemPrompt: chatSystem(), // (only what is stable: what changes between two runs is turnContext below)
+  systemPrompt: chatSystem(undefined, undefined, styleLines(i.now ?? new Date(), conv.notesDir)), // (only what is stable: what changes between two runs is turnContext below)
   notes: { dir: conv.notesDir, zone: zoneOf(conv) },
 });
 
@@ -74,7 +74,7 @@ const ownerShape = (conv: Conversation, i: RunInputs): Shape => ({
 const groupShape = (conv: Conversation, i: RunInputs): Shape => {
   if (conv.sponsor && !i.apiKey) throw new Error("a friend's group run needs the instance API key");
   return {
-    systemPrompt: groupSystem({ style: styleLines(i.now ?? new Date()), caps: capabilitiesOf(conv), looker: lookerOf(conv) }), // the owner's style page (tone and wording only) goes to every conversation but the owner's own, which has it as notes
+    systemPrompt: groupSystem({ style: styleLines(i.now ?? new Date(), conv.notesDir), caps: capabilitiesOf(conv), looker: lookerOf(conv) }), // the group's OWN style page (every kind reads its own: persona.ts)
     notes: { dir: conv.notesDir, zone: zoneOf(conv) },
     ...(conv.sponsor ? { sponsor: { id: conv.sponsor, apiKey: i.apiKey!, keyTag: createHash("sha256").update(i.apiKey!).digest("hex").slice(0, 8), ledger: friendConvId(conv.sponsor) } } : {}),
   };
@@ -89,7 +89,7 @@ const tenantShape = (conv: Conversation, i: RunInputs): Shape => {
   if (!apiKey) throw new Error("a tenant's run needs the instance API key"); // never a quiet fall back to the owner's login
   const caps = capabilitiesOf(conv);
   return {
-    systemPrompt: tenantSystem({ name: ctx.name, caps, looker: lookerOf(conv), timed: allows(conv, "heartbeat") && allows(conv, "wake"), style: styleLines(i.now ?? new Date()), language: ctx.language, persona: ctx.persona }),
+    systemPrompt: tenantSystem({ name: ctx.name, caps, looker: lookerOf(conv), timed: allows(conv, "heartbeat") && allows(conv, "wake"), style: styleLines(i.now ?? new Date(), ctx.notesDir), language: ctx.language, persona: ctx.persona }),
     notes: { dir: ctx.notesDir, zone: zoneOf(conv) },
     tenant: {
       id: ctx.id,
@@ -108,8 +108,8 @@ const SHAPES: Record<Conversation["kind"], (conv: Conversation, i: RunInputs) =>
 // throw both away): told at the start of the run's message instead, and only when it differs from what the session was last told (turncontext.ts). The same hook for every kind and both triggers;
 // a group has nothing of the sort. (The facts that code hands every run, held posts to a due routine, are agent.ts's, from heartbeat/facts.ts.)
 const CONTEXTS: Record<Conversation["kind"], (conv: Conversation, attended: boolean) => string | undefined> = {
-  owner: (_conv, attended) => {
-    const notes = readNotes();
+  owner: (conv, attended) => {
+    const notes = readNotes(new Date(), conv.notesDir, zoneOf(conv));
     return chatContext({ missing: missingSetup(notes) }, attended);
   },
   group: () => undefined,
@@ -146,12 +146,12 @@ export function runFor(conv: Conversation, trigger: Trigger, inputs: RunInputs =
     model: t.model(),
     effort: t.effort,
     outputFormat: t.answer,
-    experts: { setup: expertSetup(skills, expertText(conv)) }, // (a look adds its callbacks: agent.ts)
+    experts: { setup: expertSetup(skills, expertText(conv, inputs.now ?? new Date())) }, // (a look adds its callbacks: agent.ts)
   };
 }
 
 // The expert a run may delegate to is told the same persona, rules and notes as the run it works for (persona.ts expertSystem): the index of the notes, which it reads in full with its own tools.
-function expertText(conv: Conversation): string {
+function expertText(conv: Conversation, now: Date): string {
   const index = readIndex(conv.notesDir);
-  return expertSystem(index, { missing: identity(conv).own ? missingSetup(readNotes()) : undefined, for: { caps: capabilitiesOf(conv), looker: lookerOf(conv) } });
+  return expertSystem(index, { style: styleLines(now, conv.notesDir), missing: identity(conv).own ? missingSetup(readNotes(new Date(), conv.notesDir, zoneOf(conv))) : undefined, for: { caps: capabilitiesOf(conv), looker: lookerOf(conv) } });
 }

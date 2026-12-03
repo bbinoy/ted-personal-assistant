@@ -123,18 +123,25 @@ test("run options: the owner's chat, a group and a tenant, for a message and for
   assert.deepEqual(got, stored, `run options drifted from test/fixtures/run-options.json at: ${[...new Set(drifted)].join(", ")} (a deliberate change: SNAPSHOT_WRITE=1 npm test)`);
 });
 
-test("run options: a friend's chat and a friend-sponsored group get the owner's style block, like any group", () => {
-  const style = join(convPaths(OWNER_CONV).notes, "style.md");
+test("run options: every conversation's chat is told its OWN style page, never the owner's", () => {
+  const own = join(convPaths(OWNER_CONV).notes, "style.md");
   mkdirSync(join(convPaths(OWNER_CONV).notes), { recursive: true });
-  writeFileSync(style, "- warm and folksy, few emoji\n");
+  writeFileSync(own, "- owner rule zqowner\n");
+  const sponsored = group("g-sponsored-run");
+  setSponsor("g-sponsored-run", bea.id);
+  const mine = (conv: { notesDir: string }, rule: string) => (mkdirSync(conv.notesDir, { recursive: true }), writeFileSync(join(conv.notesDir, "style.md"), `- ${rule}\n`));
   try {
-    setSponsor("g-sponsored-run", bea.id);
-    for (const r of [runs.tenant(bea), runFor(group("g-sponsored-run"), "message", { apiKey: INSTANCE_KEY, now: NOW }), runs.group()]) {
-      assert.match(String(r.systemPrompt), /tone and wording only|personality, tone and wording/);
+    mine(sponsored, "warm and folksy");
+    mine(group("g-run-plain"), "warm and folksy");
+    mine(tenant(bea.id), "warm and folksy");
+    for (const r of [runs.tenant(bea), runFor(sponsored, "message", { apiKey: INSTANCE_KEY, now: NOW }), runFor(group("g-run-plain"), "message", { now: NOW })]) {
+      assert.match(String(r.systemPrompt), /own style notes \(they override the defaults above\)/);
       assert.match(String(r.systemPrompt), /warm and folksy/);
+      assert.doesNotMatch(String(r.systemPrompt), /zqowner/);
     }
+    assert.match(String(runFor(owner(), "message", { now: NOW }).systemPrompt), /zqowner/, "the owner's chat is told its own page too");
   } finally {
-    rmSync(style, { force: true });
+    rmSync(own, { force: true });
   }
 });
 

@@ -28,7 +28,7 @@ test("gate: the delay is capped by the setting in code, and the prompt says typi
   assert.equal(parseGate({ act: true, delaySeconds: 3 }, 0).delaySeconds, 0); // a maximum of 0: never wait
   assert.equal(parseGate({ act: true, delaySeconds: "soon" }, 4).delaySeconds, 0);
   assert.equal((GATE_SCHEMA.schema.properties.delaySeconds as { maximum: number }).maximum, GATE_MAX_DELAY_SECONDS);
-  const sys = gateSystem("");
+  const sys = gateSystem();
   assert.match(sys, /typing indicator is already showing/);
   assert.match(sys, new RegExp(`never more than ${GATE_MAX_DELAY_SECONDS}`));
   assert.doesNotMatch(sys, /0 to 120/);
@@ -59,24 +59,26 @@ test("gate prompt: a message look sees the latest exchange with long lines cut, 
 });
 
 test("gate prompt: the style the gate is told of is one compact line; no style, no personality section", () => {
-  assert.equal(typeof styleSummary(T0), "string");
-  // the owner's style notes (read from the notes folder, other pages left out) are what a group's gate and run are told of
-  const note = join(convPaths(OWNER_CONV).notes, "style.md");
-  const other = join(convPaths(OWNER_CONV).notes, "gate-test.md");
+  const dir = convPaths(OWNER_CONV).notes; // (any folder: the page is read from the one passed)
+  assert.equal(typeof styleSummary(T0, dir), "string");
+  // the conversation's own style page (read from its notes folder, other pages left out) is what its gate and run are told of
+  const note = join(dir, "style.md");
+  const other = join(dir, "gate-test.md");
   mkdirSync(dirname(note), { recursive: true });
   writeFileSync(note, "- warm and folksy, few emoji\n");
   writeFileSync(other, "Mara is the dentist\n");
   try {
-    assert.match(styleLines(T0), /^- warm and folksy, few emoji$/m);
-    assert.doesNotMatch(styleLines(T0), /dentist/);
-    assert.match(styleSummary(T0), /warm and folksy, few emoji/);
-    assert.doesNotMatch(styleSummary(T0), /dentist/);
+    assert.match(styleLines(T0, dir), /^- warm and folksy, few emoji$/m);
+    assert.doesNotMatch(styleLines(T0, dir), /dentist/);
+    assert.match(styleSummary(T0, dir), /warm and folksy, few emoji/);
+    assert.doesNotMatch(styleSummary(T0, dir), /dentist/);
   } finally {
     rmSync(note, { force: true });
     rmSync(other, { force: true });
   }
-  assert.doesNotMatch(gateSystem(""), /personality/);
-  assert.match(gateSystem("warm and folksy; few emoji"), /warm and folksy; few emoji/);
+  assert.doesNotMatch(gateSystem(), /personality/, "the system prompt (the spare's) carries no page");
+  assert.doesNotMatch(gatePrompt({ now: T0, tail: [] }, ""), /personality/);
+  assert.match(gatePrompt({ now: T0, tail: [] }, "", "warm and folksy; few emoji"), /personality_notes[\s\S]*warm and folksy; few emoji/);
 });
 
 test("gate: whatever the model returns, only a literal true acts, and the next look is clamped to 15..60", () => {
@@ -95,9 +97,9 @@ test("gate: the prompt carries clock, notes and log as data, with the group's de
   assert.match(p, /CURRENT TIME/);
   assert.match(p, /every morning post a fun fact/);
   assert.equal(p.match(/<\/conversation_log>/g)?.length, 1);
-  assert.match(gateSystem(""), /Take part in the group/);
-  assert.match(gateSystem(""), /Acting on your own/);
-  assert.match(gateSystem(""), /starts with your name.*act true, always/);
+  assert.match(gateSystem(), /Take part in the group/);
+  assert.match(gateSystem(), /Acting on your own/);
+  assert.match(gateSystem(), /starts with your name.*act true, always/);
 });
 
 // ---- the ledger: scheduling ----
@@ -188,26 +190,34 @@ test("gate: a quick reaction must be exactly one emoji, otherwise it is dropped"
 const base = { now: new Date("2026-10-14T10:00:00Z"), tail: [] };
 const input = { conv: owner(), ...base };
 
-test("gate: a look is shown the notes the caller already read, not a second read of the folder; the owner's style notes are read only for a group", async () => {
+test("gate: a look is shown the notes the caller already read, not a second read of the folder; the style is the conversation's own page", async () => {
   const seen: { prompt: string; system: string }[] = [];
   const io = { query: ((p: any) => (seen.push({ prompt: String(p.prompt), system: String(p.options.systemPrompt) }), Object.assign((async function* () { yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_api_ms: 0, structured_output: { act: false, nextCheckMinutes: 30 } }; })(), { close() {} }))) as never };
   await askGateWith({ ...base, conv: owner(), notes: "- [scheduling] fun.md: given by the caller" }, io);
   assert.match(seen[0]!.prompt, /given by the caller/);
-  assert.doesNotMatch(seen[0]!.system, /personality_notes/); // a private chat's gate is told no style
+  assert.doesNotMatch(seen[0]!.prompt + seen[0]!.system, /personality_notes/); // no style page of its own, no style
 });
 
-test("gate: a friend-sponsored group's gate is told the owner's style like any group's", async () => {
-  const note = join(convPaths(OWNER_CONV).notes, "style.md");
+test("gate: a group's gate is told that group's own style page in its prompt, never in the (shared) system prompt, and never another conversation's", async () => {
+  const mine = group("g-own-style");
+  const theirs = group("g-other-style");
+  for (const [g, rule] of [[mine, "calm and brief"], [theirs, "loud and silly"]] as const) {
+    mkdirSync(g.notesDir, { recursive: true });
+    writeFileSync(join(g.notesDir, "style.md"), `- ${rule}\n`);
+  }
+  const note = join(convPaths(OWNER_CONV).notes, "style.md"); // the owner's own page must not reach it
   mkdirSync(dirname(note), { recursive: true });
-  writeFileSync(note, "- warm and folksy, few emoji\n");
+  writeFileSync(note, "- owner only rule\n");
   try {
-    const seen: string[] = [];
-    const io = { query: ((p: any) => (seen.push(String(p.options.systemPrompt)), Object.assign((async function* () { yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_api_ms: 0 }; })(), { close() {} }))) as any };
-    const g = group("g-sponsored-style");
-    setSponsor("g-sponsored-style", "friend-1");
-    assert.ok(g.sponsor);
-    await askGateWith({ ...base, conv: g, notes: "x" }, io);
-    assert.match(seen[0]!, /warm and folksy/);
+    const seen: { prompt: string; system: string }[] = [];
+    const io = { query: ((p: any) => (seen.push({ prompt: String(p.prompt), system: String(p.options.systemPrompt) }), Object.assign((async function* () { yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_api_ms: 0 }; })(), { close() {} }))) as any };
+    await askGateWith({ ...base, conv: mine, notes: "x" }, io);
+    setSponsor("g-own-style", "friend-1");
+    await askGateWith({ ...base, conv: mine, notes: "x" }, io);
+    assert.match(seen[0]!.prompt, /calm and brief/);
+    assert.match(seen[1]!.prompt, /calm and brief/, "a friend-sponsored group reads its own page too");
+    for (const t of seen) assert.doesNotMatch(t.prompt + t.system, /loud and silly|owner only rule/);
+    for (const t of seen) assert.doesNotMatch(t.system, /calm and brief/, "the spare's system prompt carries no page");
   } finally {
     rmSync(note, { force: true });
   }
