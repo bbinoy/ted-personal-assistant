@@ -332,6 +332,11 @@ export const CONV_SCHEMA: readonly Migration[] = [
     name: "every held post has the time it was held (older rows had none)",
     up: `UPDATE held_posts SET at = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE at IS NULL;`,
   },
+  {
+    version: 35,
+    name: "meetings: the unused cost column is gone",
+    up: `ALTER TABLE meetings DROP COLUMN cost_usd;`,
+  },
 ];
 
 // ---- the connections: one per conversation, opened at first use, closed when idle, when the conversation is forgotten, and at exit ----
