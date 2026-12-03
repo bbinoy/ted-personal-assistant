@@ -112,7 +112,7 @@ export const seenName = (conv: string, id: string | number): string | undefined 
   return e ? `“${clip(e.title, 120)}”${e.from ? ` from ${clip(e.from, 50)}` : ""}${e.when ? `, ${e.when}` : ""}` : undefined;
 };
 
-// A calendar write named people on an event: its recorded guest count (made or read) no longer holds, so a delete of it is asked until it is read again.
+// A calendar write named people on an event: its recorded guest count (made or read) no longer holds, so the judge is no longer told a count for it until it is read again.
 export function forgetGuests(conv: string, input: Record<string, unknown>): void {
   const ids = idsInCall(input);
   forgetCreatedGuests(conv, ids);
@@ -122,7 +122,7 @@ export function forgetGuests(conv: string, input: Record<string, unknown>): void
   }
 }
 
-// The guest count of a read event (guestCount), if a read in this conversation showed one within 24 hours and nothing named people on it since.
+// The guest count of a read event (guestCount, an informational fact for the judge), if a read in this conversation showed one within 24 hours and nothing named people on it since.
 export const seenGuests = (conv: string, id: string | number): number | undefined => {
   const e = seen.get(conv)?.get(norm(id));
   return e && Date.now() - e.at < TTL_MS ? e.guests : undefined;

@@ -32,7 +32,9 @@ test("calendar: a delete that would email guests is never judged; the judge is t
   assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", notifyAttendees: false, confirm: false }), true);
   assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", notifyAttendees: true, confirm: true }), false);
   assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", attendees: ["a@example.org"], notifyAttendees: false, confirm: false }), false, "guests named in the call: emailed, so the owner's call");
-  assert.match(notifyNote(`${MB}delete_calendar_event`, { eventId: "e1", notifyAttendees: false }), /Delete: goes to the bin, restorable/, "a calendar delete is bin-backed");
+  assert.match(notifyNote(`${MB}delete_calendar_event`, { eventId: "e1", notifyAttendees: false }), /Delete: goes to the bin[\s\S]*Occurrence: this call names no single occurrence/, "a calendar delete is bin-backed");
+  for (const n of [{ sendUpdates: "all" }, { notificationLevel: "all" }, { notifyAttendees: "true" }]) assert.equal(isJudgeable(`${MB}delete_calendar_event`, { eventId: "e1", ...n }), false, JSON.stringify(n));
+  assert.match(notifyNote(`${MB}delete_calendar_event`, { eventId: "e1", instanceStartUtc: "2026-05-04T09:00:00Z", scope: "this" }), /Occurrence: this call names one occurrence/);
   assert.equal(mayFix(`${MB}delete_calendar_event`, { input: { eventId: "e1" } }), false);
   assert.equal(mayFix(`${MB}respond_to_calendar_event`), false, "answering an invitation is the owner's call");
   assert.match(notifyNote(`${MB}create_calendar_event`, event), /names no guests; this call asks for no notifications/, "false flags ask for nothing");

@@ -46,6 +46,12 @@ export const asksToNotify = (input: Record<string, unknown>): boolean => notifyF
 // Would this call email anyone: it names guests or asks to notify. A delete that does is the person's call (the judge never sees it).
 export const reachesPeople = (input: Record<string, unknown>): boolean => namesPeople(input) || asksToNotify(input);
 
+// Pure: for a delete, whether the call names one occurrence of a repeating event (an instance id or time, a scope other than the series). Not knowing whether the event repeats, it says only what the call names.
+export function occurrenceLine(input: Record<string, unknown>): string {
+  const one = Object.entries(input).some(([k, v]) => (/instance|occurrence/i.test(k) && v) || (/^scope$/i.test(k) && /^(this|instance|occurrence|single|one)/i.test(String(v))));
+  return `\nOccurrence: ${one ? "this call names one occurrence" : "this call names no single occurrence (if the event repeats, the whole series goes)"}`;
+}
+
 // Pure: for a calendar write, one line for the judge (not the owner) saying whether this call names guests or asks for notifications. It only reads the call's own
 // arguments (a flag set to false asks for nothing); whether an existing event has guests is not known here.
 export function notifyLine(input: Record<string, unknown>): string {

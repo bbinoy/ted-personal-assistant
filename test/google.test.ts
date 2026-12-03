@@ -387,6 +387,10 @@ test("google: a calendar write is judged, guests included; every answer to an in
   await r.run("manage_event", { action: "delete", event_id: "e1", attendees: ["carl@example.org"] });
   assert.equal(r.judged.length, 0, "a delete that names guests would email a cancellation: never judged");
   assert.equal(r.asked.length, 1);
+  r = rig(ctx, "auto");
+  await r.run("manage_event", { action: "delete", event_id: "e1", send_updates: "all" });
+  assert.equal(r.judged.length, 0, "send_updates all would email a cancellation: never judged");
+  assert.equal(r.asked.length, 1);
   await r.run("manage_event", { action: "rsvp", event_id: "e2", response: "accepted" });
   // the real field names of the calendar schema all count as guests (judged like a send)
   for (const guests of [{ attendeeEmails: ["a@example.org"] }, { addedAttendees: [{ email: "a@example.org" }] }, { addedAttendeeEmails: ["a@example.org"] }]) await r.run("manage_event", { action: "update", event_id: "e3", ...guests });
