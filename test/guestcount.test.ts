@@ -124,7 +124,7 @@ test("the Named line of a delete carries the count; a later write that names peo
 });
 
 test("the judge's rule: an own guest-less event or unsent draft is auto by default, and a guest count that reads 'no guests'", () => {
-  assert.match(SYSTEM, /"Guests:" line written by code is missing or not "none"/);
+  assert.match(SYSTEM, /an event that merely has guests is no reason/);
   assert.doesNotMatch(SYSTEM, /a standing task or a look never makes it auto/);
 });
 

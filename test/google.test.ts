@@ -379,13 +379,17 @@ test("google: a calendar write is judged, guests included; every answer to an in
   assert.equal(r.asked.length, 0, "the judge said auto");
   r = rig(ctx, "ask");
   await r.run("manage_event", { action: "delete", event_id: "e1", summary: "Dentist" });
-  assert.equal(r.judged.length, 1, "a delete is judged, with care: told it is permanent");
-  assert.match(r.judged[0]!.description, /\nDelete: permanent/);
+  assert.equal(r.judged.length, 1, "a delete is judged, with care: told it goes to the bin");
+  assert.match(r.judged[0]!.description, /\nDelete: goes to the bin/);
   assert.equal(r.asked.length, 1, "the judge sent it on: it asks HER, in her chat, naming what is deleted");
   assert.match(r.asked[0]!, /Delete calendar event[\s\S]*Dentist[\s\S]*e1/);
   r = rig(ctx, "auto");
   await r.run("manage_event", { action: "delete", event_id: "e1", attendees: ["carl@example.org"] });
   assert.equal(r.judged.length, 0, "a delete that names guests would email a cancellation: never judged");
+  assert.equal(r.asked.length, 1);
+  r = rig(ctx, "auto");
+  await r.run("manage_event", { action: "delete", event_id: "e1", send_updates: "all" });
+  assert.equal(r.judged.length, 0, "send_updates all would email a cancellation: never judged");
   assert.equal(r.asked.length, 1);
   await r.run("manage_event", { action: "rsvp", event_id: "e2", response: "accepted" });
   // the real field names of the calendar schema all count as guests (judged like a send)
