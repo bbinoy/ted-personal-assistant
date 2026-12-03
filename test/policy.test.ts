@@ -8,7 +8,7 @@ import { applyChanges, classify, hiddenTools, isReadTool } from "../src/policy/p
 import { loadSettings } from "../src/core/settings.ts";
 import { neverAllowedTool } from "../src/policy/toolmanifest.ts";
 import { SOURCES } from "../src/core/audit.ts";
-import { kindOf, GROUP_CHAT, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
+import { kindOf, BROWSE_RUN, FRIEND_CHAT, GROUP_CHAT, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
 
 test("policy: every source audit.ts names is classified", () => { // (the per-source rights table is gone: flags in the manifest say who may do what)
   assert.equal(new Set(SOURCES).size, SOURCES.length);
@@ -237,5 +237,14 @@ test("layout 2: the owner's chat reads only conversations/owner/{notes,messages.
         assert.equal(classify(tool, { file_path: p }, kindOf(src), mine.notes, tools), "deny", `${tool} ${p}`);
       }
     }
+  }
+});
+
+test("note tools: only the owner's login run falls back to the owner's notes; a friend's, a group's and the browse worker's never do", () => {
+  const owners = `${NOTES_DIR}/style.md`;
+  for (const t of ["Read", "Write", "Edit"]) {
+    assert.equal(classify(t, { file_path: owners, content: "x" }, OWNER_CHAT), "allow", `${t}: the login's notes are the owner's`);
+    for (const run of [FRIEND_CHAT, GROUP_CHAT, BROWSE_RUN]) assert.equal(classify(t, { file_path: owners, content: "x" }, run), "deny", `${t} (${run.who}) without a folder`);
+    assert.equal(classify(t, { file_path: owners, content: "x" }, GROUP_CHAT, "/a/group/notes"), "deny", `${t}: a group's own folder is not the owner's`);
   }
 });
