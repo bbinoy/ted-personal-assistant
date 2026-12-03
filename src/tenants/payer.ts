@@ -36,6 +36,8 @@ export const INSTANCE_KEY_COOLDOWN = "instance-key";
 
 // The cooldown state a payer's refusals feed and its calls read: the login's own, or the shared key's.
 export const cooldownKeyOf = (p: Payer): string => (p.kind === "login" ? "" : INSTANCE_KEY_COOLDOWN);
+// The same for a conversation: a friend's chat and a group a friend sponsors run on the instance key, the owner's chat and her groups on the login.
+export const cooldownKeyOfConv = (conv: { readonly tenantId?: string; readonly sponsor?: string }): string => (conv.tenantId || conv.sponsor ? INSTANCE_KEY_COOLDOWN : "");
 
 // The environment of a call: the process's for the login; for the instance key, minus every way of authenticating as the owner, plus the key (as ANTHROPIC_API_KEY, in this env only).
 const OWN_LOGIN = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_API_KEY_HELPER"];

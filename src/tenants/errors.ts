@@ -30,7 +30,7 @@ export type Cause = "login" | "limit" | "billing" | "refused" | "timeout" | "con
 // no minted link in the message (a link is a secret that works once): the fix is the sentence that makes the assistant send HER one, in her own chat.
 export const FIXES: Readonly<Record<Cause, { what: string; fix: string }>> = {
   login: { what: "my Claude login expired", fix: "On the Mac, run `claude auth login`." },
-  limit: { what: "the plan's usage limit is hit", fix: "It lifts by itself; message me again after it resets." },
+  limit: { what: "the plan's usage limit is hit", fix: "It lifts by itself, and I'll answer this then." },
   billing: { what: "the shared API key has no credit left", fix: "Add credit to the account behind TENANT_ANTHROPIC_API_KEY in .env, then restart." },
   refused: { what: "the shared API key was refused", fix: "Check TENANT_ANTHROPIC_API_KEY in .env, then restart." },
   timeout: { what: "the looks are timing out", fix: "Raise RUN_MAX_MINUTES_CHAT in .env, then restart." },
@@ -48,12 +48,12 @@ export interface RefusalFacts {
   until?: string; // a cooldown: when it ends, as a clock time
   limit?: number; // a friend's own day: her ceiling
 }
-const LIMIT = "I've hit my usage limit for now, so I can't think until it resets. Try me again a bit later.";
+const LIMIT = "I've hit my usage limit for now, so I can't think until it resets. I'll answer once it has lifted.";
 const FAILED = "⚠️ Something went wrong, try again."; // a run that merely failed: they have nothing to do but ask again
 type Say = string | ((o: RefusalFacts) => string);
 const REFUSALS: Readonly<Record<Reason, Readonly<Partial<Record<Audience, Say>>>>> = {
   login: { owner: `My login expired, so I can't think. ${FIXES.login.fix}`, group: `I can't think right now: my login has expired, and ${OWNER} needs to fix it.` },
-  limit: { owner: `I've hit my usage limit for now, so I can't think until it resets. ${FIXES.limit.fix}`, group: LIMIT, friend: "The account I run on for friends has hit a usage limit, so I can't think for a while. I'll answer again once the limit has lifted." },
+  limit: { owner: `I've hit my usage limit for now, so I can't think until it resets. ${FIXES.limit.fix}`, group: LIMIT, friend: "The account I run on for friends has hit a usage limit, so I can't think for a while. I'll answer once it has lifted." },
   billing: { owner: `The shared API key has no credit left, so friends get no answers. ${FIXES.billing.fix}`, friend: `The account I run on for friends says there is no credit left (or a billing problem). ${OWNER} needs to look at it; I can answer again once that is fixed.` },
   refused: { owner: `The shared API key was refused, so friends get no answers. ${FIXES.refused.fix}`, friend: `Anthropic refused the request made with the account I run on for friends. ${OWNER} needs to check it; I'll try again later.` },
   timeout: { owner: "That ran too long and I stopped it. Raise RUN_MAX_MINUTES_CHAT in .env and restart, or ask for something smaller.", group: FAILED, friend: FAILED },

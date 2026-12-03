@@ -179,7 +179,7 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
     if (text === undefined) return false; // (a run that merely failed, for a group or a friend: the warning reaction on their message is the notice)
     // (the one throttle, notify.ts: kept across restarts, keyed by the conversation's folder name, never a raw group id)
     if (conv.noticeEveryMs > 0 && !notify(`warn:${conv.convId}`, { everyMs: conv.noticeEveryMs }, undefined, now())) return false;
-    return out.reply(text, { quote: conv.threadAlways ? quote : undefined, kind: conv.target ? "chat" : undefined, target: conv.target }).then(() => true, () => false);
+    return out.reply(text, { quote: conv.threadAlways ? quote : undefined, kind: causeOf(e) === "limit" ? "limit" : conv.target ? "chat" : undefined, target: conv.target }).then(() => true, () => false);
   }
 
   // An unattended run that may speak while it works (the heartbeat run and its expert): the SAME send tool as a chat turn, delivered by the same function as the final reply, as a

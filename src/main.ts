@@ -2,7 +2,8 @@ import "./core/log.ts"; // first: timestamps, redaction and owner-only files for
 import "./core/agentstart.ts"; // second: a data folder in another layout stops the start before any module opens a file (core/requirelayout.ts)
 import { createPipeline, group, owner, tenant, type Pipeline } from "./conversation/conversation.ts";
 import type { Conversation, PipelineDeps } from "./conversation/conversationmodel.ts";
-import { replayUnanswered } from "./conversation/replay.ts";
+import { onLimitLifted } from "./core/cooldown.ts";
+import { replayAfterLimit, replayUnanswered } from "./conversation/replay.ts";
 import { dropTenantWarm, prepare, runConversation, runLook } from "./run/agent.ts";
 import { chatTurn } from "./run/chattail.ts";
 import { WARM_REFRESH_MS } from "./run/agentwarm.ts";
@@ -242,6 +243,7 @@ if (ledgerDamage() && !startupFact("ledger", "The ledger database (instance/inst
 if (registryProblem() !== undefined && !startupFact("registry", "The friends list (tenants.json in the instance folder) can't be read, so friends are paused. It is kept as is; she can repair or move it, then restart.")) void say(REGISTRY_NOTICE).catch(() => {}); // the owner is served, the friends are paused (tenants.ts)
 welcomeStart(); // a fresh data folder is marked once: its first run (chat turn or look) is told to introduce itself (core/welcome.ts)
 rehydrate(); // questions handed off before the stop are open again, with the time they had left (approvals/handoff.ts)
+onLimitLifted((key) => replayAfterLimit({ pipeline }, key)); // a usage limit that lifts: what it refused is answered then (replay.ts)
 replayUnanswered({ pipeline }); // what anyone (the owner, a friend, a group) wrote just before the last stop and never got an answer to (replay.ts)
 { const open = openRequestsFact(); if (open) startupFact("registrations", open); } // requests still open from before this start: a fact for the owner's next run, no second card
 if (settings.tts.provider === "qwen" && settings.warm && settings.voiceReplies && providerReady(settings.tts).ok) warmVoice();

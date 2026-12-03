@@ -24,7 +24,7 @@ import { voiceOption } from "./voicereply.ts";
 import type { Quote } from "@ted-assistant/messenger";
 import { LIMITS, oneLine } from "../core/sanitize.ts";
 import { OWNER, settings } from "../core/settings.ts";
-import { actedNote } from "./replay.ts";
+import { actedNote, lateWhy, type LateWhy } from "./replay.ts";
 
 // Group chats. In its own Signal account the assistant can be added to a group. There it is a friendly
 // participant: every message is judged (cheaply, see gate below) and it speaks when it makes sense, always
@@ -47,7 +47,7 @@ export function speaker(m: { fromName?: string; isOwner: boolean }): string {
   return name ? `${name} (a member)` : "a member";
 }
 
-export const LATE_NOTE = "These messages were written shortly before the assistant restarted and never got their turn. If you answer, say briefly that you are answering late. Before you act, check whether it was already done (the calendar, the mail, your notes): the restart may have come after part of it.";
+export const lateNote = (why: LateWhy = "restart"): string => `These messages were written ${lateWhy(why)} and never got their turn. If you answer, say briefly that you are answering late. Before you act, check whether it was already done (the calendar, the mail, your notes): ${why === "limit" ? "the limit may have cut it short" : "the restart may have come after part of it"}.`;
 
 // Pure: the prompt. The group's lines (which end with the new message) are fenced as data. `resumed`: the session
 // already holds the conversation up to its last turn, so these are only the messages members wrote since, which
@@ -233,7 +233,7 @@ export function createGroupAnswering(deps: Pick<PipelineDeps, "group" | "record"
     const stop = held(conv, now.getTime());
     if (stop) {
       const line = pending() && stop.reason ? refusalOnce(stop.reason, "group", conv.convId, { until: stop.until }, now.getTime()) : undefined;
-      if (line) await batch.run(async () => void (await delivery.runTurn(conv, { run: async () => ({ text: line }), background: true, announce: false, kind: "notice" })));
+      if (line) await batch.run(async () => void (await delivery.runTurn(conv, { run: async () => ({ text: line }), background: true, announce: false, kind: stop.reason === "cooldown" || stop.reason === "limit" ? "limit" : "notice" })));
       return;
     }
     const asked = pending();
@@ -278,7 +278,7 @@ export function createGroupAnswering(deps: Pick<PipelineDeps, "group" | "record"
     const live = last && st.gone?.has(last.timestamp) ? undefined : go.asked; // an address whose message was deleted while it waited is not answered
     const addressed = live && { line: live.line, quote: live.incoming, voice: live.voice, edit: live.edit };
     const lateItem = items.find((x) => x.late);
-    const late = lateItem ? `${LATE_NOTE}${items.some((x) => x.late?.acted) ? ` ${actedNote(lateItem.late!.at)}` : ""}` : "";
+    const late = lateItem ? `${lateNote(lateItem.late!.why)}${items.some((x) => x.late?.acted) ? ` ${actedNote(lateItem.late!.at)}` : ""}` : "";
     const build: TurnBuilder = (since) => {
       const { lines, seenAt } = (cfg.context ?? groupContext)(conv.key, since);
       // The pictures of this burst plus the addressing one (if it came earlier): any member's, like their words.
