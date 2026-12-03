@@ -7,7 +7,8 @@ import { objectLines } from "../src/approvals/describe.ts";
 import { factsOf, validateQuestion } from "../src/approvals/questionfacts.ts";
 import { makeCanUseTool } from "../src/approvals/permissions.ts";
 import { resetDeclined } from "../src/approvals/declined.ts";
-import { setDraftReader } from "../src/modules/mailbird/module.ts";
+import { setConversationReader, setDraftReader } from "../src/modules/mailbird/module.ts";
+import { conversationLabel } from "../src/modules/mailbird/proposals.ts";
 import type { Verdict } from "../src/approvals/autojudge.ts";
 import { OWNER_CHAT } from "./runkinds.ts";
 
@@ -107,5 +108,24 @@ test("an archive of a conversation the run has read is named by its subject and 
   forgetSeen();
   rememberNames("owner", JSON.stringify({ conversations: [{ conversationId: 5547, subject: "Your receipt", lastSender: "Lumen Rail" }] }));
   assert.match(await objectLines("owner", "mcp__mailbird__archive_conversation", { conversationId: 5547 }), /^\nNamed: .*Your receipt.*Lumen Rail/);
-  assert.match(await objectLines("owner", "mcp__mailbird__archive_conversation", { conversationId: 9999 }), /^\nNamed: unknown/, "an unread one says so: the run looks it up first");
+  assert.equal(await objectLines("owner", "mcp__mailbird__archive_conversation", { conversationId: 9999 }), "", "an unread one stays unnamed: it is judged like any archive");
+});
+
+test("Mailbird names a mail by its conversation id from subject and sender only; a failing lookup names nothing", async () => {
+  forgetCreated();
+  forgetSeen();
+  const ARCHIVE = "mcp__mailbird__archive_conversation";
+  const asked: string[] = [];
+  const fake = { conversationId: "c-1", subject: "Weekly digest", messages: [{ from: { name: "Example News", email: "news@example.com" }, body: "SECRET BODY TEXT" }] };
+  setConversationReader(async (id) => (asked.push(id), conversationLabel(fake)));
+  for (const tool of [ARCHIVE, "mcp__mailbird__move_conversation", "mcp__mailbird__move_conversation_to_inbox", "mcp__mailbird__remove_conversation_from_folder"]) {
+    const line = await objectLines("owner", tool, { conversationId: "c-1" });
+    assert.equal(line, "\nNamed: “Weekly digest” from Example News");
+    assert.ok(!line.includes("SECRET"));
+  }
+  assert.equal(asked.length, 4);
+  setConversationReader(async () => { throw new Error("down"); });
+  assert.equal(await objectLines("owner", ARCHIVE, { conversationId: "c-2" }), "", "a failed lookup names nothing and throws nothing");
+  assert.equal(conversationLabel({ messages: [{ body: "no subject here" }] }), undefined);
+  setConversationReader(undefined);
 });

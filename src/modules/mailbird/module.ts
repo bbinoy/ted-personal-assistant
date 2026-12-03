@@ -13,6 +13,9 @@ const mb = rowsOf(MB, "mailbird", "mail");
 // Set by runtime.ts when the app starts: reads a draft back from Mailbird, for the approval of a send.
 let draftReader: ((messageId: number) => Promise<DraftView | undefined>) | undefined;
 export const setDraftReader = (fn: typeof draftReader) => void (draftReader = fn);
+// Set by runtime.ts: a conversation's subject and sender as one line (get_conversation), for the approval of an action on a mail the run has not read.
+let conversationReader: ((conversationId: string) => Promise<string | undefined>) | undefined;
+export const setConversationReader = (fn: typeof conversationReader) => void (conversationReader = fn);
 // Set by runtime.ts: the person's own accounts (cached list_accounts), for the recipient floor.
 let accountsReader: (() => Promise<readonly string[]>) | undefined;
 export const setAccountsReader = (fn: typeof accountsReader) => void (accountsReader = fn);
@@ -37,8 +40,10 @@ export const mail: MailSlot = {
 export const mailbirdModule: ToolModule = {
   name: "mailbird",
   slot: "mail",
-  // A draft that is about to be thrown away is shown by its subject, read back from Mailbird like a draft that is about to be sent.
+  // A draft that is about to be thrown away is shown by its subject, read back from Mailbird like a draft that is about to be sent; a mail the run has not read (an archive, a move) by its subject and sender.
   describe: async (tool, input) => {
+    const cid = input.conversationId;
+    if (conversationReader && (typeof cid === "string" || typeof cid === "number") && String(cid).trim()) return conversationReader(String(cid)).catch(() => undefined);
     const id = Number(input.messageId);
     const d = tool === `${MB}discard_draft` && draftReader && Number.isFinite(id) ? await draftReader(id).catch(() => undefined) : undefined;
     return d?.subject ? `Draft “${d.subject}”${d.to.length ? ` to ${d.to.join(", ")}` : ""}` : undefined;

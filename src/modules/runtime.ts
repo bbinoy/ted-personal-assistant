@@ -13,7 +13,7 @@ import { gmailReaders, putBackInInbox } from "./gmail/gmail.ts";
 import { createIntakeServer } from "../intake/intaketools.ts";
 import { Mailbird } from "./mailbird/mailbird.ts";
 import { createMemoryServer } from "./memory/memory-tools.ts";
-import { viewDraft } from "./mailbird/proposals.ts";
+import { conversationLabel, viewDraft } from "./mailbird/proposals.ts";
 import { LIMITS } from "../core/sanitize.ts";
 import { createSendServer } from "./send/send.ts";
 import { createShellServer, stopBoxesSync } from "./shell/shelltool.ts";
@@ -31,7 +31,7 @@ import { loaded, mailModule } from "./index.ts";
 import { setGmailReaders } from "./gmail/module.ts";
 import { GOOGLE_MAIL_TOOL, GOOGLE_PREFIX, GOOGLE_TOOLS } from "./google/module.ts";
 import { NOTION_FRIEND_PREFIX, NOTION_FRIEND_TOOLS } from "./notion/module.ts";
-import { setAccountsReader, setDraftReader } from "./mailbird/module.ts";
+import { setAccountsReader, setConversationReader, setDraftReader } from "./mailbird/module.ts";
 import { cachedAccounts } from "./mailbird/accounts.ts";
 
 import type { DoctorLine, MailRuntime, RunContext, ServerFactory } from "./types.ts";
@@ -230,6 +230,7 @@ export const MAIL: Readonly<Record<string, MailRuntime>> = {
     start: () => {
       const client = new Mailbird();
       setDraftReader(async (id) => viewDraft(await client.call("get_message", { messageId: id })));
+      setConversationReader(async (id) => conversationLabel(await client.call("get_conversation", { conversationId: id })));
       setAccountsReader(cachedAccounts(() => client.call("list_accounts"), ACCOUNTS_TTL_MS));
     },
     check: (line) =>
