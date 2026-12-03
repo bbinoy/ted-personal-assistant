@@ -157,7 +157,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     let acted = 0; // tool calls that are not reads (listing the inbox is looking, not acting)
     let archived = 0;
     let delegations = 0;
-    const triage = createTriage(conv.convId); // the decision log: written from the run's answer, and the judge's verdict on each archive
+    const triage = createTriage(conv.convId); // the decision log: written from the run's answer, and the judge's verdict on each archive (an allowed one removes its row)
     let sent = 0; // pieces the run (or its expert) sent with the send tool while it worked
     const facts = factsFor(conv, now, false); // the claimed facts are pending until this look ends (facts.ts)
     const instruction = lookInstruction(now, st.wake?.looked, looker, facts.routines, due.join(" "));
@@ -239,9 +239,8 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
         outcome = res.error ? "failed" : res.spoke ? "posted" : "silent";
       }
     }
-    const verdictText = (id: string): string => { const v = triage.verdict(id); return v ? `; safety check: ${v.outcome}${v.reason ? ` (${v.reason})` : ""}` : ""; };
     if (reply) triage.record(answer?.triage ?? [], Date.now());
-    if (reply) for (const t of answer?.triage ?? []) emit({ type: "triage", conv: conv.key, what: `${{ archive: "Archived", keep: "Kept", task: "Made a task from", draft: "Drafted a reply to" }[t.decision]} “${t.subject || t.id}”${t.from ? ` from ${t.from}` : ""}`, why: `${t.reason || "no reason given"}${t.decision === "archive" ? verdictText(t.id) : ""}`, source: auditSource({ who: conv.kind, attended: false }) });
+    if (reply) for (const t of answer?.triage ?? []) if (t.decision === "keep") emit({ type: "triage", conv: conv.key, what: `Kept “${t.subject || t.id}”${t.from ? ` from ${t.from}` : ""}`, why: t.reason || "no reason given", source: auditSource({ who: conv.kind, attended: false }) }); // only a decision with no tool call: an archive, task or draft is journaled by its own call (journalsink "done")
     if (outcome === "preempted") h.preempted++;
     else (h.preempted = 0, (h.completedAt = now.getTime()));
     const failed = outcome === "failed" || outcome === "timeout";
