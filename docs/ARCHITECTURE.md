@@ -684,6 +684,7 @@ src/tasks/meetings.ts  recorded meetings and prep rules
 src/tasks/remind.ts  reminder planner and facts (pure)
 src/tasks/render.ts  items as lines, `/tasks`, task facts
 src/tasks/taskspage.ts  the owner's task list as a page on 127.0.0.1 (with tick-off, date and pin buttons); also serves the second page below
+src/tasks/quickdate.ts  reads a date or time out of quick-added text ("Fix bike tomorrow at 3pm"); one pure function, shared by the page script and the server
 src/conversation/donepage.ts  the owner's page of what was done on its own (the journal by day, with undo where code can reverse it)
 src/tasks/repeat.ts  repeat rules (pure, DST-safe)
 src/tasks/maildecisions.ts  the looks' last decision per inbox mail, and the fact block every run with mail is handed

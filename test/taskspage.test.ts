@@ -522,12 +522,13 @@ test("there is no limit on pins", () => {
 
 test("the command palette is served with the script, and its add goes through a guarded POST", async () => {
   const html = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok", "N");
-  assert.match(html, /<div id="cmdk" data-token="tok" hidden>/);
+  assert.match(html, /<div id="cmdk" data-token="tok" data-today="[\d-]+" hidden>/);
   assert.match(html, /e\.metaKey\|\|e\.ctrlKey/);
-  assert.match(html, /"Enter to add: "\+t/);
+  assert.match(html, /"Enter to add: "\+hint\(t\)/);
+  assert.match(html, /data-today="\d{4}-\d{2}-\d{2}"/);
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="cmdk"`));
-  const added: string[] = [];
-  const server = tasksPageServer(undefined, undefined, undefined, undefined, undefined, (t) => void added.push(t));
+  const added: (string | undefined)[][] = [];
+  const server = tasksPageServer(undefined, undefined, undefined, undefined, undefined, (t, d) => void added.push([t, d]));
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   const port = (server.address() as AddressInfo).port;
   try {
@@ -536,7 +537,10 @@ test("the command palette is served with the script, and its add goes through a 
     assert.equal((await post(port, "/tasks/add", { origin: "http://evil.example", body: `token=${token}&title=Nope` })).status, 403);
     assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=%20` })).status, 400);
     assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=Buy+stamps` })).status, 303);
-    assert.deepEqual(added, ["Buy stamps"]);
+    assert.deepEqual(added, [["Buy stamps", undefined]]);
+    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=Fix+bike+tomorrow+at+3pm` })).status, 303);
+    const tomorrow = addDays(todayIn(Date.now(), systemZone()), 1);
+    assert.deepEqual(added[1], ["Fix bike", `${tomorrow}T15:00`]);
   } finally {
     server.close();
   }
@@ -588,4 +592,13 @@ test("the page's inline script parses (the pill filter lives in it)", async () =
   const src = /<script nonce="n1">([\s\S]*)<\/script>/.exec(tasksPage(OWNER_KEY, NOW, ZONE, "tok", "n1"))![1]!;
   assert.doesNotThrow(() => new Script(src));
   assert.match(src, /aria-pressed|setAttribute\("aria-pressed"/);
+});
+
+test("POST /tasks/add stores the date read from the text and keeps the rest as the title", async () => {
+  await withServer(async (port, token) => {
+    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=Fix+bike+tomorrow+at+3pm` })).status, 303);
+    const tomorrow = addDays(todayIn(Date.now(), systemZone()), 1);
+    const it = S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).find((i) => i.title === "Fix bike");
+    assert.equal(it?.due, `${tomorrow}T15:00`);
+  });
 });
