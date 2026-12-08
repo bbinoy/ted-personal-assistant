@@ -105,11 +105,11 @@ apply();if(sel.size)document.querySelectorAll("details:not([hidden])").forEach((
 const C=document.getElementById("cmdk");
 if(C){const I=C.querySelector("input"),L=C.querySelector("ul");let m=[],i=0;
 const show=()=>{const t=I.value.trim(),n=t.toLowerCase();
-m=[...document.querySelectorAll("li:not(.sub)")].filter((li)=>!li.closest("details").hidden&&li.textContent.toLowerCase().includes(n)).slice(0,8);
-i=Math.min(i,m.length-1);
+m=t?[...document.querySelectorAll("details li:not(.sub)")].filter((li)=>li.querySelector(".t").textContent.toLowerCase().includes(n)).slice(0,8):[];
+i=Math.max(0,Math.min(i,m.length-1));
 L.replaceChildren(...m.map((li,j)=>{const e=document.createElement("li");e.textContent=li.querySelector(".t").textContent;e.setAttribute("aria-selected",j===i);e.onclick=()=>go(j);return e}),...(t&&!m.length?[Object.assign(document.createElement("li"),{textContent:"Enter to add: "+t,className:"hint"})]:[]))};
 const close=()=>{C.hidden=true};
-const go=async(j)=>{if(j<m.length){const li=m[j];close();const d=li.closest("details");d.open=true;li.scrollIntoView({block:"center"});li.animate([{background:"#2e7d6b66"},{background:"transparent"}],1500);return}
+const go=async(j)=>{const li=m[j];if(li){close();if(li.hidden&&A)A.click();const d=li.closest("details");d.open=true;li.scrollIntoView({block:"center"});li.animate([{background:"#2e7d6b66"},{background:"transparent"}],1500);return}
 const t=I.value.trim();if(!t)return;
 try{const r=await fetch("/tasks/add",{method:"POST",headers:{accept:"application/json"},body:new URLSearchParams({token:C.dataset.token,title:t}),redirect:"manual"});if(!r.ok&&r.type!=="opaqueredirect")throw 0;save();location.reload()}catch(x){L.replaceChildren(Object.assign(document.createElement("li"),{textContent:"Could not add that, try again.",className:"err"}))}};
 document.addEventListener("keydown",(e)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();C.hidden=false;I.value="";i=0;show();I.focus()}else if(!C.hidden&&e.key==="Escape")close()});
