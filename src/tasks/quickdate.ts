@@ -2,8 +2,8 @@
  * The quick-add date reader (the tasks page palette): "Fix bike tomorrow at 3pm" is the title "Fix bike" due "YYYY-MM-DDTHH:MM"; "morgen Steuer abgeben" the title "Steuer abgeben" due tomorrow.
  * Pure and self-contained (no imports, no template strings): the page script is built from this function's own source (`${parseQuick}`), so the live preview and the server's POST /tasks/add read
  * the same way. `today` is the owner's local "YYYY-MM-DD". The first day phrase and the first time phrase anywhere in the text are taken, with a lead-in word (due, on, by, until, bis, am, fällig, ab,
- * at, um) in front of them, and cut out of the title. Whole words only ("tomorrow's", "Morgenroutine" are not dates); a German two-letter weekday (mo di mi do fr sa so) counts only with a dot or a
- * lead-in. A weekday means the next one from today (today when it is today), "next <weekday>" the first one after today, "next week" the next Monday, a date without a year the next one from today.
+ * at, um) in front of them, and cut out of the title. Whole words only ("tomorrow's", "Morgenroutine" are not dates); a German two-letter weekday (mo di mi do fr sa so) or sun, sat, wed counts only with a
+ * dot or a lead-in. A weekday means the next one from today (today when it is today), "next <weekday>" the first one after today, "next week" the next Monday, a date without a year the next one from today.
  * A time alone means today. When nothing is left of the title the text is kept whole.
  */
 export function parseQuick(text: string, today: string): { title: string; due?: string } {
@@ -32,7 +32,7 @@ export function parseQuick(text: string, today: string): { title: string; due?: 
       "(?:(next|nächsten|nächster|nächste|kommenden)\\s+)?(" + WD + ")(\\.?)",
       (m) => {
         const w = m[3].toLowerCase();
-        if (w.length === 2 && !m[4] && !m[1].trim()) return undefined; // "so viel", "Do it": a common word, not a day
+        if (/^(..|sun|sat|wed)$/.test(w) && !m[4] && !m[1].trim()) return undefined; // "so viel", "Do it", "sun cream", "sat nav": a common word, not a day
         const diff = (({ mo: 1, tu: 2, di: 2, we: 3, mi: 3, th: 4, do: 4, fr: 5, sa: 6, su: 0, so: 0 } as Record<string, number>)[w.slice(0, 2)]! - wd(today) + 7) % 7;
         return add(m[2] ? diff || 7 : diff);
       },
