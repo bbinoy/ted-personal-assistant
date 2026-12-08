@@ -20,5 +20,5 @@ const asJson = (text: string): boolean => {
 
 export const isSilent = (text: string): boolean => BARE.test(text) || asJson(text);
 
-// The text without the exact marker (any case), trimmed: words a model wrote beside it still go out, an empty rest sends nothing.
-export const withoutSilent = (text: string): string => text.replace(/\[\[silent\]\]/gi, "").trim();
+// The text without the marker (any case) and without an empty one ("[[ ]]": a marker with nothing in it says nothing), trimmed: words a model wrote beside it still go out, an empty rest sends nothing.
+export const withoutSilent = (text: string): string => text.replace(/\[\[\s*(?:silent)?\s*\]\]/gi, "").trim();

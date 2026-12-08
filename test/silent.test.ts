@@ -15,6 +15,8 @@ test("the marker is removed from words that carry it, the words stay", () => {
   assert.equal(withoutSilent("Calendar is done.\n\n[[silent]]"), "Calendar is done.");
   assert.equal(withoutSilent("[[SILENT]] Done."), "Done.");
   assert.equal(withoutSilent("[[silent]]"), "");
+  assert.equal(withoutSilent("[[ ]]\n🎤 Here's your prep"), "🎤 Here's your prep"); // an empty marker is not sent
+  assert.equal(withoutSilent("[[]]"), "");
   assert.equal(withoutSilent("I'll stay silent on that"), "I'll stay silent on that");
 });
 
