@@ -511,25 +511,35 @@ test("a pin needs the token and the page's origin, and only touches the owner's 
   });
 });
 
-test("when focus is full the pin is disabled on unpinned rows only, and a stale sixth pin changes nothing", async () => {
+test("there is no limit on pins", () => {
   clearFocus();
-  const ids = Array.from({ length: S.FOCUS_MAX }, (_, i) => addNow(`Full pin ${i}`));
-  const extra = addNow("Sixth pin");
-  const one = (html: string, t: string) => /<button name="on"[^>]*>/.exec(rowOf(html, t))![0];
-  assert.ok(!one(tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok"), "Sixth pin").includes("disabled"));
+  const ids = Array.from({ length: 7 }, (_, i) => addNow(`Many pin ${i}`));
   for (const id of ids) S.editItem(sc(), id, { focus: true });
-  const full = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok");
-  assert.match(one(full, "Sixth pin"), /title="Focus today is full \(5\)"[^>]* disabled/);
-  assert.match(one(full, "Full pin 0"), /title="Unpin from focus today"/);
-  assert.ok(!one(full, "Full pin 0").includes("disabled"));
-  assert.match(one(full, "Full pin 0"), /aria-label="Unpin from focus today: Full pin 0" aria-pressed="true"/);
-  assert.match(one(full, "Sixth pin"), /aria-label="Pin to focus today: Sixth pin" aria-pressed="false"/);
-  await withServer(async (port, token) => {
-    assert.deepEqual(await focusBody(port, extra, token, "1"), { status: 303, location: "/tasks" });
-    assert.equal(S.getItem(OWNER_KEY, extra)!.focusOn, undefined);
-    assert.deepEqual(await focusBody(port, ids[0]!, token, "0"), { status: 303, location: "/tasks" }); // (a pinned row can always be unpinned)
-    assert.equal(S.getItem(OWNER_KEY, ids[0]!)!.focusOn, undefined);
-  });
+  const html = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok");
+  assert.equal(ids.filter((id) => S.getItem(OWNER_KEY, id)!.focusOn === today()).length, 7);
+  assert.ok(!/<button name="on"[^>]*disabled/.test(html) && !html.includes("is full"));
+});
+
+test("the command palette is served with the script, and its add goes through a guarded POST", async () => {
+  const html = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok", "N");
+  assert.match(html, /<div id="cmdk" data-token="tok" hidden>/);
+  assert.match(html, /e\.metaKey\|\|e\.ctrlKey/);
+  assert.match(html, /"Enter to add: "\+t/);
+  assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="cmdk"`));
+  const added: string[] = [];
+  const server = tasksPageServer(undefined, undefined, undefined, undefined, undefined, (t) => void added.push(t));
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    const token = /name="token" value="([0-9a-f]+)"/.exec(await (await fetch(`http://127.0.0.1:${port}/tasks`)).text())?.[1] ?? "";
+    assert.equal((await post(port, "/tasks/add", { body: `token=${"0".repeat(token.length)}&title=Nope` })).status, 403);
+    assert.equal((await post(port, "/tasks/add", { origin: "http://evil.example", body: `token=${token}&title=Nope` })).status, 403);
+    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=%20` })).status, 400);
+    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=Buy+stamps` })).status, 303);
+    assert.deepEqual(added, ["Buy stamps"]);
+  } finally {
+    server.close();
+  }
 });
 
 test("no token, no pin button; the script saves the page state before a pin", () => {

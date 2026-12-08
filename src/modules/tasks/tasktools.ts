@@ -176,7 +176,7 @@ export function createTasksServer(run: TasksRun) {
           assignee: z.string().max(80).nullable().optional(),
           tags: TAGS.nullable().describe("The new full list of tags (replaces the old); null or [] clears"),
           urgent: z.boolean().optional().describe("true: the reminder ignores quiet hours; false: back to normal"),
-          focus: z.boolean().optional().describe("true: put it in 'focus today' (today only, at most 5; it lapses by itself tomorrow); false: take it out"),
+          focus: z.boolean().optional().describe("true: put it in 'focus today' (today only; it lapses by itself tomorrow); false: take it out"),
           reopen: z.boolean().optional().describe("true: put a done, dropped or snoozed item back on the open list (before any other change)"),
         },
         (a) =>
