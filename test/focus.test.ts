@@ -44,23 +44,14 @@ test("a focus mark from yesterday is not focus today, with no cleanup", () => {
   assert.ok(!tasksText(k, NOW, ZONE).includes("Focus today"));
 });
 
-test("at most five focus items a day; the sixth is refused with a message to act on", () => {
+test("there is no limit on focus items; a done item leaves the list", () => {
   const k = fresh();
-  const ids = Array.from({ length: 6 }, (_, i) => add(k, `Item ${i}`));
-  for (const id of ids.slice(0, 5)) S.editItem(scope(k), id, { focus: true });
-  assert.throws(() => S.editItem(scope(k), ids[5]!, { focus: true }), /Focus today is full \(5 items\).*focus false/);
-  S.editItem(scope(k), ids[5]!, { title: "Item 5 renamed" }); // (other edits are fine)
-  S.editItem(scope(k), ids[0]!, { focus: true }); // (already in: not a sixth)
+  const ids = Array.from({ length: 7 }, (_, i) => add(k, `Item ${i}`));
+  for (const id of ids) S.editItem(scope(k), id, { focus: true });
   S.editItem(scope(k), ids[0]!, { focus: false });
-  S.editItem(scope(k), ids[5]!, { focus: true });
-  S.completeItem(scope(k), ids[1]!); // (a done item frees a place)
-  assert.equal(S.getItem(k, ids[5]!)!.focusOn, "2026-10-22");
+  S.completeItem(scope(k), ids[1]!);
+  assert.equal(S.getItem(k, ids[6]!)!.focusOn, "2026-10-22");
   assert.equal(S.getItem(k, ids[0]!)!.focusOn, undefined);
-  // yesterday's five do not count today
-  const j = fresh();
-  const old = Array.from({ length: 5 }, (_, i) => add(j, `Old ${i}`));
-  for (const id of old) S.editItem(scope(j, NOW - DAY), id, { focus: true });
-  S.editItem(scope(j), add(j, "New"), { focus: true });
 });
 
 test("the day is the conversation's: late evening where UTC is already tomorrow", () => {
@@ -92,7 +83,7 @@ test("the page and /tasks show the same focus list first", () => {
   assert.match(html, /details\.focus\{background:#2e7d6b1f/); // (the accent; the page colours read on light and dark)
 });
 
-test("the tool sets and clears focus, says when it is full, and list_tasks shows it", async () => {
+test("the tool sets and clears focus, and list_tasks shows it", async () => {
   const k = fresh();
   const t = createTasksServer({ key: k, source: "group", unattended: false, zone: () => ZONE, now: () => NOW }) as unknown as {
     instance: { _registeredTools: Record<string, { handler: (a: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }> }> };
@@ -102,10 +93,7 @@ test("the tool sets and clears focus, says when it is full, and list_tasks shows
   const r = await tools.update_task!.handler({ id: ids[0], focus: true });
   assert.match(r.content[0]!.text, /^Edited task #\d+ 'Task 0' \(changed focus\)/);
   assert.match((await tools.list_tasks!.handler({})).content[0]!.text, /#\d+ \[task\] Task 0 \| focus today/);
-  for (const id of ids.slice(1, 5)) await tools.update_task!.handler({ id, focus: true });
-  const full = await tools.update_task!.handler({ id: ids[5], focus: true });
-  assert.equal(full.isError, true);
-  assert.match(full.content[0]!.text, /Focus today is full/);
+  for (const id of ids.slice(1)) assert.equal((await tools.update_task!.handler({ id, focus: true })).isError, undefined);
   assert.equal((await tools.update_task!.handler({ id: ids[0], focus: false })).isError, undefined);
   assert.doesNotMatch((await tools.list_tasks!.handler({})).content[0]!.text, /Task 0 \| focus today/);
 });

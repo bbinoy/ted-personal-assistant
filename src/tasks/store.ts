@@ -90,7 +90,6 @@ export class TaskError extends Error {
 /** How the history names the changes of an unattended run. */
 export const LOOK_BY = "assistant (look)";
 
-export const FOCUS_MAX = 5; // focus items per day
 /** Focus today: the item's focus day is the conversation's today. Nothing clears it; tomorrow it is simply not today any more. */
 export const isFocus = (it: Item, today: string): boolean => it.focusOn === today;
 
@@ -388,7 +387,7 @@ export interface Patch {
   assignee?: string | null;
   tags?: string[] | null; // replaces the list
   urgent?: boolean;
-  focus?: boolean; // true: focus today (code writes today's local day; at most FOCUS_MAX a day); false: not
+  focus?: boolean; // true: focus today (code writes today's local day); false: not
 }
 
 const live = (it: Item, what: string): void => {
@@ -426,8 +425,6 @@ export function editItem(scope: Scope, id: number, p: Patch): { item: Item; line
   if (p.urgent !== undefined && mayUrgent(scope)) set.urgent = p.urgent ? 1 : null; // (a group member's urgent is ignored)
   if (p.focus !== undefined) {
     const today = todayIn(nowOf(scope), scope.zone);
-    if (p.focus && !isFocus(it, today) && allItems(scope.key).filter((o) => o.id !== id && o.status === "open" && isFocus(o, today)).length >= FOCUS_MAX)
-      throw new TaskError(`Focus today is full (${FOCUS_MAX} items): take one out first (update_task with focus false), or leave this one off.`);
     set.focus_on = p.focus ? today : null;
   }
   if (!Object.keys(set).length) throw new TaskError("Nothing to change: give at least one field to update.");
