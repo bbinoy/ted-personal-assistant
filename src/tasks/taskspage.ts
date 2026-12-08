@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { OWNER_KEY } from "../core/ownerkey.ts";
 import { systemZone } from "../core/timezone.ts";
 import { completeItem, counts, dueClass, editItem, effectiveStatus, addItem, getItem, isFocus, listItems, TaskError, type Item } from "./store.ts";
+import { parseQuick } from "./quickdate.ts";
 import { addDays, daysBetween, localOf, parseLocal, showLocal, todayIn, wallToUtc } from "./when.ts";
 import { BUCKETS, FOCUS, groupOpen, subGroups, type Bucket } from "./render.ts";
 
@@ -84,7 +85,7 @@ const block = (title: string, items: readonly Item[], now: number, zone: string,
 };
 
 /**
- * The one inline script (allowed by the response's CSP nonce, nothing else may run): a tick-off posts in the background and the row fades out; a date button posts in the background and the row's date text and buttons take the server's answer (without script the forms post and the server redirects back); a pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage); Cmd+K or Ctrl+K opens a small search over the rows on the page (arrows, Enter jumps to the row, Escape closes) and Enter with no match adds the typed text as a task through POST /tasks/add; a pin button posts normally (the row changes section, so the page reloads from the redirect) after saving the page state,
+ * The one inline script (allowed by the response's CSP nonce, nothing else may run): a tick-off posts in the background and the row fades out; a date button posts in the background and the row's date text and buttons take the server's answer (without script the forms post and the server redirects back); a pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage); Cmd+K or Ctrl+K opens a small search over the rows on the page (arrows, Enter jumps to the row, Escape closes) and Enter with no match adds the typed text as a task through POST /tasks/add (a date or time in the text, "tomorrow at 3pm", "bis Freitag", "12 dec", is read by parseQuick, whose own source is inlined here for the live "Enter to add: Fix bike · due tomorrow (Wed 9 Dec)" hint; the server reads the raw text again); a pin button posts normally (the row changes section, so the page reloads from the redirect) after saving the page state,
  * and the page reloads itself every minute (not while a post is in flight or just after a date button, so a reshuffle does not jump). Both reloads keep which sections are open and where it was scrolled (sessionStorage; if that is unavailable it simply reloads).
  */
 const SCRIPT = String.raw`(()=>{
@@ -102,12 +103,14 @@ if(A){apply();document.addEventListener("click",(e)=>{const b=e.target.closest&&
 if(b===A)sel.clear();else if(sel.has(b.dataset.p))sel.delete(b.dataset.p);else sel.add(b.dataset.p);
 try{localStorage.setItem(W,JSON.stringify([...sel]))}catch(x){}
 apply();if(sel.size)document.querySelectorAll("details:not([hidden])").forEach((d)=>{d.open=true})})}
+const parseQuick=${parseQuick};
 const C=document.getElementById("cmdk");
 if(C){const I=C.querySelector("input"),L=C.querySelector("ul");let m=[],i=0;
+const hint=(t)=>{const p=parseQuick(t,C.dataset.today);if(!p.due)return t;const[a,h]=p.due.split("T"),[y,mo,d]=a.split("-").map(Number),u=Date.UTC(y,mo-1,d),g=Math.round((u-Date.parse(C.dataset.today))/864e5),n=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(u).getUTCDay()]+" "+d+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][mo-1]+(y!==+C.dataset.today.slice(0,4)?" "+y:""),r=g===0?"today":g===1?"tomorrow":"";return p.title+" · due "+(r?r+" ("+n+")":n)+(h?" at "+h:"")};
 const show=()=>{const t=I.value.trim(),n=t.toLowerCase();
 m=t?[...document.querySelectorAll("details li:not(.sub)")].filter((li)=>li.querySelector(".t").textContent.toLowerCase().includes(n)).slice(0,8):[];
 i=Math.max(0,Math.min(i,m.length-1));
-L.replaceChildren(...m.map((li,j)=>{const e=document.createElement("li");e.textContent=li.querySelector(".t").textContent;e.setAttribute("aria-selected",j===i);e.onclick=()=>go(j);return e}),...(t&&!m.length?[Object.assign(document.createElement("li"),{textContent:"Enter to add: "+t,className:"hint"})]:[]))};
+L.replaceChildren(...m.map((li,j)=>{const e=document.createElement("li");e.textContent=li.querySelector(".t").textContent;e.setAttribute("aria-selected",j===i);e.onclick=()=>go(j);return e}),...(t&&!m.length?[Object.assign(document.createElement("li"),{textContent:"Enter to add: "+hint(t),className:"hint"})]:[]))};
 const close=()=>{C.hidden=true};
 const go=async(j)=>{const li=m[j];if(li){close();if(li.hidden&&A)A.click();const d=li.closest("details");d.open=true;li.scrollIntoView({block:"center"});li.animate([{background:"#2e7d6b66"},{background:"transparent"}],1500);return}
 const t=I.value.trim();if(!t)return;
@@ -161,7 +164,7 @@ li.sub{display:block;border-left-color:transparent;padding:.5rem 0 .1rem .5rem;f
 .steps{float:right;clear:right;display:flex;gap:.3rem;margin:.15rem 0 0 .5rem}.steps form{display:flex;gap:.3rem}.steps button{min-width:2.4rem;min-height:2.2rem;border-radius:.6rem;font-size:1.2rem;line-height:1;padding:0;border-color:#8884;color:#777}.steps button:disabled{opacity:.3;cursor:default;background:transparent;border-color:#8884}.steps .pin button{font-size:1rem;filter:grayscale(1);opacity:.7}.steps .pin button:disabled{opacity:.3}.steps .pin button[aria-pressed=true]{background:#2e7d6b;border-color:#2e7d6b;filter:none;opacity:1}
 </style></head><body><h1>Tasks</h1>${navLink("/done")}<div class="h">${open.length} open${c.overdue ? `, ${c.overdue} overdue` : ""} · updated ${esc(localOf(now, zone).time)}</div>
 ${nonce ? pillBar([...open, ...done]) : ""}${BUCKETS.map((b) => block(b, g[b], now, zone, b === "Today" || b === FOCUS, token)).join("")}${open.length ? "" : "<p>Nothing open.</p>"}
-${block("Done in the last 7 days", done, now, zone, false)}${nonce && token ? `<div id="cmdk" data-token="${esc(token)}" hidden><div><input type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" autocomplete="off"><ul></ul></div></div>` : ""}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
+${block("Done in the last 7 days", done, now, zone, false)}${nonce && token ? `<div id="cmdk" data-token="${esc(token)}" data-today="${todayIn(now, zone)}" hidden><div><input type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" autocomplete="off"><ul></ul></div></div>` : ""}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
 }
 
 /** The tab icon: a tick in a rounded square, mid-tone colours that read on light and dark tabs. Served by the page itself; nothing is loaded from outside. */
@@ -193,8 +196,8 @@ const BODY_MAX = 1024;
 const sameToken = (a: string, b: string): boolean => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
 /** Adds a task with this title to the owner's list (the palette's "Add task"), as the add_task tool does. */
-function addTask(title: string): void {
-  addItem({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", why: { text: "added on the task page" } }, { kind: "task", title });
+function addTask(title: string, due?: string): void {
+  addItem({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", why: { text: "added on the task page" } }, { kind: "task", title, due });
 }
 
 /** The tick-off: completed by the store function the complete_task tool uses (repeats, events, the journal line), in the owner's conversation only. False when the id is not one of the owner's open tasks. */
@@ -252,7 +255,7 @@ export interface DonePage {
  * `read` renders the page for this process's CSRF token; `tick` completes one of the owner's open tasks and says whether it did; `move` moves one's date and answers with the date to show (undefined: not an open task of the owner's); `focus` pins or unpins one (false: not an open task of the owner's).
  * A POST needs the right Host, an Origin equal to the page's own, a form content type, a tiny body and the token; every CSRF failure gets the same 403.
  */
-export function tasksPageServer(read: (token: string, nonce: string) => string = (t, n) => tasksPage(OWNER_KEY, Date.now(), systemZone(), t, n), tick: (id: number) => boolean = tickOff, done?: DonePage, move: (id: number, dir: Dir) => ReturnType<typeof dateView> | undefined = moveTask, focus: (id: number, on: boolean) => boolean = focusTask, add: (title: string) => void = addTask): Server {
+export function tasksPageServer(read: (token: string, nonce: string) => string = (t, n) => tasksPage(OWNER_KEY, Date.now(), systemZone(), t, n), tick: (id: number) => boolean = tickOff, done?: DonePage, move: (id: number, dir: Dir) => ReturnType<typeof dateView> | undefined = moveTask, focus: (id: number, on: boolean) => boolean = focusTask, add: (title: string, due?: string) => void = addTask): Server {
   const token = randomBytes(32).toString("hex"); // per process: a page from before a restart posts nothing
   return createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!;
@@ -284,9 +287,10 @@ export function tasksPageServer(read: (token: string, nonce: string) => string =
         if (!sameToken(form.get("token") ?? "", token)) return forbidden();
         try {
           if (isAdd) {
-            const title = form.get("title")?.trim();
-            if (!title) return send(400, "text/plain", "bad request");
-            add(title);
+            const raw = form.get("title")?.trim();
+            if (!raw) return send(400, "text/plain", "bad request");
+            const { title, due } = parseQuick(raw, todayIn(Date.now(), systemZone())); // (the same reader as the palette's preview)
+            add(title, due);
           } else if (m?.[2] === "move") {
             const dir = form.get("dir");
             if (dir !== "earlier" && dir !== "later") return send(400, "text/plain", "bad request");
