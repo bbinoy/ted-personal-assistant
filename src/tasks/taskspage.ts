@@ -53,28 +53,31 @@ function pillsOf(it: Item): Pill[] {
   ];
 }
 
+/** A pill's colour class (c0..c5): the same for the same pill everywhere, from its id. */
+const hue = (id: string): string => `c${[...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 6}`;
+
 /** The pill bar, one filter group of two rows: "all" (pressed when nothing is selected) then every other pill the shown tasks have with its count, and below it the people on their own single line that scrolls sideways (left out when there are none), so many people do not fill the page. Within a row the most used comes first, ties by label. Without script it does nothing, so the caller leaves it out. */
 function pillBar(items: readonly Item[]): string {
   const n = new Map<string, { pill: Pill; count: number }>();
   for (const it of items) for (const p of pillsOf(it)) n.set(p.id, { pill: p, count: (n.get(p.id)?.count ?? 0) + 1 });
   if (!n.size) return "";
   const all = [...n.values()].sort((a, b) => b.count - a.count || a.pill.label.localeCompare(b.pill.label));
-  const btns = (xs: typeof all): string => xs.map((x) => `<button type="button" class="pill" data-p="${esc(x.pill.id)}" aria-pressed="false">${esc(x.pill.label)} <span class="n">${x.count}</span></button>`).join("");
+  const btns = (xs: typeof all): string => xs.map((x) => `<button type="button" class="pill ${hue(x.pill.id)}" data-p="${esc(x.pill.id)}" aria-pressed="false">${esc(x.pill.label)} <span class="n">${x.count}</span></button>`).join("");
   const people = all.filter((x) => x.pill.id.startsWith("p:"));
   return `<div class="pillbar" role="group" aria-label="Filter tasks"><div class="pills"><button type="button" class="pill all" aria-pressed="true">all</button>${btns(all.filter((x) => !x.pill.id.startsWith("p:")))}</div>${people.length ? `<div class="pills people">${btns(people)}</div>` : ""}</div>`;
 }
 
 function row(it: Item, now: number, zone: string, token?: string): string {
   const { due, late, canEarlier } = dateView(it, now, zone);
-  const bits = [KIND[it.kind], it.person, it.urgent ? "urgent" : "", it.sourceKind, ...(it.tags ?? [])].filter(Boolean).map((b) => esc(b!));
-  const pills = pillsOf(it).map((p) => p.id);
+  const own = pillsOf(it);
+  const pills = own.map((p) => p.id);
   const tick = token === undefined ? "" : `<form class="tick" method="post" action="/tasks/${it.id}/done"><input type="hidden" name="token" value="${esc(token)}"><button title="Mark done" aria-label="Mark done: ${esc(it.title)}">&#10003;</button></form>`;
   const step = (dir: Dir, sign: string, off = false): string => `<button name="dir" value="${dir}" title="Move ${dir}" aria-label="Move ${dir}: ${esc(it.title)}"${off ? " disabled" : ""}>${sign}</button>`;
   const pinned = isFocus(it, todayIn(now, zone));
   const pinTitle = pinned ? "Unpin from focus today" : "Pin to focus today";
   const pin = `<form class="pin" method="post" action="/tasks/${it.id}/focus"><input type="hidden" name="token" value="${esc(token ?? "")}"><button name="on" value="${pinned ? 0 : 1}" title="${pinTitle}" aria-label="${pinned ? "Unpin from" : "Pin to"} focus today: ${esc(it.title)}" aria-pressed="${pinned}">&#128204;</button></form>`;
   const move = token === undefined ? "" : `<div class="steps"><form class="step" method="post" action="/tasks/${it.id}/move"><input type="hidden" name="token" value="${esc(token)}">${step("earlier", "&#8249;", !canEarlier)}${step("later", "&#8250;")}</form>${pin}</div>`;
-  return `<li class="${[late ? "late" : "", it.urgent ? "urgent" : ""].filter(Boolean).join(" ")}"${pills.length ? ` data-pills="${esc(JSON.stringify(pills))}"` : ""}>${tick}<div class="b"><span class="t">${esc(it.title)}</span>${due ? ` <span class="d">${esc(due)}</span>` : ""}<br>${move}<span class="m">${bits.join(" · ")}</span></div></li>`;
+  return `<li class="${[late ? "late" : "", it.urgent ? "urgent" : ""].filter(Boolean).join(" ")}"${token === undefined ? "" : ` data-id="${it.id}"`}${pills.length ? ` data-pills="${esc(JSON.stringify(pills))}"` : ""}>${tick}<div class="b"><span class="t">${esc(it.title)}</span>${due ? ` <span class="d">${esc(due)}</span>` : ""}<br>${move}<span class="m">${own.map((p) => `<span class="tag ${hue(p.id)}" data-p="${esc(p.id)}">${esc(p.label)}</span>`).join("")}</span></div></li>`;
 }
 
 const block = (title: string, items: readonly Item[], now: number, zone: string, open: boolean, token?: string): string => {
@@ -85,7 +88,7 @@ const block = (title: string, items: readonly Item[], now: number, zone: string,
 };
 
 /**
- * The one inline script (allowed by the response's CSP nonce, nothing else may run): a tick-off posts in the background and the row fades out; a date button posts in the background and the row's date text and buttons take the server's answer (without script the forms post and the server redirects back); a pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage); Cmd+K or Ctrl+K (again: closes) or the + button by the heading opens a small search over the rows on the page (arrows, Enter jumps to the row, Escape closes) and Enter with no match adds the typed text as a task through POST /tasks/add (a date or time in the text, "tomorrow at 3pm", "bis Freitag", "12 dec", is read by parseQuick, whose own source is inlined here for the live "Enter to add: Fix bike · due tomorrow (Wed 9 Dec)" hint; the server reads the raw text again); a pin button posts normally (the row changes section, so the page reloads from the redirect) after saving the page state,
+ * The one inline script (allowed by the response's CSP nonce, nothing else may run): a tick-off posts in the background and the row fades out; a date button posts in the background and the row's date text and buttons take the server's answer (without script the forms post and the server redirects back); a pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage); Cmd+K or Ctrl+K (again: closes) or the + button by the heading opens a small search over the rows on the page (arrows, Enter jumps to the row, Escape closes) and Enter with no match adds the typed text as a task through POST /tasks/add (a date or time in the text, "tomorrow at 3pm", "bis Freitag", "12 dec", is read by parseQuick, whose own source is inlined here for the live "Enter to add: Fix bike · due tomorrow (Wed 9 Dec)" hint; the server reads the raw text again); a double click on an open row's title edits it in place (Enter or leaving the field saves through POST /tasks/<id>/edit, Escape cancels); a pin button posts normally (the row changes section, so the page reloads from the redirect) after saving the page state,
  * and the page reloads itself every minute (not while a post is in flight or just after a date button, so a reshuffle does not jump). Both reloads keep which sections are open and where it was scrolled (sessionStorage; if that is unavailable it simply reloads).
  */
 const SCRIPT = String.raw`(()=>{
@@ -99,7 +102,7 @@ document.querySelectorAll("li:not(.sub)").forEach((li)=>{const h=JSON.parse(li.d
 document.querySelectorAll("details").forEach((d)=>{const n=[...d.querySelectorAll("li:not(.sub)")].filter((li)=>!li.hidden).length,s=d.querySelector("summary");d.hidden=!n;s.textContent=s.textContent.replace(/\(\d+\)$/,"("+n+")");let on=false;[...d.querySelectorAll("li")].reverse().forEach((li)=>{if(li.classList.contains("sub")){li.hidden=!on;on=false}else if(!li.hidden)on=true})});
 P.forEach((b)=>b.setAttribute("aria-pressed",sel.has(b.dataset.p)));if(A)A.setAttribute("aria-pressed",!sel.size);
 };
-if(A){apply();document.addEventListener("click",(e)=>{const b=e.target.closest&&e.target.closest("button.pill");if(!b)return;
+if(A){apply();document.addEventListener("click",(e)=>{const b=e.target.closest&&e.target.closest("button.pill,.tag[data-p]");if(!b)return;
 if(b===A)sel.clear();else if(sel.has(b.dataset.p))sel.delete(b.dataset.p);else sel.add(b.dataset.p);
 try{localStorage.setItem(W,JSON.stringify([...sel]))}catch(x){}
 apply();if(sel.size)document.querySelectorAll("details:not([hidden])").forEach((d)=>{d.open=true})})}
@@ -121,8 +124,13 @@ document.addEventListener("keydown",(e)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLow
 C.onclick=(e)=>{if(e.target===C)close()};
 I.oninput=()=>{i=0;show()};
 I.onkeydown=(e)=>{const n=m.length;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(n){i=(i+(e.key==="ArrowDown"?1:n-1))%n;show()}}else if(e.key==="Enter"){e.preventDefault();go(i)}}}
+document.addEventListener("dblclick",(e)=>{const t=e.target.closest&&e.target.closest("li[data-id] .t");if(!t||t.querySelector("input"))return;
+const was=t.textContent,f=document.createElement("input");f.className="edit";f.value=was;f.maxLength=200;f.setAttribute("aria-label","Task title");t.replaceChildren(f);f.focus();f.select();let end=false;
+const fin=async(keep)=>{if(end)return;end=true;const v=f.value.trim();if(!keep||!v||v===was){t.textContent=was;return}t.textContent=v;
+try{const r=await fetch("/tasks/"+t.closest("li").dataset.id+"/edit",{method:"POST",headers:{accept:"application/json"},body:new URLSearchParams({token:C.dataset.token,title:v})});if(!r.ok)throw 0}catch(x){t.textContent=was}};
+f.onkeydown=(k)=>{if(k.key==="Enter"){k.preventDefault();fin(true)}else if(k.key==="Escape"){k.stopPropagation();fin(false)}};f.onblur=()=>fin(true)});
 let q=0;
-setInterval(()=>{if(document.querySelector("form.busy")||Date.now()-q<20000)return;save();location.reload()},60000);
+setInterval(()=>{if(document.querySelector("form.busy,input.edit")||Date.now()-q<20000)return;save();location.reload()},60000);
 document.addEventListener("submit",async(e)=>{
 const f=e.target;if(f.classList&&f.classList.contains("pin")){save();return}
 if(!f.classList||!(f.classList.contains("tick")||f.classList.contains("step")))return;
@@ -159,10 +167,13 @@ li.urgent{border-left-color:var(--amber)}li.late{border-left-color:var(--red)}li
 .b{flex:1;min-width:0;display:flow-root}form{margin:0}button{font:inherit;min-width:2.6rem;min-height:2.6rem;border:1px solid #8886;border-radius:50%;background:transparent;color:inherit;cursor:pointer;transition:background-color .15s,border-color .15s}
 button:hover,button:focus-visible{background:#2e7d6b26;border-color:#2e7d6b}button:active{background:#2e7d6b4d}button:focus-visible{outline:2px solid #2e7d6b;outline-offset:2px}
 details.focus{background:#2e7d6b1f;border-left:4px solid #2e7d6b;border-radius:6px;padding:0 .6rem .3rem .6rem;margin-bottom:.5rem}details.focus li:first-child{border-top-color:transparent}
-#plus{min-width:2rem;min-height:2rem;margin-left:.4rem;font-size:1.2rem;line-height:1;padding:0;vertical-align:middle}#cmdk{position:fixed;inset:0;background:#0003;padding:15vh 1rem 0;animation:cmf .12s ease-out}#cmdk>div{max-width:30rem;margin:0 auto;background:Canvas;color:CanvasText;border:1px solid #8883;border-radius:1rem;padding:.4rem;box-shadow:0 .8rem 2.5rem #0003;animation:cms .16s cubic-bezier(.2,.8,.2,1)}#cmdk input{font:inherit;width:100%;box-sizing:border-box;padding:.6rem .7rem;border:0;outline:0;background:transparent;color:inherit}#cmdk ul:not(:empty){border-top:1px solid #8883;margin-top:.3rem;padding-top:.3rem}#cmdk li{padding:.45rem .7rem;border:0;border-radius:.6rem;cursor:pointer}#cmdk li.hint{color:#777;cursor:default}#cmdk li[aria-selected=true]{background:#2e7d6b26}@keyframes cmf{from{opacity:0}}@keyframes cms{from{opacity:0;transform:translateY(-.5rem) scale(.98)}}@media (prefers-reduced-motion:reduce){#cmdk,#cmdk>div{animation:none}}
+.t input.edit{font:inherit;width:100%;box-sizing:border-box;padding:.1rem .3rem;margin:-.1rem -.3rem;border:0;outline:0;border-radius:.4rem;background:#2e7d6b1f;color:inherit}#plus{min-width:2rem;min-height:2rem;margin-left:.4rem;font-size:1.2rem;line-height:1;padding:0;vertical-align:middle}#cmdk{position:fixed;inset:0;background:#0003;padding:15vh 1rem 0;animation:cmf .12s ease-out}#cmdk>div{max-width:30rem;margin:0 auto;background:Canvas;color:CanvasText;border:1px solid #8883;border-radius:1rem;padding:.4rem;box-shadow:0 .8rem 2.5rem #0003;animation:cms .16s cubic-bezier(.2,.8,.2,1)}#cmdk input{font:inherit;width:100%;box-sizing:border-box;padding:.6rem .7rem;border:0;outline:0;background:transparent;color:inherit}#cmdk ul:not(:empty){border-top:1px solid #8883;margin-top:.3rem;padding-top:.3rem}#cmdk li{padding:.45rem .7rem;border:0;border-radius:.6rem;cursor:pointer}#cmdk li.hint{color:#777;cursor:default}#cmdk li[aria-selected=true]{background:#2e7d6b26}@keyframes cmf{from{opacity:0}}@keyframes cms{from{opacity:0;transform:translateY(-.5rem) scale(.98)}}@media (prefers-reduced-motion:reduce){#cmdk,#cmdk>div{animation:none}}
 li.sub{display:block;border-left-color:transparent;padding:.5rem 0 .1rem .5rem;font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#777}li.sub:not(:first-child){margin-top:.3rem}
-[hidden]{display:none!important}.pillbar{margin:0 0 .6rem}.pills{display:flex;flex-wrap:wrap;gap:.4rem}.pills.people{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-top:.4rem}.pills.people::-webkit-scrollbar{display:none}.pills.people button.pill{flex:none}button.pill{min-width:0;min-height:2.2rem;border-radius:1.1rem;padding:0 .8rem;font-size:.9rem}button.pill[aria-pressed=true]{background:#2e7d6b;border-color:#2e7d6b;color:#fff}.pill .n{opacity:.7;font-size:.8rem}
-.gone{opacity:0;transition:opacity .3s}.err{display:block;color:var(--red);font-size:.85rem}.d{float:right;margin-left:.5rem;white-space:nowrap}.m{color:#777;font-size:.85rem}
+[hidden]{display:none!important}.pillbar{margin:0 0 .6rem}.pills{display:flex;flex-wrap:wrap;gap:.4rem}.pills.people{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-top:.4rem}.pills.people::-webkit-scrollbar{display:none}.pills.people button.pill{flex:none}button.pill{min-width:0;min-height:2.2rem;border-radius:1.1rem;padding:0 .8rem;font-size:.9rem}.c0{--pc:#2e7d6b}.c1{--pc:#4a78b5}.c2{--pc:#8a63b8}.c3{--pc:#c0587a}.c4{--pc:#b07a1e}.c5{--pc:#6b7a89}
+button.pill[class*=c],.tag{color:var(--pc);background:color-mix(in srgb,var(--pc) 13%,transparent);border-color:color-mix(in srgb,var(--pc) 30%,transparent)}
+button.pill[aria-pressed=true]{background:var(--pc,#2e7d6b);border-color:var(--pc,#2e7d6b);color:#fff}
+.m{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.2rem}.tag{font-size:.72rem;line-height:1;padding:.2rem .45rem;border:1px solid;border-radius:.6rem;cursor:pointer;white-space:nowrap}.pill .n{opacity:.7;font-size:.8rem}
+.gone{opacity:0;transition:opacity .3s}.err{display:block;color:var(--red);font-size:.85rem}.d{float:right;margin-left:.5rem;white-space:nowrap}.m:empty{display:none}
 .steps{float:right;clear:right;display:flex;gap:.3rem;margin:.15rem 0 0 .5rem}.steps form{display:flex;gap:.3rem}.steps button{min-width:2.4rem;min-height:2.2rem;border-radius:.6rem;font-size:1.2rem;line-height:1;padding:0;border-color:#8884;color:#777}.steps button:disabled{opacity:.3;cursor:default;background:transparent;border-color:#8884}.steps .pin button{font-size:1rem;filter:grayscale(1);opacity:.7}.steps .pin button:disabled{opacity:.3}.steps .pin button[aria-pressed=true]{background:#2e7d6b;border-color:#2e7d6b;filter:none;opacity:1}
 </style></head><body><h1>Tasks${nonce && token ? ` <button type="button" id="plus" title="Find or add a task (Cmd+K)" aria-label="Find or add a task">+</button>` : ""}</h1>${navLink("/done")}<div class="h">${open.length} open${c.overdue ? `, ${c.overdue} overdue` : ""} · updated ${esc(localOf(now, zone).time)}</div>
 ${nonce ? pillBar([...open, ...done]) : ""}${BUCKETS.map((b) => block(b, g[b], now, zone, b === "Today" || b === FOCUS, token)).join("")}${open.length ? "" : "<p>Nothing open.</p>"}
@@ -231,6 +242,15 @@ function moveTask(id: number, dir: Dir): ReturnType<typeof dateView> | undefined
   return dateView(item, now, zone);
 }
 
+/** Renames one of the owner's open tasks (a title over the store's limit is refused there). False when the id is not one of the owner's open tasks. */
+function renameTask(id: number, title: string): boolean {
+  const now = Date.now();
+  const it = getItem(OWNER_KEY, id);
+  if (!it || effectiveStatus(it, now) !== "open") return false;
+  if (it.title !== title) editItem({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", now, why: { text: "renamed on the task page" } }, id, { title });
+  return true;
+}
+
 /** Pins or unpins one of the owner's open tasks (the date stays). Nothing is written, and nothing journalled, when it is already as wanted. False when the id is not one of the owner's open tasks. */
 function focusTask(id: number, on: boolean): boolean {
   const now = Date.now();
@@ -253,11 +273,11 @@ export interface DonePage {
 }
 
 /**
- * GET /tasks (the page), GET /done (what was done, when `done` is given), GET /healthz, HEAD likewise, and the actions POST /tasks/<id>/done, POST /tasks/<id>/move (dir=earlier|later; a JSON answer when asked for, else a redirect), POST /tasks/add (title=...; adds a task, a redirect), POST /tasks/<id>/focus (on=1 pins to focus today, on=0 unpins; always a redirect) and POST /done/<at>/undo; any other path is 404, any other method 405.
+ * GET /tasks (the page), GET /done (what was done, when `done` is given), GET /healthz, HEAD likewise, and the actions POST /tasks/<id>/done, POST /tasks/<id>/move (dir=earlier|later; a JSON answer when asked for, else a redirect), POST /tasks/add (title=...; adds a task, a redirect), POST /tasks/<id>/edit (title=...; renames an open task; JSON when asked for, else a redirect), POST /tasks/<id>/focus (on=1 pins to focus today, on=0 unpins; always a redirect) and POST /done/<at>/undo; any other path is 404, any other method 405.
  * `read` renders the page for this process's CSRF token; `tick` completes one of the owner's open tasks and says whether it did; `move` moves one's date and answers with the date to show (undefined: not an open task of the owner's); `focus` pins or unpins one (false: not an open task of the owner's).
  * A POST needs the right Host, an Origin equal to the page's own, a form content type, a tiny body and the token; every CSRF failure gets the same 403.
  */
-export function tasksPageServer(read: (token: string, nonce: string) => string = (t, n) => tasksPage(OWNER_KEY, Date.now(), systemZone(), t, n), tick: (id: number) => boolean = tickOff, done?: DonePage, move: (id: number, dir: Dir) => ReturnType<typeof dateView> | undefined = moveTask, focus: (id: number, on: boolean) => boolean = focusTask, add: (title: string, due?: string) => void = addTask): Server {
+export function tasksPageServer(read: (token: string, nonce: string) => string = (t, n) => tasksPage(OWNER_KEY, Date.now(), systemZone(), t, n), tick: (id: number) => boolean = tickOff, done?: DonePage, move: (id: number, dir: Dir) => ReturnType<typeof dateView> | undefined = moveTask, focus: (id: number, on: boolean) => boolean = focusTask, add: (title: string, due?: string) => void = addTask, rename: (id: number, title: string) => boolean = renameTask): Server {
   const token = randomBytes(32).toString("hex"); // per process: a page from before a restart posts nothing
   return createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!;
@@ -268,7 +288,7 @@ export function tasksPageServer(read: (token: string, nonce: string) => string =
     const host = req.headers.host;
     if (!hostAllowed(host, req.socket.localPort)) return send(421, "text/plain", "misdirected request"); // (DNS rebinding: a web page may point its own name at 127.0.0.1)
     if (req.method === "POST") {
-      const m = /^\/tasks\/(\d{1,9})\/(done|move|focus)$/.exec(path);
+      const m = /^\/tasks\/(\d{1,9})\/(done|move|focus|edit)$/.exec(path);
       const isAdd = path === "/tasks/add";
       const u = done ? /^\/done\/(\d{1,16})\/undo$/.exec(path) : null;
       if (!m && !u && !isAdd) return send(405, "text/plain", "method not allowed", { allow: "GET, HEAD" });
@@ -299,6 +319,11 @@ export function tasksPageServer(read: (token: string, nonce: string) => string =
             const v = move(Number(m[1]), dir);
             if (!v) return send(404, "text/plain", "not found");
             if (req.headers.accept?.includes("application/json")) return send(200, "application/json", JSON.stringify(v));
+          } else if (m?.[2] === "edit") {
+            const title = form.get("title")?.trim();
+            if (!title) return send(400, "text/plain", "bad request");
+            if (!rename(Number(m[1]), title)) return send(404, "text/plain", "not found");
+            if (req.headers.accept?.includes("application/json")) return send(200, "application/json", JSON.stringify({ title }));
           } else if (m?.[2] === "focus") {
             const on = form.get("on");
             if (on !== "1" && on !== "0") return send(400, "text/plain", "bad request");

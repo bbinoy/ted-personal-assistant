@@ -35,7 +35,7 @@ test("tasks fall into the owner's day buckets, in the owner's zone", () => {
   assert.deepEqual([...at].sort((a, b) => a - b), at);
   assert.ok(index(html, "Pay rent") > at[0]! && index(html, "Pay rent") < index(html, "Call Sam") && index(html, "Call Sam") < at[1]!); // overdue first
   assert.match(html, /5 open, 1 overdue · updated 00:00/);
-  assert.match(html, /waiting on · Sam/);
+  assert.match(html, /<span class="tag c\d" data-p="k:owed_to_me">waiting on<\/span><span class="tag c\d" data-p="p:Sam">Sam<\/span>/);
 });
 
 test("only Today is open; the other sections are collapsed", () => {
@@ -584,7 +584,9 @@ test("the pill bar lists the tags and the fields the rows show, with counts; eve
   const rowOf = (title: string) => new RegExp(`<li[^>]*>(?:(?!</li>).)*${title}`, "s").exec(html)![0];
   assert.match(rowOf("Draft the report"), /data-pills="\[&#34;t:work&#34;,&#34;t:london&#34;\]"/);
   assert.doesNotMatch(rowOf("Plain one"), /data-pills/);
-  assert.ok(html.includes("work · london</span>")); // (the grey line keeps the tags too, bare)
+  assert.match(html, /<span class="tag (c\d)" data-p="t:work">work<\/span><span class="tag c\d" data-p="t:london">london<\/span>/); // (the row shows them as small pills)
+  const colour = (re: RegExp) => re.exec(html)?.[1];
+  assert.equal(colour(/class="pill (c\d)" data-p="t:work"/), colour(/class="tag (c\d)" data-p="t:work"/), "a tag has the same colour in the bar and on the row");
   assert.ok(!tasksPage(k, NOW, ZONE, "tok").includes('class="pills"')); // (no nonce, no script: no bar)
   assert.ok(!tasksPage(OWNER_KEY, NOW, ZONE, "tok", "nonce1").includes('data-p="t:'));
   assert.match(html, /localStorage/);
@@ -604,4 +606,25 @@ test("POST /tasks/add stores the date read from the text and keeps the rest as t
     const it = S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).find((i) => i.title === "Fix bike");
     assert.equal(it?.due, `${tomorrow}T15:00`);
   });
+});
+
+test("a double click edits an open task's title in place: only open rows carry an id; POST /tasks/<id>/edit renames, guarded like the other posts", async () => {
+  const id = addNow("Fix bkie");
+  const html = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok", "N");
+  assert.match(html, new RegExp(`<li[^>]* data-id="${id}"`));
+  assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone()).includes("data-id="), "no token, no editing");
+  assert.match(html, /addEventListener\("dblclick"/);
+  const server = tasksPageServer();
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    const token = /name="token" value="([0-9a-f]+)"/.exec(await (await fetch(`http://127.0.0.1:${port}/tasks`)).text())?.[1] ?? "";
+    assert.equal((await post(port, `/tasks/${id}/edit`, { body: `token=${"0".repeat(token.length)}&title=Nope` })).status, 403);
+    assert.equal((await post(port, `/tasks/${id}/edit`, { body: `token=${token}&title=%20` })).status, 400);
+    assert.equal((await post(port, `/tasks/999999/edit`, { body: `token=${token}&title=Nope` })).status, 404);
+    assert.equal((await post(port, `/tasks/${id}/edit`, { body: `token=${token}&title=Fix+bike` })).status, 303);
+    assert.equal(S.getItem(OWNER_KEY, id)?.title, "Fix bike");
+  } finally {
+    server.close();
+  }
 });
