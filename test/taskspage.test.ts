@@ -526,7 +526,10 @@ test("the command palette is served with the script, and its add goes through a 
   assert.match(html, /e\.metaKey\|\|e\.ctrlKey/);
   assert.match(html, /"Enter to add: "\+hint\(t\)/);
   assert.match(html, /data-today="\d{4}-\d{2}-\d{2}"/);
+  assert.match(html, /<button type="button" id="plus"/);
+  assert.match(html, /if\(C\.hidden\)openC\(\);else close\(\)/);
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="cmdk"`));
+  assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="plus"`));
   const added: (string | undefined)[][] = [];
   const server = tasksPageServer(undefined, undefined, undefined, undefined, undefined, (t, d) => void added.push([t, d]));
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
