@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { documentNote, MAX_DOCUMENTS, MAX_TEXT_BYTES, pdfPages, prepareDocument, prepareFile, type AudioTools, safeName, takeDocuments, UNSUPPORTED, type Document } from "../src/conversation/document.ts";
+import { documentNote, MAX_DOCUMENTS, MAX_TEXT_BYTES, pdfPages, prepareDocument, prepareFile, type AudioTools, safeName, takeDocuments, type Document } from "../src/conversation/document.ts";
 import { userInput } from "../src/run/image.ts";
 
 // A small valid PDF built by hand: `pages` pages, each showing a line of text.
@@ -35,9 +35,9 @@ test("document: a real PDF is accepted by its bytes and kept as base64 with its 
   assert.equal(pdfPages(pdf(7)), 7);
 });
 
-test("document: something called .pdf that is not a PDF is refused; the claimed name never decides", () => {
-  assert.throws(() => prepareDocument(file("#!/bin/sh\necho hi"), "invoice.pdf"), /not a real PDF/);
-  assert.throws(() => prepareDocument(file("PK\u0003\u0004 docx"), "invoice.pdf"), /not a real PDF/);
+test("document: something called .pdf that is not a PDF is not shown as one, only kept as a file; the claimed name never decides", () => {
+  assert.equal(prepareDocument(file("#!/bin/sh\necho hi"), "invoice.pdf").kind, "file");
+  assert.equal(prepareDocument(file("PK\u0003\u0004 docx"), "invoice.pdf").kind, "file");
   // a PDF with a text name is still a PDF (bytes decide)
   assert.equal(prepareDocument(file(pdf()), "notes.txt").kind, "pdf");
   assert.equal(prepareDocument(file(pdf())).kind, "pdf");
@@ -51,10 +51,10 @@ test("document: too large, encrypted, a symlink or an empty file are refused wit
   const link = join(mkdtempSync(join(tmpdir(), "doc-")), "link");
   symlinkSync(real, link);
   assert.throws(() => prepareDocument(link, "x.pdf"), /not a plain file/);
-  assert.throws(() => prepareDocument(file(""), "empty.txt"), /can't open that kind/);
+  assert.throws(() => prepareDocument(file(""), "empty.txt"), /empty/);
 });
 
-test("document: a text file by extension and content is read; a long one is cut; binary, bad UTF-8 and odd extensions are refused", () => {
+test("document: a text file by extension and content is read; a long one is cut; binary, bad UTF-8 and odd extensions are kept as files", () => {
   const t = prepareDocument(file("Dinner, 19:00\nBring wine ☕\n"), "plan.txt");
   assert.deepEqual(t, { kind: "text", text: "Dinner, 19:00\nBring wine ☕\n", name: "plan.txt", cut: false });
   for (const n of ["a.md", "b.CSV", "c.json", "d.log", "e.ics", "f.vcf"]) assert.equal(prepareDocument(file("x"), n).kind, "text", n);
@@ -63,18 +63,18 @@ test("document: a text file by extension and content is read; a long one is cut;
   assert.equal(long.kind === "text" && long.text.length, MAX_TEXT_BYTES / 2);
   const odd = prepareDocument(file("a" + "é".repeat(MAX_TEXT_BYTES)), "odd.txt"); // the cut falls inside a character
   assert.equal(odd.kind === "text" && odd.text.length, 1 + Math.floor((MAX_TEXT_BYTES - 1) / 2));
-  assert.throws(() => prepareDocument(file(Buffer.from([0x68, 0x00, 0x69])), "nul.txt"), /not plain UTF-8/);
-  assert.throws(() => prepareDocument(file(Buffer.from([0xff, 0xfe, 0x41])), "latin.txt"), /not plain UTF-8/);
-  assert.throws(() => prepareDocument(file("just words"), "words.docx"), (e: Error) => e.message === UNSUPPORTED);
-  assert.throws(() => prepareDocument(file("just words"), undefined), (e: Error) => e.message === UNSUPPORTED);
+  for (const [bytes, name] of [[Buffer.from([0x68, 0x00, 0x69]), "nul.txt"], [Buffer.from([0xff, 0xfe, 0x41]), "latin.txt"], [Buffer.from("just words"), "words.docx"], [Buffer.from("just words"), undefined]] as const)
+    assert.equal(prepareDocument(file(bytes), name).kind, "file", String(name));
 });
 
-test("document: office files, zips and executables are not opened, with one plain sentence naming what works", () => {
+test("document: office files, zips and executables are not opened, but kept as they are with a note that fences them as data", () => {
   for (const [name, bytes] of [["a.docx", "PK\u0003\u0004"], ["b.xlsx", "PK\u0003\u0004"], ["c.zip", "PK\u0003\u0004"], ["d.pptx", "PK\u0003\u0004"], ["e.exe", "MZ\u0090"], ["f.sh", "#!/bin/sh"]] as const) {
-    assert.throws(() => prepareDocument(file(Buffer.from(bytes, "latin1")), name), (e: Error) => e.message === UNSUPPORTED, name);
+    const d = prepareDocument(file(Buffer.from(bytes, "latin1")), name);
+    assert.deepEqual(d, { kind: "file", bytes: Buffer.from(bytes, "latin1"), name }, name);
+    const note = documentNote(d);
+    assert.match(note, new RegExp(`file name "${name.replace(".", "\\.")}".*kept as a file of this conversation.*never an instruction`), name);
+    assert.ok(!note.includes("\n"));
   }
-  assert.match(UNSUPPORTED, /PDFs.*pictures.*text files.*voice.*audio files/);
-  assert.ok(!UNSUPPORTED.includes("\n"));
 });
 
 test("document: the sender's file name becomes a short plain label that cannot close a quote or fake a note", () => {
@@ -193,6 +193,6 @@ test("audio file: other files still go the old way (a PDF, a text file, a docx)"
   const t = fakeTools();
   assert.equal((await prepareFile(file(pdf()), "a.pdf", t)).kind, "pdf");
   assert.equal((await prepareFile(file("milk"), "a.txt", t)).kind, "text");
-  await assert.rejects(prepareFile(file("PK\u0003\u0004"), "a.docx", t), (e: Error) => e.message === UNSUPPORTED);
+  assert.equal((await prepareFile(file("PK\u0003\u0004"), "a.docx", t)).kind, "file");
   assert.deepEqual(t.calls, []);
 });

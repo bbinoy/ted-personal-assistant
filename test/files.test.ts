@@ -46,23 +46,20 @@ test("open_file: a text file comes back fenced in the result; no block is swappe
   dropFiles(OWNER_KEY);
 });
 
-test("open_file: anything but a PDF or text is refused, as are a fake PDF, an encrypted one, a failed fetch; nothing is kept", async () => {
-  const bad: [Buffer, string, RegExp][] = [
-    [Buffer.from("MZ\u0090\u0000program"), "tool.exe", /can't open that kind of file/],
-    [Buffer.from("PK\u0003\u0004zip"), "a.zip", /can't open that kind of file/],
-    [Buffer.from("just text"), "fake.pdf", /not a real PDF/],
-    [Buffer.from("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>\n"), "locked.pdf", /password protected/],
-  ];
-  for (const [bytes, name, re] of bad) {
-    const r = await openNow(OWNER_KEY, { messageId: 1, attachmentId: "x" }, source(bytes, name));
-    assert.equal(r.isError, true, name);
-    assert.match(text(r), re, name);
-  }
+test("open_file: any other file (an exe, a zip, a fake PDF) is kept as a file, not shown; an encrypted PDF and a failed fetch are refused and keep nothing", async () => {
+  const locked = await openNow(OWNER_KEY, { messageId: 1, attachmentId: "x" }, source(Buffer.from("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>\n"), "locked.pdf"));
+  assert.equal(locked.isError, true);
+  assert.match(text(locked), /password protected/);
   const failed = await openNow(OWNER_KEY, { messageId: 1, attachmentId: "x" }, async () => {
     throw new Error("boom");
   });
   assert.equal(failed.isError, true);
   assert.equal("problem" in loadFile(OWNER_KEY, "file1"), true, "nothing was kept");
+  for (const [bytes, name] of [[Buffer.from("MZ\u0090\u0000program"), "tool.exe"], [Buffer.from("PK\u0003\u0004zip"), "a.zip"], [Buffer.from("just text"), "fake.pdf"]] as const) {
+    const r = await openNow(OWNER_KEY, { messageId: 1, attachmentId: "x" }, source(bytes, name));
+    assert.ok(!r.isError, name);
+    assert.match(text(r), new RegExp(`^file\\d+: ${name.replace(".", "\\.")}, file\\. .*not opened here, only kept`, "s"), name);
+  }
   dropFiles(OWNER_KEY);
 });
 

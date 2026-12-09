@@ -202,6 +202,15 @@ test("chat: what the person sends (a short PDF, a text file, a picture) still go
   dropFiles(KEY);
 });
 
+test("chat: a file of any other kind (a zip) is not shown to the model but kept as a file of the conversation, whole", async () => {
+  const zip = Buffer.from("PK\u0003\u0004 zipped bytes", "latin1");
+  const doc = await prepareFile(onDisk(zip), "photos.zip", audio);
+  assert.equal(doc.kind, "file");
+  assert.equal(typeof userInput("q", [], [doc]), "string", "nothing of it goes into the prompt");
+  assert.match(await keepSent(KEY, [doc]), /^file\d+: "photos\.zip", the file just sent, kept/);
+  dropFiles(KEY);
+});
+
 test("the tool offers the mail attachment parameters only to a run that has a mail source (a group or a friend cannot name a message)", () => {
   const keys = (s?: Parameters<typeof createFilesServer>[1]) => Object.keys((createFilesServer(KEY, s).instance as unknown as { _registeredTools: Record<string, { inputSchema: { shape: object } }> })._registeredTools.open_file!.inputSchema.shape).sort();
   assert.deepEqual(keys(), ["file", "pages", "query", "url"]);
