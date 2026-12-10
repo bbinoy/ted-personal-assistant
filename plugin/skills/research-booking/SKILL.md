@@ -11,9 +11,9 @@ and say why. Never end with "here are some options, let me know".
 ## Know what they want first
 
 Use what you already know (their notes: home city, preferences, budget habits, calendar for the dates).
-Ask at most ONE short question, and only when a missing detail would change the answer (dates, number of
-people, destination, hard limit). If you can make an educated guess, make it, say it in a few words, and
-go on ("assuming 2 adults, Friday to Sunday").
+Make an educated guess for a missing detail (dates, number of people, hard limit), say it in a few words
+("assuming 2 adults, Friday to Sunday") and go on: a question, at most one, goes with the results, never
+instead of them. Ask first only when there is nothing to research without the answer (no destination at all).
 
 ## Find concrete data
 
