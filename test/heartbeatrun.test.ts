@@ -22,6 +22,7 @@ import { liveConvDb } from "../src/core/convdb.ts";
 import { RunTimeout } from "../src/run/ceiling.ts";
 import { heldPosts, resetHeld } from "../src/heartbeat/notices.ts";
 import type { RunProvenance } from "../src/approvals/autojudge.ts";
+import { sendNow, withSend, type Content } from "../src/modules/send/send.ts";
 import { scratchLog } from "./scratch.ts";
 
 const s = settings as unknown as Record<string, unknown>;
@@ -32,7 +33,7 @@ const min = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
 const row = (at: Date, over: Partial<HeartbeatRow> = {}): HeartbeatRow => ({ at: at.toISOString(), kind: "owner", night: false, message: false, nextCheckMinutes: 30, costUsd: 0.01, toolCalls: 0, archived: 0, delegations: 0, outcome: "silent", ...over });
 const reset = () => (instanceDb().run("DELETE FROM looks"), resetHeld(owner())); // (the rows, and what quiet hours held)
 
-interface Answer { triage?: unknown[]; judged?: [string, string, string]; hold?: Promise<unknown>; hang?: boolean; timeout?: boolean; urgent?: boolean; sends?: number; message?: string; nextCheckMinutes?: number; throws?: boolean; calls?: string[]; delegates?: number; agents?: string[]; results?: Record<string, string>; mailed?: boolean; during?: () => void }
+interface Answer { triage?: unknown[]; judged?: [string, string, string]; hold?: Promise<unknown>; hang?: boolean; timeout?: boolean; urgent?: boolean; sends?: number; sentTexts?: string[]; message?: string; nextCheckMinutes?: number; throws?: boolean; calls?: string[]; delegates?: number; agents?: string[]; results?: Record<string, string>; mailed?: boolean; during?: () => void }
 function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () => number }; paused?: boolean; spent?: boolean; groups?: string[]; busy?: () => boolean; pipeline?: object; awaitingApproval?: () => boolean; stagger?: () => number; sleep?: (ms: number) => Promise<void> } = {}) {
   reset();
   const dir = mkdtempSync(join(tmpdir(), "hb-"));
@@ -41,9 +42,8 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
   const conv: Conversation = { ...owner(), logFile: scratchLog(`hb-owner-${Math.random().toString(36).slice(2)}.jsonl`), notesDir: join(dir, "n") };
   const seen = { runs: [] as string[], prompts: [] as string[], provenance: [] as (RunProvenance | undefined)[], posted: [] as string[], recorded: [] as [string, string][] };
   let now = DAY;
-  let sends = 0; // what the run sent with the send tool while it worked (the real tool is the pipeline's sendWhile)
   const pipeline = {
-    ...o.pipeline, canSpeak: () => false, busy: () => !!o.busy?.(), sendWhile: async (_c: unknown, run: () => Promise<unknown>, onSend?: () => void) => { const r = await run(); for (let i = 0; i < sends; i++) onSend?.(); return r; },
+    ...o.pipeline, canSpeak: () => false, busy: () => !!o.busy?.(), sendWhile: (c: Conversation, run: () => Promise<unknown>, onSend?: (x: Content) => void) => withSend(c.key, async (x) => (onSend?.(x), "Sent."), run), // the real send tool, with its gate (held in quiet hours)
     enqueue: <T>(_c: Conversation, job: () => Promise<T>) => job(),
     record: (c: Conversation, kind: Kind, ts: number, text: string) => (seen.recorded.push([kind, text]), recordMessage(kind, ts, text, now, c.kind === "owner" ? conv.logFile : c.logFile)),
     runTurn: async (_c: Conversation, turn: any) => {
@@ -62,7 +62,7 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
       seen.prompts.push(told(build, extra));
       seen.provenance.push(extra.provenance);
       const a = answer();
-      sends = a.sends ?? 0;
+      for (const text of a.sentTexts ?? Array.from({ length: a.sends ?? 0 }, (_, i) => `Piece ${i + 1}.`)) await sendNow(c.key, { text }); // what the run sends with the send tool while it works
       a.during?.();
       for (let i = 0; i < (a.delegates ?? 0); i++) extra.onDelegate?.("expert");
       for (const g of a.agents ?? []) extra.onDelegate?.(g);
@@ -191,6 +191,36 @@ test("owner's look: a run that spoke with the send tool while it worked counts a
   assert.equal(await w.look(conv, DAY), "posted");
   assert.deepEqual(seen.posted, [], "the final answer had nothing to add: nothing is posted twice");
   assert.deepEqual(readRows().map((r) => [r.message, r.sent, r.outcome]), [[true, 2, "posted"]]);
+});
+
+test("a look whose final answer repeats a text it sent with the send tool delivers it once and ends posted; a different answer goes out too", async () => {
+  const X = "The report is ready, and Eve has the link.";
+  const same = rig(() => ({ sentTexts: [X], message: `  ${X.replace(", and", ",\n and")} ` }));
+  assert.equal(await same.w.look(same.conv, DAY), "posted");
+  assert.deepEqual(same.seen.posted, [], "the repeat is not posted");
+  assert.deepEqual(readRows().map((r) => [r.message, r.sent, r.outcome]), [[true, 1, "posted"]]);
+  const other = rig(() => ({ sentTexts: [X], message: "Eve confirmed." }));
+  assert.equal(await other.w.look(other.conv, DAY), "posted");
+  assert.deepEqual(other.seen.posted, ["Eve confirmed."]);
+});
+
+test("a look whose send was held for quiet hours: the same final answer stays held once; marked urgent it posts now", async () => {
+  const X = "Your flight changed to 9:15, gate B4.";
+  const AFTER = new Date(2026, 9, 15, 0, 30, 0); // (after midnight: the post is held, not sent to the look)
+  const night = async (urgent: boolean) => {
+    reset();
+    liveConvDb(owner().convId)!.run("DELETE FROM routine_runs"); // (a routine seen earlier by another test is still due, and a due routine is not held)
+    const r = rig(() => ({ sentTexts: [X], message: X, urgent }));
+    r.at(AFTER);
+    return { ...r, outcome: await r.w.look(r.conv, AFTER) };
+  };
+  const calm = await night(false);
+  assert.equal(calm.outcome, "silent", "held, nothing posted");
+  assert.deepEqual(calm.seen.posted, []);
+  assert.deepEqual(heldPosts(calm.conv).map((h) => h.text), [X], "in the held store once");
+  const urgent = await night(true);
+  assert.equal(urgent.outcome, "posted");
+  assert.deepEqual(urgent.seen.posted, [X], "urgent: posted now, once");
 });
 
 test("a look's words are delivered as a chat turn's reply is: written text goes out once; nothing, [[silent]] in any slipped form or a bare reaction is silence", async () => {

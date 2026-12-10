@@ -240,6 +240,16 @@ test("send: the final reply keeps its markers and is delivered through the same 
   assert.deepEqual(r3.reacted.filter((x) => x.emoji !== "👀").map((x) => x.emoji), ["✅"]);
 });
 
+test("send: a final reply with the same words as a text the turn already sent is not delivered again; the reaction and the status still go out", async () => {
+  const r = rig();
+  await r.pipeline.runTurn(owner(), { announce: false, target: TARGET, run: async () => (await sendNow(OWNER_KEY, { text: "All done, Eve." }), { text: "[[react: 😂]]  All done,\n Eve. " }) });
+  assert.deepEqual(sentOf(r), ["All done, Eve."]);
+  assert.deepEqual(r.reacted.filter((x) => x.emoji !== "👀").map((x) => x.emoji), ["😂"]);
+  const r2 = rig();
+  await r2.pipeline.runTurn(owner(), { announce: false, target: TARGET, run: async () => (await sendNow(OWNER_KEY, { text: "All done, Eve." }), { text: "All done, Eve!" }) });
+  assert.deepEqual(sentOf(r2), ["All done, Eve.", "All done, Eve!"], "only exact words count");
+});
+
 test("send: a group turn sends everything to that group, with the group's quote rule; a reaction goes on the answered message", async () => {
   const r = rig({ speech: true });
   const quote = { text: "q", author: "+2", timestamp: 77 };
