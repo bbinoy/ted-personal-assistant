@@ -204,15 +204,23 @@ test("a look whose final answer repeats a text it sent with the send tool delive
   assert.deepEqual(other.seen.posted, ["Eve confirmed."]);
 });
 
-test("a look whose send was held for quiet hours does not hold its repeated final answer a second time", async () => {
-  reset();
-  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs"); // (a routine seen earlier by another test is still due, and a due routine is not held)
+test("a look whose send was held for quiet hours: the same final answer stays held once; marked urgent it posts now", async () => {
   const X = "Your flight changed to 9:15, gate B4.";
   const AFTER = new Date(2026, 9, 15, 0, 30, 0); // (after midnight: the post is held, not sent to the look)
-  const { w, conv, at } = rig(() => ({ sentTexts: [X], message: X }));
-  at(AFTER);
-  assert.equal(await w.look(conv, AFTER), "silent", "held, nothing posted");
-  assert.equal(ledgerEntries().filter((e) => e.kind === "journal" && e.cat === "notice" && /Held a message for later/.test(e.text)).length, 1, "held once, not twice");
+  const night = async (urgent: boolean) => {
+    reset();
+    liveConvDb(owner().convId)!.run("DELETE FROM routine_runs"); // (a routine seen earlier by another test is still due, and a due routine is not held)
+    const r = rig(() => ({ sentTexts: [X], message: X, urgent }));
+    r.at(AFTER);
+    return { ...r, outcome: await r.w.look(r.conv, AFTER) };
+  };
+  const calm = await night(false);
+  assert.equal(calm.outcome, "silent", "held, nothing posted");
+  assert.deepEqual(calm.seen.posted, []);
+  assert.deepEqual(heldPosts(calm.conv).map((h) => h.text), [X], "in the held store once");
+  const urgent = await night(true);
+  assert.equal(urgent.outcome, "posted");
+  assert.deepEqual(urgent.seen.posted, [X], "urgent: posted now, once");
 });
 
 test("a look's words are delivered as a chat turn's reply is: written text goes out once; nothing, [[silent]] in any slipped form or a bare reaction is silence", async () => {

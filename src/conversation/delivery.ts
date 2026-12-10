@@ -21,11 +21,11 @@ import { startDeadline } from "../core/deadline.ts";
 import { notify } from "../core/notify.ts";
 import { causeOf, reportReconnect } from "../tenants/errors.ts";
 
-// Everything the assistant says or shows while a conversation is being answered: the delivery of a reply (text, voice, picture, reaction), "typing…", the failure notice, and the run of one turn.
-// This module owns the typing holds and the once-per-interval notice record.
 // A text by its words alone: no markers, whitespace normalised. A run's final answer with the same words as a text it already sent is a repeat.
 export const wordsOf = (text: string): string => stripWhole(withoutSilent(splitReaction(splitVoice(text).text).text)).replace(/\s+/g, " ").trim();
 
+// Everything the assistant says or shows while a conversation is being answered: the delivery of a reply (text, voice, picture, reaction), "typing…", the failure notice, and the run of one turn.
+// This module owns the typing holds and the once-per-interval notice record.
 export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "now" | "speech" | "isOwner" | "compact" | "afterTurn">) {
   const { messenger, out } = deps;
   const caps = messenger.capabilities;
