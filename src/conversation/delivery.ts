@@ -23,6 +23,9 @@ import { causeOf, reportReconnect } from "../tenants/errors.ts";
 
 // Everything the assistant says or shows while a conversation is being answered: the delivery of a reply (text, voice, picture, reaction), "typing…", the failure notice, and the run of one turn.
 // This module owns the typing holds and the once-per-interval notice record.
+// A text by its words alone: no markers, whitespace normalised. A run's final answer with the same words as a text it already sent is a repeat.
+export const wordsOf = (text: string): string => stripWhole(withoutSilent(splitReaction(splitVoice(text).text).text)).replace(/\s+/g, " ").trim();
+
 export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "now" | "speech" | "isOwner" | "compact" | "afterTurn">) {
   const { messenger, out } = deps;
   const caps = messenger.capabilities;
@@ -86,7 +89,7 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
   // Target and quote: a threaded quote under the conversation's rule, a reaction on the message being answered. The sanitiser runs in
   // out.reply / out.sendPicture; [[silent]] sends nothing; logging is out's. `more`: the turn goes on, so "typing…" resumes (a send clears it on the phone).
   function delivery(conv: Conversation, t: Pick<Turn, "target" | "threadUnder" | "hadQuote" | "reaction" | "kind"> & { started: number }) {
-    const state = { spoke: false, reacted: false, pieces: 0 }; // pieces: what was really delivered, one per send
+    const state = { spoke: false, reacted: false, pieces: 0, said: new Set<string>() }; // said: the words of the texts sent; pieces: what was really delivered, one per send
     const quote = () => (t.threadUnder && (conv.threadAlways || shouldThread(!!t.hadQuote, now() - t.started)) ? t.threadUnder : undefined);
     async function send(c: Content, more: boolean): Promise<string> {
       let told: string;
@@ -126,6 +129,7 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
           state.pieces++;
           told = "Sent.";
         }
+        state.said.add(wordsOf(c.text));
         console.log(`${conv.kind} ${spoken ? "voice note" : "text"} sent (${words.length} chars)`);
       }
       if (more && typers.has(conv.key)) void messenger.typing(conv.target, true);
@@ -139,7 +143,8 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
     const chosen = splitVoice(replied);
     const { reaction, text } = splitReaction(chosen.text);
     scopeOf(conv.key).assistantSaid(stripWhole(withoutSilent(text))); // the whole reply, however many messages it goes out as; each conversation has its own scope: the judge reads the next "yes" there against it
-    await d.send({ kind: "text", text, voice: !!chosen.voice }, false);
+    if (wordsOf(text) && d.state.said.has(wordsOf(text))) console.log(`${conv.kind} final answer repeats a text already sent; not delivered again`);
+    else await d.send({ kind: "text", text, voice: !!chosen.voice }, false);
     if (reaction && t.target) await d.send({ kind: "reaction", emoji: reaction }, false);
     else if (!t.reaction && !d.state.reacted) status(conv, "✅", t.target); // a reaction the model already put on that message stays
   }
@@ -184,12 +189,12 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
 
   // An unattended run that may speak while it works (the heartbeat run and its expert): the SAME send tool as a chat turn, delivered by the same function as the final reply, as a
   // notice in the conversation the run belongs to. It takes no place in the queue (the run may wait on an approval); `onSend` counts each piece delivered.
-  async function sendWhile<T>(conv: Conversation, run: () => Promise<T>, onSend?: () => void): Promise<T> {
+  async function sendWhile<T>(conv: Conversation, run: () => Promise<T>, onSend?: (c: Content) => void): Promise<T> {
     const d = delivery(conv, { kind: "notice", started: now() });
     return withSend(conv.key, async (c) => {
       const before = d.state.pieces;
       const told = await d.send(c, false);
-      if (d.state.pieces > before) onSend?.();
+      if (d.state.pieces > before) onSend?.(c);
       return told;
     }, run);
   }

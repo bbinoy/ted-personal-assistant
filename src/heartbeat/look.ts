@@ -20,6 +20,7 @@ import { clampLook, parseHeartbeatAnswer } from "../run/rules.ts";
 import { spoke } from "../run/turncontext.ts";
 import { withoutSilent } from "../core/silent.ts";
 import { stripWhole } from "../conversation/split.ts";
+import { wordsOf } from "../conversation/delivery.ts";
 import { createTriage, type Triage } from "../tasks/maildecisions.ts";
 import { hasSomethingToLookAt, lookerOf, type Looker } from "../run/scope.ts";
 import { RunStopped, RunTimeout } from "../run/ceiling.ts";
@@ -158,6 +159,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     let archived = 0;
     let delegations = 0;
     const triage = createTriage(conv.convId); // the decision log: written from the run's answer, and the judge's verdict on each archive (an allowed one removes its row)
+    const told = new Set<string>(); // the words of what the run sent or held while it worked: its final answer with the same words is not posted (or held) again
     let sent = 0; // pieces the run (or its expert) sent with the send tool while it worked
     const facts = factsFor(conv, now, false); // the claimed facts are pending until this look ends (facts.ts)
     const instruction = lookInstruction(now, st.wake?.looked, looker, facts.routines, due.join(" "));
@@ -187,6 +189,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
           gateSink(conv.key, (text, urgent) => {
             if (submitPost(conv, text, urgent, now, routineDue) !== "held") return undefined;
             held = true;
+            told.add(wordsOf(text));
             emit({ type: "notice", state: "held", conv: conv.key, text, source: auditSource({ who: conv.kind, attended: false }) });
             return "Not sent now: it is quiet hours, so it is held and will be delivered later with your other messages. Do not send it again.";
           });
@@ -209,7 +212,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
             },
           });
         },
-        () => void sent++,
+        (c) => (sent++, c.kind === "text" && told.add(wordsOf(c.text))),
       );
     } catch (e) {
       failure = e;
@@ -228,7 +231,8 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     if (timedOut) console.error(`heartbeat: the ${conv.kind} run timed out:`, (failure as Error).message);
     else if (interrupted) console.error(`heartbeat: the ${conv.kind} run was stopped: the Mac slept`);
     const stale = !!lease?.news() && acted === 0 && sent === 0; // news came while it looked and it did nothing but read: what it would say was written for a log that has moved on
-    if (reply && spoke(reply.text) && !stale) {
+    if (reply && spoke(reply.text) && !stale && told.has(wordsOf(reply.text))) console.log(`${conv.kind} look: the final answer repeats a text already sent or held; not posted again`);
+    else if (reply && spoke(reply.text) && !stale) {
       const message = withoutSilent(reply.text); // posted: [[whole]] and a reaction stay for the delivery, which reads them as for a chat turn
       const plain = stripWhole(message.replace(/\[\[react:[^\]]*\]\]/gi, "")).trim().replace(/\n{3,}/g, "\n\n"); // held: plain words, no markers (a held post is later told to a look as a fact)
       // Quiet hours are kept here, in code (notices.ts): an unprompted post inside them is held for one combined message later, unless the run marked it urgent or a routine is due (the people asked for that time).
