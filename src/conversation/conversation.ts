@@ -3,6 +3,7 @@ import { cleanIncoming, group, owner, tenant, type Conversation, type Incoming, 
 import { createDelivery } from "./delivery.ts";
 import { createIntake } from "./intake.ts";
 import { createQueue } from "./queue.ts";
+import { replayAfterFailure } from "./replay.ts";
 
 // The conversation model lives in conversationmodel.ts; these are re-exported for the modules and tests that import them from here.
 export { cleanIncoming, group, owner, tenant,  type Conversation, type Incoming };
@@ -21,7 +22,7 @@ export { cleanIncoming, group, owner, tenant,  type Conversation, type Incoming 
 // intake.ts (what arrives: edits, deletes, reactions, commands, approval answers). Each owns its own state and takes what it needs explicitly.
 export function createPipeline(deps: PipelineDeps) {
   const queue = createQueue(deps);
-  const delivery = createDelivery(deps);
+  const delivery = createDelivery(deps, (conv, stamps) => replayAfterFailure({ pipeline: { replay, enqueue: queue.enqueue }, now: deps.now }, conv, stamps)); // (a turn that ended early is replayed once: replay.ts)
   const { handleIncoming, replay, continuation } = createIntake(deps, queue, delivery);
   const { enqueue, busy, lease, burst, burstQueued, wait, dropPending } = queue;
   const { holdTyping, runTurn, sendWhile, canSpeak, reactTo, warn } = delivery;

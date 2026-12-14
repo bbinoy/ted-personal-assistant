@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sleep } from "./util.ts";
-import { pausing, RunTimeout, withCeiling } from "../src/run/ceiling.ts";
+import { pausing, RunSlept, RunTimeout, withCeiling } from "../src/run/ceiling.ts";
 import { prepare, runConversation } from "../src/run/agent.ts";
 import { runAgent } from "../src/run/agentrun.ts";
 import { group } from "../src/conversation/conversation.ts";
@@ -126,4 +126,13 @@ test("run wrapper: a look has the same ceiling as a chat turn and its approval w
   } finally {
     Object.assign(mutable, was);
   }
+});
+
+test("a run is called off when the Mac sleeps (the signal it took), like a timeout", async () => {
+  const asleep = new AbortController();
+  let aborted = false;
+  const running = withCeiling(60_000, (c) => new Promise<never>(() => c.signal.addEventListener("abort", () => (aborted = true))), undefined, asleep.signal);
+  asleep.abort(new Error("the Mac slept"));
+  await assert.rejects(running, RunSlept);
+  assert.ok(aborted, "the query is aborted too");
 });

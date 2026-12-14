@@ -11,7 +11,7 @@ import { systemZone } from "../src/core/timezone.ts";
 import { scratchLog } from "./scratch.ts";
 import { friendConvId } from "../src/core/convpaths.ts";
 import { AuthError, causeOf, InstanceKeyError, noticeFor, RateLimitError } from "../src/tenants/errors.ts";
-import { RunTimeout } from "../src/run/ceiling.ts";
+import { RunSlept, RunTimeout } from "../src/run/ceiling.ts";
 import { ledgerEntries } from "../src/core/messages.ts";
 import { gateSink, sendNow, withSend } from "../src/modules/send/send.ts";
 import { holdFact } from "../src/core/notify.ts";
@@ -114,7 +114,8 @@ test("causeOf and the owner's failure messages: login, limit, timeout, connector
   assert.equal(causeOf(new Error("MCP server notion failed to connect")), "connector");
   assert.equal(causeOf(new Error("fetch failed")), "connector");
   assert.equal(causeOf(new Error("agent turn ended with error_during_execution")), "other");
-  assert.match(noticeFor("owner")(new RunTimeout(60_000))!, /too long.*RUN_MAX_MINUTES_CHAT/);
+  assert.equal(noticeFor("owner")(new RunTimeout(60_000)), "⚠️ Something went wrong, try again.", "system status stays out of the chat");
+  assert.equal(causeOf(new RunSlept()), "timeout");
   assert.match(noticeFor("owner")(new Error("mcp connector down"))!, /npm run doctor/);
   assert.match(noticeFor("owner")(new Error("x"))!, /Check the logs/);
   // a run that merely failed: one short line for a friend or a group, nothing about the cause (the log and doctor say it)

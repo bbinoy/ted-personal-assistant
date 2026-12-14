@@ -12,6 +12,13 @@ export class RunTimeout extends Error {
   }
 }
 
+// The Mac slept while an attended run was in flight: its connections died (core/sleep.ts), so it is called off like a timeout (tenants/errors.ts causeOf treats both alike).
+export class RunSlept extends Error {
+  constructor() {
+    super("run stopped: the Mac slept");
+  }
+}
+
 // The owner stopped the run ("/stop", conversation/ownercommands.ts): not a failure, so nobody is told "something broke".
 export class RunStopped extends Error {
   constructor() {
@@ -40,7 +47,7 @@ export interface Ceiling {
   pause(): () => void; // stops the clock until the returned function is called (nestable)
 }
 
-export async function withCeiling<T>(maxMs: number, run: (c: Ceiling) => Promise<T>, scope?: string): Promise<T> {
+export async function withCeiling<T>(maxMs: number, run: (c: Ceiling) => Promise<T>, scope?: string, asleep?: AbortSignal): Promise<T> {
   const controller = new AbortController();
   const total = maxMs;
   let left = maxMs;
@@ -74,6 +81,9 @@ export async function withCeiling<T>(maxMs: number, run: (c: Ceiling) => Promise
     fire(e);
   };
   if (scope) (live.get(scope) ?? live.set(scope, new Set()).get(scope)!).add(stop);
+  const slept = () => stop(new RunSlept());
+  if (asleep?.aborted) slept();
+  else asleep?.addEventListener("abort", slept, { once: true });
   const running = run({ controller, signal: controller.signal, pause });
   running.catch(() => {}); // after a timeout the abandoned run may still fail; that is not news
   try {
@@ -82,6 +92,7 @@ export async function withCeiling<T>(maxMs: number, run: (c: Ceiling) => Promise
     finished = true;
     clearTimeout(timer);
     if (scope) live.get(scope)?.delete(stop);
+    asleep?.removeEventListener("abort", slept);
   }
 }
 

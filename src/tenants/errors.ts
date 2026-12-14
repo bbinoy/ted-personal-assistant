@@ -56,7 +56,7 @@ const REFUSALS: Readonly<Record<Reason, Readonly<Partial<Record<Audience, Say>>>
   limit: { owner: `I've hit my usage limit for now, so I can't think until it resets. ${FIXES.limit.fix}`, group: LIMIT, friend: "The account I run on for friends has hit a usage limit, so I can't think for a while. I'll answer once it has lifted." },
   billing: { owner: `The shared API key has no credit left, so friends get no answers. ${FIXES.billing.fix}`, friend: `The account I run on for friends says there is no credit left (or a billing problem). ${OWNER} needs to look at it; I can answer again once that is fixed.` },
   refused: { owner: `The shared API key was refused, so friends get no answers. ${FIXES.refused.fix}`, friend: `Anthropic refused the request made with the account I run on for friends. ${OWNER} needs to check it; I'll try again later.` },
-  timeout: { owner: "That ran too long and I stopped it. Raise RUN_MAX_MINUTES_CHAT in .env and restart, or ask for something smaller.", group: FAILED, friend: FAILED },
+  timeout: { owner: FAILED, group: FAILED, friend: FAILED },
   connector: { owner: `A connector I need (Notion, Calendar or Gmail) did not answer. ${FIXES.connector.fix}`, group: FAILED, friend: FAILED },
   reconnect: { group: FAILED, friend: FAILED }, // (the owner is not told in chat: reportReconnect holds a fact for her next look, and `npm run doctor` lists who)
   other: { owner: `Something broke on my end and I don't know the cause. Check the logs: ${FIXES.other.fix}`, group: FAILED, friend: FAILED },
@@ -85,7 +85,7 @@ export function causeOf(e: unknown): Cause {
   if (e instanceof AuthError) return "login";
   if (e instanceof RateLimitError) return "limit";
   if (e instanceof InstanceKeyError) return e.why;
-  if (e instanceof Error && /^run timed out after/.test(e.message)) return "timeout"; // (ceiling.ts RunTimeout; tenants may not import run)
+  if (e instanceof Error && /^run (?:timed out after|stopped: the Mac slept)/.test(e.message)) return "timeout"; // (ceiling.ts RunTimeout, RunSlept; tenants may not import run)
   if (e instanceof Error && RECONNECT_WORDS.test(e.message)) return "reconnect";
   return e instanceof Error && CONNECTOR_WORDS.test(e.message) ? "connector" : "other";
 }

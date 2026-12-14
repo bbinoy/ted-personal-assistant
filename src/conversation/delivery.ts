@@ -26,7 +26,7 @@ export const wordsOf = (text: string): string => stripWhole(withoutSilent(splitR
 
 // Everything the assistant says or shows while a conversation is being answered: the delivery of a reply (text, voice, picture, reaction), "typing…", the failure notice, and the run of one turn.
 // This module owns the typing holds and the once-per-interval notice record.
-export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "now" | "speech" | "isOwner" | "compact" | "afterTurn">) {
+export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "now" | "speech" | "isOwner" | "compact" | "afterTurn">, again?: (conv: Conversation, stamps: readonly number[]) => boolean) {
   const { messenger, out } = deps;
   const caps = messenger.capabilities;
   const now = deps.now ?? Date.now;
@@ -230,6 +230,8 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
       if (conv.kind === "group") emitRecord("group_reply", "failed", "group", { error: (e as Error).message.slice(0, LIMITS.preview) });
       let noticed = false;
       if (!background) status(conv, "⚠️", turn.target);
+      // A turn that ran out of time or was cut by a sleep says nothing: its own lines are replayed once (replay.ts); with none to replay, or a replay that fails too, the short note below.
+      if (!background && turn.announce && !turn.late && again && causeOf(e) === "timeout" && again(conv, turn.stamps ?? [])) return { spoke: false, error: e, noticed: false };
       // Someone is waiting: say what is wrong (but not over and over, in a group).
       if (!background && turn.announce && !(e instanceof RunStopped)) noticed = await warn(conv, e, turn.threadUnder); // (stopped by the owner: "Stopped." was the answer)
       return { spoke: false, error: e, noticed };

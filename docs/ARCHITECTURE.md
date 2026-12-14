@@ -34,7 +34,7 @@ flowchart LR
 - **Code computes facts, the run decides.** Dates, "is this due" and "what was held" are computed in code and handed to the look as fact blocks. Messages to people are written by the model; fixed texts are the exception (`CLAUDE.md`, principle 4).
 - **Permissions are code, not prompts.** Every tool call passes the floor, then the approval judge, then a question on the phone, in a chat turn or a look alike (a look's waits through quiet hours). A run that has read mail or a web page is marked untrusted.
 - **One architecture for everyone.** Capabilities decide what a conversation has; there is no owner-only copy of a feature.
-- **Observable and durable.** Every decision is an event. Writes use `writeFileAtomic` (`src/core/state.ts`); a file that does not parse is moved aside as `<name>.corrupt-<time>`, never replaced by defaults. After a restart `src/conversation/replay.ts` puts what the last 30 left unanswered, in every conversation, back through the intake, through the model; if the audit log shows the run already acted, the replayed turn is told so and finishes the rest without redoing it (its journal and the judge guard against repeats).
+- **Observable and durable.** Every decision is an event. Writes use `writeFileAtomic` (`src/core/state.ts`); a file that does not parse is moved aside as `<name>.corrupt-<time>`, never replaced by defaults. After a restart `src/conversation/replay.ts` puts what the last 30 left unanswered, in every conversation, back through the intake, through the model; if the audit log shows the run already acted, the replayed turn is told so and finishes the rest without redoing it (its journal and the judge guard against repeats). A chat turn that hits its ceiling or is cut because the Mac slept says nothing and gets the same replay once (a replay that fails too ends with the one-line failure note; a usage limit keeps its own path).
 
 ## Where the data lives
 
@@ -459,7 +459,7 @@ src/conversation/ownercommands.ts  /stop /pause /resume /status /today /quiet /t
 src/conversation/queue.ts  bursts, one turn at a time per conversation
 src/conversation/quiet.ts  a conversation's `/quiet` switch
 src/conversation/quote.ts  quoted text in, threaded answers out
-src/conversation/replay.ts  at start: finds what a restart lost, in every conversation
+src/conversation/replay.ts  finds what a restart, a lifted limit or an early-ended turn lost, in every conversation
 src/conversation/summarize.ts  the small model that summarises old log lines
 src/conversation/tenantremoval.ts  removeFriend with her voice-note index
 src/conversation/tenantrun.ts  a friend's turn: gates that need no model
