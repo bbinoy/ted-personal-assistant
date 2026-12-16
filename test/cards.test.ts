@@ -12,7 +12,7 @@ const S = await import("../src/cards/store.ts");
 const L = await import("../src/cards/leitner.ts");
 const { createCardsServer } = await import("../src/modules/cards/cardtools.ts");
 const { groupConvId, convIdOfKey, layout, dataRoot } = await import("../src/core/convpaths.ts");
-const { convDb, convDbAt } = await import("../src/core/convdb.ts");
+const { convDb, convDbAt, removeConvDir } = await import("../src/core/convdb.ts");
 const { instanceDb } = await import("../src/core/instancedb.ts");
 const { convDbRule } = await import("../src/heartbeat/convretention.ts");
 
@@ -178,6 +178,9 @@ test("link: one token per conversation, the same one again, renew revokes the ol
   const rows = instanceDb().all<{ hash: string }>("SELECT hash FROM card_links");
   assert.ok(rows.every((r) => r.hash.length === 64 && r.hash !== t2), "only the hash is in the instance database");
   assert.equal(S.linkUrl(t2), `https://ted.example.org/learn/${t2}`);
+  removeConvDir(c);
+  assert.equal(S.resolveLink(t2), undefined, "a forgotten conversation's link opens nothing");
+  assert.equal(S.resolveLink(S.cardLink(other)), other, "the others' links stay");
 });
 
 test("the cards tool: add and list show the topics in use, a drill is due then review, text is fenced as data, errors are the model's to fix", async () => {

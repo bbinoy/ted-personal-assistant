@@ -4,6 +4,7 @@ import { conversationsDir, convPaths, isConvId, layout, type ConvId, type ConvPa
 import { Db, LedgerCorruptError, moveCorruptAside, openDb, schemaVersion, type Migration } from "./db.ts";
 import { DatabaseSync } from "node:sqlite";
 import { isInside } from "./contain.ts";
+import { instanceDb } from "./instancedb.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // <conversation>/assistant.db: the small mutable state of ONE conversation, one SQLite file in its folder (docs/ARCHITECTURE.md "assistant.db"). It replaced one little JSON file per kind of
@@ -564,6 +565,7 @@ export function removeConvDir(conv: ConvRef): boolean {
   closeConvDb(conv);
   const had = existsSync(dir);
   if (isInside(dir, conversationsDir())) rmSync(dir, { recursive: true, force: true });
+  instanceDb().run("DELETE FROM card_links WHERE conv = ?", typeof conv === "string" ? conv : conv.convId); // its practice page link (cards/store.ts) opens nothing any more
   return had;
 }
 
