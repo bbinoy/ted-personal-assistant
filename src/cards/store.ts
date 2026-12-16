@@ -244,8 +244,11 @@ export function cardStates(conv: ConvId, learner: string | null | undefined, now
   return rows.map((r) => ({ ...toCard(r), box: r.box ?? 0, ...(r.pdue !== null ? { due: r.pdue } : {}), isDue: r.pdue === null || r.pdue <= today }));
 }
 
-/** The cards to drill now: those due today or before, the most overdue first (a lower box first on a tie), then the new ones, oldest first. `n`: at most this many. */
-export const dueCards = (conv: ConvId, learner: string | null | undefined, now: number, zone: string, n?: number): CardState[] => drillOrder(cardStates(conv, learner, now, zone), n);
+/** The cards to drill now: those due today or before, the most overdue first (a lower box first on a tie), then the new ones, oldest first. `n`: at most this many; `topic`: only that one. */
+export function dueCards(conv: ConvId, learner: string | null | undefined, now: number, zone: string, n?: number, topic?: string): CardState[] {
+  const t = topic === undefined ? undefined : cleanTopic(topic);
+  return drillOrder(cardStates(conv, learner, now, zone).filter((c) => t === undefined || c.topic === t), n);
+}
 
 /** The same from cards already read (`cardStates`), so a caller that has them reads once. */
 export function drillOrder(states: readonly CardState[], n?: number): CardState[] {
@@ -261,6 +264,27 @@ export interface Review {
 }
 
 /** Records one answer (the review log and the learner's box in one transaction) and says the new box and the local day the card is due again. */
+/** Places a card in a learner's box without an answer (a move from another system): box 0 makes it new again; otherwise it is due `box`'s interval after `last` (the local day it was last practised, today when omitted). No review row, so the streaks are not touched. */
+export function setBox(conv: ConvId, card: number, learner: string | null | undefined, box: number, last: string | undefined, now: number, zone: string): Review | null {
+  const me = who(learner);
+  if (!Number.isInteger(box) || box < 0 || box > 5) throw new CardError("box is 0 (new) to 5.");
+  const today = todayIn(now, zone);
+  if (last !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(last) || addDays(last, 0) !== last || last > today)) throw new CardError(`last must be a day like ${today}, not in the future.`);
+  const db = writeDb(conv);
+  return db.tx(() => {
+    const c = db.get<Row>("SELECT * FROM cards WHERE id = ?", card);
+    if (!c || c.archived !== null) throw new CardError(`There is no live card #${card}.`);
+    if (c.learner !== null && c.learner !== me) throw new CardError(`Card #${card} is ${c.learner}'s own card.`);
+    if (box === 0) {
+      db.run("DELETE FROM card_progress WHERE card = ? AND learner = ?", card, me);
+      return null;
+    }
+    const due = dueAfter(last ?? today, box);
+    db.run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, ?, ?, ?, ?) ON CONFLICT (card, learner) DO UPDATE SET box = excluded.box, due = excluded.due, last = excluded.last", card, me, box, due, now);
+    return { box, due };
+  });
+}
+
 export function reviewCard(conv: ConvId, card: number, learner: string | null | undefined, correct: boolean, source: Source, now: number, zone: string): Review {
   const me = who(learner);
   const db = writeDb(conv);
