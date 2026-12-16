@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sleep } from "./util.ts";
-import { pausing, RunTimeout, withCeiling } from "../src/run/ceiling.ts";
+import { defer, sleep } from "./util.ts";
+import { pausing, RunTimeout, withCeiling, type Ceiling } from "../src/run/ceiling.ts";
 import { prepare, runConversation } from "../src/run/agent.ts";
 import { runAgent } from "../src/run/agentrun.ts";
 import { group } from "../src/conversation/conversation.ts";
@@ -24,22 +24,32 @@ test("ceiling: a hung run is abandoned at the limit, aborted, and says how long"
   assert.equal(signal.aborted, true);
 });
 
-test("ceiling: time spent paused (an approval wait) is not counted", async () => {
-  const r = await withCeiling(250, async (c) => {
-    await sleep(20);
-    const resume = c.pause();
-    await sleep(500); // longer than the whole ceiling
-    resume();
-    resume(); // twice is harmless
-    await sleep(10);
-    return "ok";
-  });
-  assert.equal(r, "ok");
+test("ceiling: time spent paused (an approval wait) is not counted", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] }); // (time is moved by hand: nothing really waits)
+  const done = defer<void>();
+  let c!: Ceiling;
+  const r = withCeiling(250, async (cc) => ((c = cc), await done.promise, "ok"));
+  t.mock.timers.tick(20);
+  const resume = c.pause();
+  t.mock.timers.tick(500); // longer than the whole ceiling
+  resume();
+  resume(); // twice is harmless
+  t.mock.timers.tick(10);
+  done.resolve();
+  assert.equal(await r, "ok");
   // ...but the time outside the pause still counts
-  await assert.rejects(withCeiling(80, async (c) => {
-    await pausing(c, () => sleep(200))();
+  const resumed = defer<void>();
+  const approval = defer<void>();
+  const hung = withCeiling(80, async (c) => {
+    await pausing(c, () => approval.promise)();
+    resumed.resolve();
     await never();
-  }), RunTimeout);
+  });
+  t.mock.timers.tick(200);
+  approval.resolve();
+  await resumed.promise;
+  t.mock.timers.tick(80);
+  await assert.rejects(hung, RunTimeout);
 });
 
 test("settings: the run ceiling is 40 minutes for every run, a look included, and is validated", () => {
@@ -65,20 +75,17 @@ let n = 0;
 const gid = () => `ceil-${++n}-0123456789abcdef`;
 const build = () => ({ prompt: "p" });
 
-test("run wrapper: a hung group turn times out, aborts the query, is audited, and the next turn runs", async () => {
-  const was = mutable.runMaxMinutesChat;
-  mutable.runMaxMinutesChat = 0.001; // 60 ms
-  try {
-    const conv = group(gid());
-    const seen: { aborted?: () => boolean } = {};
-    await assert.rejects(runConversation(conv, {}, build, undefined, { query: hung(seen) }), /run timed out after/);
-    assert.equal(seen.aborted!(), true);
-    assert.ok(readAudit((e) => e.tool === "run" && e.decision === "timeout" && e.source === "group").length >= 1);
-    mutable.runMaxMinutesChat = 40;
-    assert.equal((await runConversation(conv, {}, build, undefined, { query: (() => ok()) as any })).text, "hi");
-  } finally {
-    mutable.runMaxMinutesChat = was;
-  }
+test("run wrapper: a hung group turn times out, aborts the query, is audited, and the next turn runs", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // (the ceiling's clock is moved by hand: nothing really waits)
+  const conv = group(gid());
+  const seen: { aborted?: () => boolean } = {};
+  const cut = runConversation(conv, {}, build, undefined, { query: hung(seen) });
+  while (!seen.aborted) await new Promise(setImmediate); // (the query is called once the ceiling runs)
+  t.mock.timers.tick(settings.runMaxMinutesChat * 60_000);
+  await assert.rejects(cut, /run timed out after/);
+  assert.equal(seen.aborted(), true);
+  assert.ok(readAudit((e) => e.tool === "run" && e.decision === "timeout" && e.source === "group").length >= 1);
+  assert.equal((await runConversation(conv, {}, build, undefined, { query: (() => ok()) as any })).text, "hi");
 });
 
 test("run wrapper: a warm process that hangs is closed on timeout, and the conversation keeps no spare from before", async () => {
@@ -107,21 +114,27 @@ test("run wrapper: a warm process that hangs is closed on timeout, and the conve
   }
 });
 
-test("run wrapper: a look has the same ceiling as a chat turn and its approval wait is not counted", async () => {
+test("run wrapper: a look has the same ceiling as a chat turn and its approval wait is not counted", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // (the ceiling's clock is moved by hand: nothing really waits)
   const was = { ...mutable };
-  mutable.runMaxMinutesChat = 0.002; // 120 ms
+  mutable.runMaxMinutesChat = 7;
   try {
     const opts = { kind: OWNER_LOOK, systemPrompt: "x", maxTurns: 1, maxBudgetUsd: 1 } as const;
-    // waits 300 ms in a (slow) approval, longer than the whole ceiling, and still finishes
+    // a (slow) approval waits longer than the whole ceiling, and the run still finishes
     const slowApproval = ((p: any) => (async function* () {
       await p.options.canUseTool("mcp__x__do", {}, { signal: new AbortController().signal });
       yield result;
     })()) as any;
-    const approve = async () => (await sleep(300), { approved: true });
+    const approve = async () => (t.mock.timers.tick(8 * 60_000), { approved: true });
     // classify() asks for an unknown tool, so the approval is reached
     assert.equal((await runAgent("p", approve, opts, { query: slowApproval })).text, "hi");
-    // a run that merely hangs is still cut
-    await assert.rejects(runAgent("p", approve, opts, { query: hung({}) }), /timed out/);
+    // a run that merely hangs is still cut, at the chat turn's ceiling
+    const seen: { aborted?: () => boolean } = {};
+    const cut = runAgent("p", approve, opts, { query: hung(seen) });
+    while (!seen.aborted) await new Promise(setImmediate); // (the query is called once the ceiling runs)
+    t.mock.timers.tick(7 * 60_000);
+    await assert.rejects(cut, /timed out after 7 minutes/);
+    assert.equal(seen.aborted(), true);
     assert.ok(readAudit((e) => e.tool === "run" && e.decision === "timeout" && e.source === "background").length >= 1);
   } finally {
     Object.assign(mutable, was);

@@ -259,9 +259,9 @@ test("client: sending before connect() says so", async () => {
 test("client: a request that gets no answer times out after rpcTimeoutMs", async () => {
   const d = await FakeSignalDaemon.start(() => undefined);
   open.push(d);
-  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 50 });
+  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 5 });
   await c.connect();
-  await assert.rejects(c.send("x"), /timed out after 0.2s/);
+  await assert.rejects(c.send("x"), /timed out after 0.02s/);
   c.close();
 });
 
@@ -284,9 +284,9 @@ test("client: an answer that comes after the request timed out is logged once, n
 test("client: a send with an attachment waits longer than a plain text send", async () => {
   const d = await FakeSignalDaemon.start(() => undefined);
   open.push(d);
-  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 50 });
+  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 5 });
   await c.connect();
-  await assert.rejects(c.send("x", { attachments: ["/none.ogg"] }), /timed out after 0.8s/);
+  await assert.rejects(c.send("x", { attachments: ["/none.ogg"] }), /timed out after 0.08s/);
   c.close();
 });
 

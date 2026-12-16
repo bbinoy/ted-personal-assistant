@@ -81,7 +81,7 @@ export async function ensureSignalDaemon(opts: DaemonOptions): Promise<SignalDae
       return daemon;
     }
     if (gone) throw new Error("signal-cli exited before it opened its port");
-    await new Promise((r) => setTimeout(r, POLL_MS));
+    await Promise.race([new Promise((r) => setTimeout(r, POLL_MS).unref()), exited]); // (a signal-cli that dies is reported at once, not at the next look)
   }
   daemon.stop();
   throw new Error(`signal-cli did not open its port within ${START_WAIT_MS / 1000}s`);
