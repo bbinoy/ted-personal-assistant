@@ -310,3 +310,30 @@ test("page: one <style> and one <script>, the two the CSP pins by hash (a second
   const html = readFileSync(new URL("../src/modules/cards/page.html", import.meta.url), "utf8");
   assert.deepEqual([html.match(/<style\b/g)?.length, html.match(/<script\b/g)?.length, /\sstyle="|\son[a-z]+="/.test(html)], [1, 1, false]);
 });
+
+test("app: each link has its own manifest and icons, so the installed app opens that deck; an unknown link has none", async () => {
+  const token = S.cardLink(fresh());
+  const s = await serve();
+  try {
+    const html = await (await fetch(`${s.base}/learn/${token}`)).text();
+    assert.match(html, new RegExp(`<link rel="manifest" href="/learn/${token}/manifest.webmanifest">`));
+    assert.doesNotMatch(html, /\{\{app\}\}/);
+    const r = await fetch(`${s.base}/learn/${token}/manifest.webmanifest`);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-type")!, /^application\/manifest\+json/);
+    assert.match(r.headers.get("content-security-policy")!, /manifest-src 'self'/);
+    const m = (await r.json()) as { start_url: string; scope: string; display: string; icons: { src: string; sizes: string; purpose?: string }[] };
+    assert.deepEqual([m.start_url, m.scope, m.display], ["./", "./", "standalone"], "relative to the manifest: the link's own deck");
+    assert.deepEqual(m.icons.map((i) => [i.sizes, i.purpose ?? "any"]), [["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"]]);
+    for (const i of m.icons) {
+      const png = await fetch(`${s.base}/learn/${token}/${i.src}`);
+      assert.equal(png.status, 200, i.src);
+      assert.equal(png.headers.get("content-type"), "image/png");
+      assert.deepEqual([...new Uint8Array(await png.arrayBuffer()).slice(1, 4)], [0x50, 0x4e, 0x47], "a PNG");
+    }
+    assert.equal((await fetch(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/manifest.webmanifest`)).status, 404);
+    assert.equal((await fetch(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/icon-192.png`)).status, 404);
+  } finally {
+    s.close();
+  }
+});

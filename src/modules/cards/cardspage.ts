@@ -16,11 +16,28 @@ const BODY_MAX = 2048;
 const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8");
 const sha = (s: string): string => `'sha256-${createHash("sha256").update(s).digest("base64")}'`;
 // The page's one inline style and one inline script are allowed by their hashes (computed once), nothing else is: no other script, no network but this origin.
-const CSP = `default-src 'none'; style-src ${sha(/<style>([\s\S]*?)<\/style>/.exec(PAGE)![1]!)}; script-src ${sha(/<script>([\s\S]*?)<\/script>/.exec(PAGE)![1]!)}; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const CSP = `default-src 'none'; manifest-src 'self'; style-src ${sha(/<style>([\s\S]*?)<\/style>/.exec(PAGE)![1]!)}; script-src ${sha(/<script>([\s\S]*?)<\/script>/.exec(PAGE)![1]!)}; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "cross-origin-resource-policy": "same-origin", "content-security-policy": CSP, "x-robots-tag": "noindex, nofollow" };
 
 const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/i;
-const ROUTE = /^\/learn\/([A-Za-z0-9_-]{16,64})(\/|\/state|\/review)?$/;
+const ROUTE = /^\/learn\/([A-Za-z0-9_-]{16,64})(\/|\/state|\/review|\/manifest\.webmanifest|\/icon-192\.png|\/icon-512\.png|\/icon-maskable\.png)?$/;
+// Installable as an app (Android's "Install app", iOS "Add to Home Screen"): each link has its own manifest, so the app opens that deck; its URLs are relative to the manifest's, under the link.
+const ICONS: Record<string, Buffer> = Object.fromEntries(["icon-192", "icon-512", "icon-maskable"].map((n) => [`/${n}.png`, readFileSync(new URL(`./${n}.png`, import.meta.url))]));
+const MANIFEST = JSON.stringify({
+  id: "./",
+  start_url: "./",
+  scope: "./",
+  name: "Cards",
+  short_name: "Cards",
+  display: "standalone",
+  background_color: "#0f6c6c",
+  theme_color: "#0f6c6c",
+  icons: [
+    { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "icon-512.png", sizes: "512x512", type: "image/png" },
+    { src: "icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+  ],
+});
 const originOk = (origin: string): boolean => {
   const base = settings.intake.baseUrl;
   return LOOPBACK_ORIGIN.test(origin) || (!!base && origin === new URL(base).origin);
@@ -153,7 +170,13 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
       if (req.method !== "GET" && req.method !== "HEAD") return plain(req, res, 405, { allow: "GET, HEAD, POST" });
       if (kind === "/review") return plain(req, res, 405, { allow: "POST" });
       if (kind === "/state") return state(req, res, conv, url.searchParams.get("learner"), url.searchParams.get("new") === "1");
-      send(req, res, 200, "text/html", PAGE);
+      if (kind === "/manifest.webmanifest") return send(req, res, 200, "application/manifest+json", MANIFEST);
+      const icon = ICONS[kind];
+      if (icon) {
+        res.writeHead(200, { ...HEADERS, "content-type": "image/png", "content-length": String(icon.length) });
+        return void res.end(req.method === "HEAD" ? undefined : icon);
+      }
+      send(req, res, 200, "text/html", PAGE.replaceAll("{{app}}", `/learn/${token}`)); // (the manifest and icon links are the link's own; outside the style and script, so their CSP hashes hold)
     } catch (e) {
       console.error(`cards page: ${(e as Error).message}`); // (never the path: it holds the token)
       plain(req, res, 500);
