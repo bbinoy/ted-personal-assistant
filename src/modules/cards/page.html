@@ -355,6 +355,7 @@ async function loadState() {
   }
   data.learners = Array.isArray(data.learners) ? data.learners.map(String) : [];
   data.cards = Array.isArray(data.cards) ? data.cards : [];
+  data.name = typeof data.name === 'string' ? data.name : null;
   data.stats = data.stats || {};
   if (S.learner && S.typed && data.learners.includes(S.learner)) { S.typed = false; store.del('typed'); } // (it is a known learner now)
   S.data = data;
@@ -640,7 +641,7 @@ function statTiles(st, which) {
 
 function showHome() {
   S.session = null;
-  const d = S.data, name = who(), cards = d.cards;
+  const d = S.data, name = who() || d.name || null, cards = d.cards; // (a private chat: its one person's name, for the greeting only)
   const due = cards.filter(c => c.isDue).length, fresh = cards.filter(isNew).length;
   const multi = !!d.pick;
   const top = h('header', { class: 'top' },

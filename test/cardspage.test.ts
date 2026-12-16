@@ -13,6 +13,7 @@ const S = await import("../src/cards/store.ts");
 const { cardsPageServer } = await import("../src/modules/cards/cardspage.ts");
 const { groupConvId, friendConvId, convPaths } = await import("../src/core/convpaths.ts");
 const { recordMessage } = await import("../src/core/messages.ts");
+const { addTenant } = await import("../src/tenants/tenants.ts");
 const { convDb } = await import("../src/core/convdb.ts");
 
 const NOON = Date.parse("2026-05-12T10:00:00Z");
@@ -79,7 +80,7 @@ test("state: the JSON shape, due cards first (most overdue first), then the rest
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-type")!, /^application\/json/);
     const j = await r.json();
-    assert.deepEqual(Object.keys(j).sort(), ["cards", "learner", "learners", "pick", "stats", "today", "topics"]);
+    assert.deepEqual(Object.keys(j).sort(), ["cards", "learner", "learners", "name", "pick", "stats", "today", "topics"]);
     assert.deepEqual([j.learners, j.learner, j.pick], [[], null, false], "a private chat: no picker");
     assert.match(j.today, /^2026-05-1[23]$/);
     assert.deepEqual(j.cards.map((x: { front: string }) => x.front), ["a", "b", "d", "c"], "overdue first, then new, then not yet due");
@@ -104,6 +105,9 @@ test("state: a private chat has no picker; a group asks who, from its members an
     let j = await (await get(t1)).json();
     assert.deepEqual([j.pick, j.learners, j.learner, j.cards.map((x: { front: string }) => x.front)], [false, [], null, ["y"]], "one person: the implicit learner, no personal cards of a name");
     assert.equal((await get(t1, "?learner=Sam")).status, 400, "a name in a private chat is refused");
+    assert.equal(j.name, null, "a private chat with no friend on record: no name to greet");
+    const c3 = friendConvId(addTenant({ aci: "00000000-0000-4000-8000-0000000000c3", name: " Mara  Silva " })!.id);
+    assert.equal((await (await get(S.cardLink(c3))).json()).name, "Mara", "a friend's chat: her first name, for the greeting");
 
     const c2 = fresh();
     S.addCards(c2, [{ front: "x", back: "X", learner: "Sam" }, { front: "z", back: "Z", learner: "Robin" }, { front: "y", back: "Y" }], NOON);
@@ -114,7 +118,7 @@ test("state: a private chat has no picker; a group asks who, from its members an
     recordMessage("chat", 5, "Ted: not a member", new Date(NOON), convPaths(c2).messages);
     const t2 = S.cardLink(c2);
     j = await (await get(t2)).json();
-    assert.deepEqual([j.pick, j.learners, j.learner, j.cards, j.stats.total], [true, ["Kai", "Noor", "Robin", "Sam"], null, [], 0], "members and learners, merged; nobody chosen: no cards");
+    assert.deepEqual([j.pick, j.learners, j.learner, j.name, j.cards, j.stats.total], [true, ["Kai", "Noor", "Robin", "Sam"], null, null, [], 0], "members and learners, merged; nobody chosen: no cards");
     assert.equal((await get(t2, "?learner=Nobody")).status, 400, "an unknown name is never someone else");
     j = await (await get(t2, "?learner=Robin")).json();
     assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front).sort()], ["Robin", ["y", "z"]], "a learner sees the shared cards and their own");

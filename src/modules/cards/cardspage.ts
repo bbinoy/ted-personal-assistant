@@ -6,7 +6,7 @@ import { isGroupConv, tenantIdOfConv, type ConvId } from "../../core/convpaths.t
 import { emitRecord } from "../../core/events.ts";
 import { settings } from "../../core/settings.ts";
 import { clientIpOf, limitServer, SERVER_OPTIONS, Window } from "../../intake/intakeserver.ts";
-import { zoneOf } from "../../tenants/tenants.ts";
+import { tenantById, zoneOf } from "../../tenants/tenants.ts";
 import { todayIn } from "../../tasks/when.ts";
 
 // The learning cards' practice page (docs/SETUP.md "The learning cards page"): one self-contained page (page.html, inline style and script) and a small JSON API, served on 127.0.0.1 and published at INTAKE_BASE_URL/learn
@@ -45,6 +45,14 @@ function resolveLearner(group: boolean, known: readonly string[], asked: unknown
   return isNew && name.length > 0 && name.length <= LIMITS.person && !/\p{C}/u.test(name) ? name : undefined;
 }
 
+/** A private chat's one person, by first name, for the page's greeting: the friend's name, or the owner's when OWNER_NAME is set; null in a group (the page shows the picked learner) or when unknown. */
+function nameOf(conv: ConvId): string | null {
+  if (isGroupConv(conv)) return null;
+  const id = tenantIdOfConv(conv);
+  const full = id ? tenantById(id)?.name : settings.owner === "the owner" ? undefined : settings.owner; // ("the owner" is the neutral default, no name)
+  return full?.trim().split(/\s+/)[0] || null;
+}
+
 const NO_STATS = { dayStreak: 0, total: 0, wellKnown: 0, rightStreak: 0, today: 0 };
 
 /** Due cards first (most overdue first, new ones after the dated ones), then the rest by their due day. */
@@ -76,9 +84,9 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
     const learners = pickableIn(conv); // (a group: the names to pick from; a private chat: none, the one person is implicit)
     const learner = resolveLearner(pick, learners, asked, isNew);
     if (learner === undefined) return plain(req, res, 400);
-    if (pick && learner === null) return json(req, res, 200, { pick, learners, learner, today: todayIn(t, zone), topics: [], cards: [], stats: NO_STATS }); // (nobody chosen yet: the page asks, and shows no one's cards)
+    if (pick && learner === null) return json(req, res, 200, { pick, learners, learner, name: null, today: todayIn(t, zone), topics: [], cards: [], stats: NO_STATS }); // (nobody chosen yet: the page asks, and shows no one's cards)
     const s = learnerState(conv, learner, t, zone);
-    json(req, res, 200, { pick, learners, learner, today: todayIn(t, zone), topics: s.topics, cards: ordered(s.cards), stats: s.stats });
+    json(req, res, 200, { pick, learners, learner, name: nameOf(conv), today: todayIn(t, zone), topics: s.topics, cards: ordered(s.cards), stats: s.stats });
   }
 
   function review(req: IncomingMessage, res: ServerResponse, conv: ConvId, raw: string): void {
