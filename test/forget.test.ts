@@ -1,7 +1,7 @@
 import { hasConvDb } from "../src/core/convdb.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -132,9 +132,15 @@ test("forget friend: her registry entry, folder (voices, pending, history), audi
 
 // ---- the command ----
 
-const run = (args: string[], dataDir: string) => spawnSync(process.execPath, ["--conditions=workspace-source", "scripts/forget.ts", ...args], { cwd: ROOT, env: { ...process.env, HARNESS_DATA_DIR: dataDir, OPENBAO_ADDR: "https://127.0.0.1:1", OPENBAO_TIMEOUT_SECONDS: "1" }, encoding: "utf8", timeout: 60_000 }); // (no secret store here: refused at once)
+// Async, so the independent runs below start together: each is a whole node process, and the instance database is made for several processes.
+const run = (args: string[], dataDir: string) =>
+  new Promise<{ status: number; stdout: string; stderr: string }>((ok) =>
+    execFile(process.execPath, ["--conditions=workspace-source", "scripts/forget.ts", ...args], { cwd: ROOT, env: { ...process.env, HARNESS_DATA_DIR: dataDir, OPENBAO_ADDR: "https://127.0.0.1:1", OPENBAO_TIMEOUT_SECONDS: "1" }, encoding: "utf8", timeout: 60_000 }, (e, stdout, stderr) =>
+      ok({ status: e ? (typeof e.code === "number" ? e.code : -1) : 0, stdout, stderr }),
+    ),
+  ); // (no secret store here: refused at once)
 
-test("npm run forget: usage, a group by folder name or name, the owner and odd ids refused; idempotent", () => {
+test("npm run forget: usage, a group by folder name or name, the owner and odd ids refused; idempotent", async () => {
   const dir = mkdtempSync(join(tmpdir(), "forget-cli-"));
   const conv = groupConvId("Zm9yZ2V0LUU=");
   mkdirSync(join(dir, "conversations", conv, "notes"), { recursive: true });
@@ -142,17 +148,17 @@ test("npm run forget: usage, a group by folder name or name, the owner and odd i
   writeFileSync(join(dir, "conversations", conv, "notes", "a.md"), "x");
   mkdirSync(join(dir, "instance"), { recursive: true });
   writeFileSync(join(dir, "instance", "layout-version"), "4\n");
-  assert.equal(run([], dir).status, 1);
-  assert.match(run(["group"], dir).stdout, /usage: npm run forget/);
-  const byName = run(["group", "eve group"], dir);
+  const byName = await run(["group", "eve group"], dir);
   assert.equal(byName.status, 0, byName.stderr);
   assert.match(byName.stdout, new RegExp(`${conv} \\(Eve group\\): removed .*folder`));
   assert.equal(existsSync(join(dir, "conversations", conv)), false);
-  const again = run(["group", conv], dir);
-  assert.equal(again.status, 0);
-  assert.match(again.stdout, /nothing left to remove/);
-  assert.equal(run(["group", "nobody"], dir).status, 1);
-  assert.equal(run(["friend", "owner"], dir).status, 1);
-  assert.equal(run(["friend", "../x"], dir).status, 1);
+  const [again, none, usage, nobody, owner, odd] = await Promise.all([["group", conv], [], ["group"], ["group", "nobody"], ["friend", "owner"], ["friend", "../x"]].map((a) => run(a, dir)));
+  assert.equal(again!.status, 0);
+  assert.match(again!.stdout, /nothing left to remove/);
+  assert.equal(none!.status, 1);
+  assert.match(usage!.stdout, /usage: npm run forget/);
+  assert.equal(nobody!.status, 1);
+  assert.equal(owner!.status, 1);
+  assert.equal(odd!.status, 1);
   // (a friend by the command waits for the secret store to come up, 30 s when there is none: the flow is tested above with the store handed in)
 });

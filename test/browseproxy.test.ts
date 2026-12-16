@@ -77,12 +77,12 @@ async function rig(resolve?: (host: string) => Promise<string[]>) {
       c.on("data", (d) => {
         buf += d;
         if (lines.startsWith("CONNECT") && buf.includes("200 Connection Established") && !buf.includes("echo:")) c.write("ping");
-        if (buf.includes("echo:") || buf.includes("plain:")) c.end();
+        if (buf.includes("echo:") || buf.includes("plain:") || /^HTTP\/1\.1 (?!200)\d{3}[^]*\r\n\r\n/.test(buf)) c.end(); // a refusal is whole with its head; a kept-alive one would wait out the timeout
       });
+      const stop = setTimeout(() => c.destroy(), 1500);
       c.on("error", fail);
-      c.on("close", () => ok({ head: buf.split("\r\n")[0] ?? "", body: buf }));
+      c.on("close", () => (clearTimeout(stop), ok({ head: buf.split("\r\n")[0] ?? "", body: buf })));
       c.write(lines);
-      setTimeout(() => c.destroy(), 1500);
     });
   return { proxy, dialled, lookups: () => lookups, via, close: async () => (await proxy.close(), upstream.close(), web.close()) };
 }

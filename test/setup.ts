@@ -9,8 +9,9 @@ import cp from "node:child_process";
 import { enableCompileCache, syncBuiltinESMExports } from "node:module";
 
 // Every test file is its own process and imports much of src/ again; most of that time is stripping the types and compiling. Node keeps both
-// on disk (in the temp folder, keyed by the file's contents), so an unchanged file is not done again by the next process or run.
-enableCompileCache();
+// on disk (in the temp folder, keyed by the file's contents), so an unchanged file is not done again by the next process or run. Exported, so
+// a child the tests start (a script, a fake server) uses it too.
+process.env.NODE_COMPILE_CACHE ??= enableCompileCache().directory;
 
 // One time zone for every test process, whatever the machine's (a laptop in London, a CI runner in UTC): run options carry the
 // conversation's zone and the snapshots must not depend on where they run. A file that tests another zone still sets TZ itself.
