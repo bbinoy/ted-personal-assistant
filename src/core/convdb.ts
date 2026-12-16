@@ -4,6 +4,7 @@ import { conversationsDir, convPaths, isConvId, layout, type ConvId, type ConvPa
 import { Db, LedgerCorruptError, moveCorruptAside, openDb, schemaVersion, type Migration } from "./db.ts";
 import { DatabaseSync } from "node:sqlite";
 import { isInside } from "./contain.ts";
+import { instanceDb } from "./instancedb.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // <conversation>/assistant.db: the small mutable state of ONE conversation, one SQLite file in its folder (docs/ARCHITECTURE.md "assistant.db"). It replaced one little JSON file per kind of
@@ -18,6 +19,7 @@ import { writeFileAtomic } from "./state.ts";
 //   meetings / meeting_calls   the upcoming meetings the heartbeat look recorded, the prep sent for each, and when the look last reported (tasks/meetings.ts)
 //   routine_runs     the last period of each routine (a routine note): once per occurrence, retries, skips (src/tasks/routines.ts)
 //   items / task_events   the tasks (src/tasks/store.ts): a to-do, a promise either way; nothing is deleted (triggers), every change is a task_events row. User data: no retention.
+//   cards / card_progress / card_reviews / card_link   the learning cards (src/cards/store.ts): the deck, each learner's Leitner box, the review log (2 years, a retention rule) and the practice page's link token. User data: cards are archived, never deleted.
 //   lapsed_approvals questions that were declined or nobody answered in time, until the next run is told (7 days at most, a retention rule)
 //   pending_actions  a call waiting for a person's yes after its turn ended, and the single-use grant a yes leaves (src/approvals/pendingstore.ts; pruned after 7 days)
 //   told             what was told once, or at most once a day / in a while, about this conversation: `group-reminder:<member>` = a group member told that a reminder said in the group is the group's (core/told.ts, src/tasks/grouptasks.ts).
@@ -337,6 +339,43 @@ export const CONV_SCHEMA: readonly Migration[] = [
     name: "meetings: the unused cost column is gone",
     up: `ALTER TABLE meetings DROP COLUMN cost_usd;`,
   },
+  {
+    version: 36,
+    name: "learning cards: the conversation's deck, each learner's progress, the append-only review log and the practice page's link (src/cards/store.ts)",
+    up: `
+      CREATE TABLE cards (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        front    TEXT NOT NULL,
+        back     TEXT NOT NULL,
+        topic    TEXT NOT NULL DEFAULT '',                          -- a path of up to two levels: 'Spanish / Greetings'; '' = none
+        learner  TEXT,                                              -- a member's name; NULL = everyone in the chat (each with their own progress)
+        created  INTEGER NOT NULL,                                  -- UTC ms
+        archived INTEGER                                            -- UTC ms; archived instead of deleted (the undo)
+      );
+      CREATE TABLE card_progress (
+        card    INTEGER NOT NULL REFERENCES cards (id),
+        learner TEXT NOT NULL,                                      -- '' = the one implicit learner of a private chat, or an unnamed one
+        box     INTEGER NOT NULL CHECK (box BETWEEN 1 AND 5),       -- Leitner box (src/cards/leitner.ts)
+        due     TEXT NOT NULL CHECK (due GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),  -- the local day it is due again
+        last    INTEGER NOT NULL,                                   -- UTC ms of the last review
+        PRIMARY KEY (card, learner)
+      );
+      CREATE TABLE card_reviews (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        card    INTEGER NOT NULL REFERENCES cards (id),
+        learner TEXT NOT NULL,
+        at      INTEGER NOT NULL,                                   -- UTC ms
+        correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
+        source  TEXT NOT NULL CHECK (source IN ('chat', 'web'))
+      );
+      CREATE INDEX card_reviews_at ON card_reviews (at);
+      CREATE TABLE card_link (
+        id      INTEGER PRIMARY KEY CHECK (id = 1),                 -- at most one row: the practice page's secret link token, kept so the same link can be posted again
+        token   TEXT NOT NULL,
+        created INTEGER NOT NULL
+      );
+    `,
+  },
 ];
 
 // ---- the connections: one per conversation, opened at first use, closed when idle, when the conversation is forgotten, and at exit ----
@@ -525,6 +564,12 @@ export function removeConvDir(conv: ConvRef): boolean {
   const dir = convPaths(conv).dir;
   closeConvDb(conv);
   const had = existsSync(dir);
+  const id = typeof conv === "string" ? conv : conv.convId;
+  try {
+    instanceDb().run("DELETE FROM card_links WHERE conv = ?", id); // its practice page link (cards/store.ts) opens nothing any more; first, so a damaged instance database cannot stop the forget halfway
+  } catch (e) {
+    console.error(`forget ${id}: its cards link could not be removed (${(e as Error).message.slice(0, 80)}); it opens nothing once the folder is gone`);
+  }
   if (isInside(dir, conversationsDir())) rmSync(dir, { recursive: true, force: true });
   return had;
 }

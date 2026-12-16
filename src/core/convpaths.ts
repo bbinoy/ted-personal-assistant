@@ -51,6 +51,9 @@ export function convIdOf(c: { readonly kind: string; readonly tenantId?: string;
   throw new Error("convIdOf: not a conversation");
 }
 
+/** Whether a conversation is a group (several people), as opposed to a private chat (the owner's or a friend's: one person): the one difference the intake's WAYS table draws (`direct`). */
+export const isGroupConv = (conv: ConvId): boolean => conv.startsWith("group-") && isConvId(conv);
+
 /** The tenant id a friend's convId names, or undefined. */
 export const tenantIdOfConv = (conv: ConvId): string | undefined => (conv.startsWith("friend-") && isConvId(conv) ? conv.slice("friend-".length) : undefined);
 

@@ -108,6 +108,15 @@ async function tasksPageCheck(line: Line, port: number = settings.tasksPagePort)
   line(up ? true : "warn", "task page", up ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port}: restart the agent`);
 }
 
+// The learning cards' practice page (modules/cards/cardspage.ts): answering on loopback (off with CARDS_PAGE_PORT=0), and a public address for the link (INTAKE_BASE_URL).
+// A made-up token gets the page's own 404 with its no-store header: nothing else on the port answers like that.
+async function cardsPageCheck(line: Line, port: number = settings.cardsPagePort, baseUrl: string | undefined = settings.intake.baseUrl): Promise<void> {
+  if (!port) return line(true, "cards page", "off (CARDS_PAGE_PORT=0)");
+  const up = await fetch(`http://127.0.0.1:${port}/learn/doctor-check-0000000000`, { signal: AbortSignal.timeout(2000) }).then((r) => r.status === 404 && r.headers.get("referrer-policy") === "no-referrer", () => false);
+  line(up ? true : "warn", "cards page", up ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port}: restart the agent`);
+  if (!baseUrl) line("warn", "cards page link", "INTAKE_BASE_URL is not set: the cards tool says the practice page is not set up");
+}
+
 export async function intakeCheck(line: Line, o: { cfg?: typeof settings.intake; bao?: () => OpenBao; keychain?: Keychain; probe?: (port: number) => Promise<boolean>; prefix?: string } = {}): Promise<void> {
   const cfg = o.cfg ?? settings.intake;
   const what = "intake page";
@@ -470,6 +479,7 @@ export async function doctor() {
   if (dbOk) {
     await intakeCheck(line);
     await tasksPageCheck(line);
+    await cardsPageCheck(line);
     tenantCheck(line);
   }
   servicesCheck(line);

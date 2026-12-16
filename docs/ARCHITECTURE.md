@@ -243,6 +243,8 @@ A look is a conversation's only proactive path (`src/heartbeat/look.ts`, started
 - Code never rewrites a held post. There is no fixed text to the owner. Every system matter (the shared key, the spend warnings, a damaged database) is a fact for her next run (`notify`, `src/core/notify.ts`): the model says it in its own words, and its rule (once, per day, every N ms) throttles how often it is raised.
 - People Ted cannot run a model for right now (a spent day, a cooldown, no key) get a short fixed line from ONE table, `refusal(reason, audience)` in `src/tenants/errors.ts`, the same for a group and a friend and throttled by the same `notify` (`refusalOnce`: a ceiling once a day, a cooldown or a missing key every `TENANT_NOTICE_MINUTES`). A run that merely failed (timeout, connector, other) gets one line for a group or a friend, "⚠️ Something went wrong, try again." (no cause: the log and `npm run doctor` say it); the owner's own failure notices keep their text because they end with the one step she must take.
 
+**Learning cards** (`src/cards/`, `src/modules/cards/`, capability `learn`, skill `cards`). Every conversation (the owner's, a friend's, a group) has one deck in its own `assistant.db`: a card is any fact (front, back) filed by the model into one topic ("Spanish"); `learner` is null for a card everyone in the chat learns or a member's name for a personal one. Progress is per learner (`card_progress`: Leitner box 1 to 5, intervals 1, 3, 7, 14 and 30 days, due as a local day in the conversation's zone; a private chat has the one learner `''`), every answer is an append-only `card_reviews` row (source `chat` or `web`; kept two years by the conv-db retention rule). Cards are archived, never deleted. Code computes what is due (most overdue first, then new cards) and the streaks; the model decides what to ask, marks answers by meaning and calls `review`. One MCP tool, `cards`, with an `action` (list, add, edit, due, review, link) keeps the context small; it is free of approvals, an audit record per call. The practice page's link is a 128-bit token kept in plain text in the conversation's `card_link` (so the same link can be posted again) and as a sha256 in the instance's `card_links` (`resolveLink`: token to conversation); `renew` revokes the old one. The public address is `INTAKE_BASE_URL/learn/<token>`; without it the tool says the page is not set up. The page is served by the agent (`src/modules/cards/cardspage.ts`, `page.html` read once at start-up) on `127.0.0.1:CARDS_PAGE_PORT`, published by the tunnel at `/learn`: `GET /learn/<token>` (the page; its inline style and script are allowed by CSP hashes computed at start-up), `GET .../state[?learner=&new=1]` and `POST .../review` (in a group, `pick: true` and the names to choose from: the members the chat log knows (the speaker of its member lines) merged with the learners; a named learner outside that list is refused with 400 unless the person typed it as new, so nobody is ever graded as someone else; a private chat has the one implicit learner) (JSON, `Origin` and size checked, rate-limited per token and per visitor). It reads and grades only the conversation the token opens; each web review is an audit record with ids and counts only.
+
 **Routines** (`src/tasks/routines.ts`, `src/modules/tasks/routinelist.ts`). One mechanism for everything the assistant does at set times: a routine is a name, a repeat rule (`src/tasks/repeat.ts`, the grammar tasks use) and what to do. Code computes "is it due" and "was it done"; the model does the work. There is one source, the routine note; no skill schedules itself.
 
 - **A routine note.** A person asks in chat ("every Monday at 9 summarise my week", "every morning at 8 send Mara a pep talk") and the model saves `routines/<slug>.md` in that conversation's notes: front matter `when: <repeat rule>`, body the instruction. Owner, friends and groups all can, wherever the conversation has a look (`heartbeat` and `wake`; the persona says so only there). A write of such a note is answered at once by a `PostToolUse` hook (`routineNoteReply`): how the schedule was read and when it runs next, or that the `when:` line cannot be read and the routine will never run; an unreadable one is also in every run's status and `npm run doctor`. The dream never touches `routines/`. At most 20 per conversation. The daily brief, the evening wrap, the weekly review and the stay prep (`routines/stay-prep.md`, `every day at 08:00`: keeps `whereabouts.md` current and does "Before a stay" for a stretch with something waiting; silent otherwise) are such notes too (`routines/daily-brief.md` with `when: every day at 07:30` and the body "Run the ted-personal-assistant:daily-brief skill and deliver the brief as it says."; the evening wrap and the weekly review likewise, `every weekday at 18:30` and `every fri at 16:30`): the setup skill offers them and writes them with the time the person chooses, "send the brief at 9" edits the note's `when:`, "no evening wrap" forgets it.
@@ -341,7 +343,7 @@ A tool is a module: a plain `ToolModule` (`src/modules/types.ts`) in `src/module
 - Whatever has the action `send` is judged the same way for any provider; `mailView` normalises an outgoing mail so approval text and judge input are identical.
 - `hiddenTools`, `HIDDEN_CONNECTORS` and `<MODULE>_TOOLS` (`NOTION_TOOLS`, `MAILBIRD_TOOLS`, `GMAIL_TOOLS`, `DRIVE_TOOLS`, `DOCS_TOOLS`) only decide what the model sees, not what needs approval.
 
-**Skills** are an SDK plugin in `plugin/`, offered with the `skills` option so nothing from `~/.claude/skills` leaks in. `skillsFor(capabilities, owner)` is the list: the owner's is the whole plugin (`ownerSkills()`); a group's or friend's is the shared skills her capabilities allow. The shared ones are `web-research` (every conversation with web search: how to search, verify and date a find), `how-ted-works` (every conversation: explains Ted from its public code), `research-booking`, `surf-conditions` and `draw`.
+**Skills** are an SDK plugin in `plugin/`, offered with the `skills` option so nothing from `~/.claude/skills` leaks in. `skillsFor(capabilities, owner)` is the list: the owner's is the whole plugin (`ownerSkills()`); a group's or friend's is the shared skills her capabilities allow. The shared ones are `web-research` (every conversation with web search: how to search, verify and date a find), `how-ted-works` (every conversation: explains Ted from its public code), `research-booking`, `surf-conditions`, `draw` and `cards`.
 
 - A skill's frontmatter may say `delegate: sonnet|opus` and `tools: [...]`.
 - The `setup` skill saves calendars, tasks and writing style as pages in `setup/` (`missingSetup`).
@@ -399,7 +401,7 @@ Every model call re-sends the whole context, so the levers are what the model se
 
 ## Project layout
 
-Folders depend downward only (`test/boundaries.test.ts`): `heartbeat/` on `conversation/` on `run/` on `modules/` on `approvals/` on `policy/` on `tenants/`, `intake/` and `memory/` on `tasks/` and `secrets/` on `core/`.
+Folders depend downward only (`test/boundaries.test.ts`): `heartbeat/` on `conversation/` on `run/` on `modules/` on `approvals/` on `policy/` on `tenants/`, `intake/` and `memory/` on `cards/`, `tasks/` and `secrets/` on `core/` (`cards/` also reads `tasks/when.ts`).
 Outside `src/`: `packages/` (`messenger`, `signal`, `speech`), `plugin/skills/`, `assistants/ted/` (the preset), `scripts/` (CLIs, installers), `launchd/`, `assets/`, `test/`.
 `test/docs-layout.test.ts` wants a line below for every file under `src/`.
 
@@ -530,6 +532,9 @@ src/modules/files/filetool.ts  the open_file tool: a PDF, text file or picture f
 src/modules/files/webfile.ts  the https fetch for open_file: the browse worker's address rules, every redirect re-checked, 20 MB
 src/conversation/pdfdoc.ts  a PDF's facts, outline, local text search and page cut-out (pdfjs-dist, pdf-lib)
 src/modules/files/module.ts  files
+src/modules/cards/cardspage.ts  the practice page's loopback server (/learn/<token>, state, review); serves page.html beside it
+src/modules/cards/cardtools.ts  the `cards` tool: list, add, edit, due, review, link
+src/modules/cards/module.ts  cards
 src/modules/draw/drawtool.ts  the draw tool: SVG in, PNG out
 src/modules/draw/module.ts  draw
 src/modules/draw/svgclean.ts  rebuilds model SVG from an allowlist
@@ -691,6 +696,15 @@ src/tasks/maildecisions.ts  the looks' last decision per inbox mail, and the fac
 src/tasks/routines.ts  the one planner and record of routine notes, and the look's routine facts
 src/tasks/store.ts  items and task_events: all mutations
 src/tasks/when.ts  local dates and wall times
+```
+
+### src/cards/
+
+Learning cards: the deck, Leitner boxes, the practice page's link.
+
+```
+src/cards/leitner.ts  the five boxes and their intervals (pure)
+src/cards/store.ts  cards, card_progress, card_reviews, card_link: all reads and writes, and the link token
 ```
 
 ### src/secrets/

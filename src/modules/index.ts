@@ -1,5 +1,6 @@
 import type { Note } from "../memory/notes.ts";
 import { settings } from "../core/settings.ts";
+import { cardsModule } from "./cards/module.ts";
 import { browseModule, browserModule } from "./browse/module.ts";
 import { builtinModule } from "./builtin.ts";
 import { googleCalendarModule } from "./calendar.ts";
@@ -26,13 +27,13 @@ import { voiceModule } from "./voice/module.ts";
 import { weatherModule } from "./weather/module.ts";
 
 // THE LIST OF TOOL MODULES. Adding a tool is a file in this folder and a line here; nothing else in the code names its tools. The order is the order the
-// run's MCP servers are listed in (send, files, weather, draw, tasks, voice, memory, notes, people, meetings, shell, browse, intake, tenants) and the order setup questions and known tools are listed in.
+// run's MCP servers are listed in (send, files, weather, draw, tasks, cards, voice, memory, notes, people, meetings, shell, browse, intake, tenants) and the order setup questions and known tools are listed in.
 //
 // A function and not a constant on purpose: files that this list's own imports lead back to (the manifest, policy, skills) read it, so it is built on first use,
 // when every module has been evaluated.
 let all: readonly ToolModule[] | undefined;
 export const registered = (): readonly ToolModule[] =>
-  (all ??= [sendModule, filesModule, weatherModule, drawModule, tasksModule, voiceModule, memoryModule, peopleModule, meetingsModule, shellModule, browseModule, browserModule, intakeModule, tenantsModule, builtinModule, mailbirdCalendarModule, googleCalendarModule, notionModule, driveModule, docsModule, claudeDocsModule, ibkrModule, googleModule, notionHostedModule, mailbirdModule, gmailModule]);
+  (all ??= [sendModule, filesModule, weatherModule, drawModule, tasksModule, cardsModule, voiceModule, memoryModule, peopleModule, meetingsModule, shellModule, browseModule, browserModule, intakeModule, tenantsModule, builtinModule, mailbirdCalendarModule, googleCalendarModule, notionModule, driveModule, docsModule, claudeDocsModule, ibkrModule, googleModule, notionHostedModule, mailbirdModule, gmailModule]);
 
 // LOADED: every module without a slot, and in the `mail` slot the one MAIL_PROVIDER names (none: no mail module); a module with `withMail` only while that provider is the one
 // (the calendar goes with the mail client: Mailbird's own with Mailbird, the Google Calendar connector otherwise). A module that is not loaded has no rows,

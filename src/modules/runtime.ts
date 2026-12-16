@@ -20,6 +20,7 @@ import { createShellServer, stopBoxesSync } from "./shell/shelltool.ts";
 import { sweepBoxes } from "./shell/box.ts";
 import { auditSource } from "../core/runkind.ts";
 import { createPeopleServer } from "./people/peopletool.ts";
+import { createCardsServer } from "./cards/cardtools.ts";
 import { createTasksServer } from "./tasks/tasktools.ts";
 import { createMeetingsServer } from "./meetings/meetingtools.ts";
 import { settings } from "../core/settings.ts";
@@ -98,6 +99,8 @@ export const RUNTIME: Readonly<Record<string, ModuleRuntime>> = {
         zone: () => zoneOf({ tenantId: ctx.tenant?.id }),
       }),
   },
+  // The conversation's learning cards (cardtools.ts), the same deck the practice page reads.
+  cards: { server: (ctx) => createCardsServer({ key: ctx.key!, source: auditSource(ctx.kind), zone: () => zoneOf({ tenantId: ctx.tenant?.id }) }) },
   // note_upcoming_meetings: any run with the calendar, writing that conversation's own meetings table (meetingtools.ts).
   meetings: { server: (ctx) => createMeetingsServer({ key: ctx.key!, source: auditSource(ctx.kind) }) },
   // The workbench: a throwaway VM per run, made by its first command and stopped when the turn ends (send.ts), at exit (here) or, after a crash, by the sweep at the next start (box.ts).
