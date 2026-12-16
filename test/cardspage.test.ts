@@ -11,12 +11,15 @@ process.env.INTAKE_BASE_URL = "https://ted.example.org";
 
 const S = await import("../src/cards/store.ts");
 const { cardsPageServer } = await import("../src/modules/cards/cardspage.ts");
-const { groupConvId } = await import("../src/core/convpaths.ts");
+const { groupConvId, friendConvId, convPaths } = await import("../src/core/convpaths.ts");
+const { recordMessage } = await import("../src/core/messages.ts");
 const { convDb } = await import("../src/core/convdb.ts");
 
 const NOON = Date.parse("2026-05-12T10:00:00Z");
 let n = 0;
 const fresh = () => groupConvId(`cardspage-${++n}`);
+const priv = () => friendConvId(`cardspage${++n}`); // a private chat: one person, the implicit learner
+const say = (c: string, who: string, text = "hello") => recordMessage("member", ++n + 1_000, `${who}: ${text}`, new Date(NOON), convPaths(c as never).messages); // a member's line in the group's log
 
 async function serve(o: { perIpPerMinute?: number; perTokenPerMinute?: number } = {}) {
   const server = cardsPageServer({ now: () => NOON, ...o });
@@ -62,7 +65,7 @@ test("page: the HTML for a valid link, with the security headers, and nothing fo
 });
 
 test("state: the JSON shape, due cards first (most overdue first), then the rest", async () => {
-  const c = fresh();
+  const c = priv();
   const token = S.cardLink(c);
   const DAY = 86_400_000;
   S.addCards(c, [{ front: "a", back: "A", topic: "Letters" }, { front: "b", back: "B", topic: "Letters" }, { front: "c", back: "C" }, { front: "d", back: "D" }], NOON - 20 * DAY);
@@ -76,8 +79,8 @@ test("state: the JSON shape, due cards first (most overdue first), then the rest
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-type")!, /^application\/json/);
     const j = await r.json();
-    assert.deepEqual(Object.keys(j).sort(), ["cards", "learner", "learners", "stats", "today", "topics"]);
-    assert.deepEqual([j.learners, j.learner], [[], null]);
+    assert.deepEqual(Object.keys(j).sort(), ["cards", "learner", "learners", "pick", "stats", "today", "topics"]);
+    assert.deepEqual([j.learners, j.learner, j.pick], [[], null, false], "a private chat: no picker");
     assert.match(j.today, /^2026-05-1[23]$/);
     assert.deepEqual(j.cards.map((x: { front: string }) => x.front), ["a", "b", "d", "c"], "overdue first, then new, then not yet due");
     assert.deepEqual(Object.keys(j.cards[0]).sort(), ["back", "box", "due", "front", "id", "isDue", "shared", "topic"]);
@@ -91,26 +94,61 @@ test("state: the JSON shape, due cards first (most overdue first), then the rest
   }
 });
 
-test("state: learners: none, one (used without asking), two or more (asked), an unknown name", async () => {
+test("state: a private chat has no picker; a group asks who, from its members and learners, and never falls back to another", async () => {
   const s = await serve();
   try {
-    const get = async (token: string, q = "") => (await fetch(`${s.base}/learn/${token}/state${q}`)).json();
-    const c1 = fresh();
+    const get = async (token: string, q = "") => fetch(`${s.base}/learn/${token}/state${q}`);
+    const c1 = priv();
     S.addCards(c1, [{ front: "x", back: "X", learner: "Sam" }, { front: "y", back: "Y" }], NOON);
     const t1 = S.cardLink(c1);
-    let j = await get(t1);
-    assert.deepEqual([j.learners, j.learner, j.cards.length], [["Sam"], "Sam", 2], "one learner: used");
-    j = await get(t1, "?learner=Nobody");
-    assert.equal(j.learner, "Sam", "an unknown name with one learner falls back to the one");
+    let j = await (await get(t1)).json();
+    assert.deepEqual([j.pick, j.learners, j.learner, j.cards.map((x: { front: string }) => x.front)], [false, [], null, ["y"]], "one person: the implicit learner, no personal cards of a name");
+    assert.equal((await get(t1, "?learner=Sam")).status, 400, "a name in a private chat is refused");
+
     const c2 = fresh();
     S.addCards(c2, [{ front: "x", back: "X", learner: "Sam" }, { front: "z", back: "Z", learner: "Robin" }, { front: "y", back: "Y" }], NOON);
+    say(c2, "Ana (a member)");
+    say(c2, "Robin (a member)", "hi");
+    say(c2, "Ben (the owner)");
+    say(c2, "a member");
+    recordMessage("chat", 5, "Ted: not a member", new Date(NOON), convPaths(c2).messages);
     const t2 = S.cardLink(c2);
-    j = await get(t2);
-    assert.deepEqual([j.learners, j.learner], [["Robin", "Sam"], null], "two: the page asks");
-    j = await get(t2, "?learner=Nobody");
-    assert.equal(j.learner, null);
-    j = await get(t2, "?learner=Robin");
+    j = await (await get(t2)).json();
+    assert.deepEqual([j.pick, j.learners, j.learner, j.cards, j.stats.total], [true, ["Ana", "Ben", "Robin", "Sam"], null, [], 0], "members and learners, merged; nobody chosen: no cards");
+    assert.equal((await get(t2, "?learner=Nobody")).status, 400, "an unknown name is never someone else");
+    j = await (await get(t2, "?learner=Robin")).json();
     assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front).sort()], ["Robin", ["y", "z"]], "a learner sees the shared cards and their own");
+    j = await (await get(t2, "?learner=Ana")).json();
+    assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front)], ["Ana", ["y"]], "a member with no cards yet");
+    j = await (await get(t2, "?learner=Dana&new=1")).json();
+    assert.equal(j.learner, "Dana", "someone else, typed");
+    assert.equal((await get(t2, `?learner=${"x".repeat(41)}&new=1`)).status, 400, "40 characters at most");
+    assert.equal((await get(t2, `?learner=${encodeURIComponent("a\u0000b")}&new=1`)).status, 400, "no control characters");
+  } finally {
+    s.close();
+  }
+});
+
+test("review: a group's person is named, a new name is created, an unknown one is refused (nothing recorded)", async () => {
+  const c = fresh();
+  S.addCards(c, [{ front: "q", back: "A" }], NOON);
+  say(c, "Ana (a member)");
+  const token = S.cardLink(c);
+  const id = S.listCards(c)[0]!.id;
+  const s = await serve();
+  try {
+    const url = `${s.base}/learn/${token}/review`;
+    const rows = () => convDb(c).all<{ learner: string }>("SELECT learner FROM card_reviews ORDER BY id").map((r) => r.learner);
+    assert.equal((await post(url, JSON.stringify({ learner: null, card: id, right: true }))).status, 400, "nobody named in a group");
+    assert.equal((await post(url, JSON.stringify({ card: id, right: true }))).status, 400);
+    assert.equal((await post(url, JSON.stringify({ learner: "Mallory", card: id, right: true }))).status, 400, "not a member, not new");
+    assert.equal((await post(url, JSON.stringify({ learner: "Mallory", new: "yes", card: id, right: true }))).status, 400);
+    assert.deepEqual(rows(), []);
+    assert.equal((await post(url, JSON.stringify({ learner: "Ana", card: id, right: true }))).status, 200);
+    assert.equal((await post(url, JSON.stringify({ learner: "  Dana  ", new: true, card: id, right: true }))).status, 200, "typed: becomes a learner");
+    assert.deepEqual(rows(), ["Ana", "Dana"]);
+    assert.equal((await post(url, JSON.stringify({ learner: "Dana", card: id, right: false }))).status, 200, "known from now on");
+    assert.deepEqual((await (await fetch(`${s.base}/learn/${token}/state`)).json()).learners, ["Ana", "Dana"]);
   } finally {
     s.close();
   }
@@ -148,7 +186,7 @@ test("review: updates box, due and stats, is recorded as web, and refuses anothe
 });
 
 test("review: a private chat's single implicit learner", async () => {
-  const c = fresh();
+  const c = priv();
   S.addCards(c, [{ front: "q", back: "A" }], NOON);
   const token = S.cardLink(c);
   const s = await serve();
@@ -156,13 +194,14 @@ test("review: a private chat's single implicit learner", async () => {
     const r = await post(`${s.base}/learn/${token}/review`, JSON.stringify({ learner: null, card: S.listCards(c)[0]!.id, right: true }));
     assert.equal(r.status, 200);
     assert.equal(convDb(c).get<{ learner: string }>("SELECT learner FROM card_reviews")!.learner, "");
+    assert.equal((await post(`${s.base}/learn/${token}/review`, JSON.stringify({ learner: "Sam", new: true, card: S.listCards(c)[0]!.id, right: true }))).status, 400, "a name in a private chat is refused");
   } finally {
     s.close();
   }
 });
 
 test("review: a wrong content type, a foreign Origin and a big body are refused; the page's own origin is fine", async () => {
-  const c = fresh();
+  const c = priv();
   S.addCards(c, [{ front: "q", back: "A" }], NOON);
   const token = S.cardLink(c);
   const id = S.listCards(c)[0]!.id;
@@ -198,6 +237,64 @@ test("rate limit: per link and per visitor, with the last X-Forwarded-For entry 
     assert.equal(await hit(other, "198.51.100.1"), 200, "its fourth hit: the address's budget is 4");
     assert.equal(await hit(other, "198.51.100.1"), 429, "the address is spent");
     assert.equal(await hit(other, "198.51.100.3"), 200, "another visitor is fine");
+  } finally {
+    s.close();
+  }
+});
+
+test("page: card and topic text with HTML comes back as JSON text, under the CSP", async () => {
+  const c = priv();
+  S.addCards(c, [{ front: "<script>alert(1)</script>", back: "<!-- x --><img src=x onerror=alert(1)>", topic: "<b>T</b>" }], NOON);
+  const token = S.cardLink(c);
+  const s = await serve();
+  try {
+    const r = await fetch(`${s.base}/learn/${token}/state`);
+    assert.match(r.headers.get("content-type")!, /^application\/json/);
+    assert.match(r.headers.get("content-security-policy")!, /default-src 'none'/);
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+    const j = await r.json();
+    assert.equal(j.cards[0].front, "<script>alert(1)</script>");
+    assert.equal(j.cards[0].back, "<!-- x --><img src=x onerror=alert(1)>");
+    assert.equal(j.topics[0].topic, "<b>T</b>");
+  } finally {
+    s.close();
+  }
+});
+
+test("review: a link opens only its own conversation: another's card id is a 404 and nothing is recorded in either", async () => {
+  const a = priv();
+  const b = priv();
+  S.addCards(a, [{ front: "a1", back: "A" }], NOON);
+  S.addCards(b, [{ front: "b1", back: "B" }, { front: "b2", back: "B" }], NOON);
+  const ta = S.cardLink(a);
+  const onlyInB = S.listCards(b)[1]!.id;
+  assert.ok(onlyInB > S.listCards(a)[0]!.id);
+  const s = await serve();
+  try {
+    assert.equal((await post(`${s.base}/learn/${ta}/review`, JSON.stringify({ learner: null, card: onlyInB, right: true }))).status, 404);
+    for (const c of [a, b]) assert.equal(convDb(c).num("SELECT COUNT(*) FROM card_reviews"), 0);
+  } finally {
+    s.close();
+  }
+});
+
+test("methods: HEAD answers without a body, other methods are 405, a stale link of a forgotten conversation opens nothing", async () => {
+  const c = priv();
+  const token = S.cardLink(c);
+  const s = await serve();
+  try {
+    const h = await fetch(`${s.base}/learn/${token}/state`, { method: "HEAD" });
+    assert.equal(h.status, 200);
+    assert.equal(await h.text(), "");
+    for (const m of ["PUT", "DELETE", "PATCH"]) {
+      const r = await fetch(`${s.base}/learn/${token}/state`, { method: m });
+      assert.equal(r.status, 405, m);
+      assert.equal(r.headers.get("allow"), "GET, HEAD, POST");
+    }
+    assert.equal((await post(`${s.base}/learn/${token}/state`, "{}")).status, 405, "POST only to /review");
+    const { removeConvDir } = await import("../src/core/convdb.ts");
+    removeConvDir(c);
+    assert.equal((await fetch(`${s.base}/learn/${token}`)).status, 404);
   } finally {
     s.close();
   }

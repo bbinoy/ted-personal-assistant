@@ -87,6 +87,10 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.01em}
 .who-btn:active{transform:scale(.98)}
 .who-name{flex:1;font-family:var(--round);font-size:22px;font-weight:700;overflow-wrap:anywhere}
 .who-btn .chev{width:22px;height:22px;color:var(--teal)}
+.other{display:grid;gap:10px;margin-top:6px}
+.other input{width:100%;min-height:52px;border:0;border-radius:16px;padding:0 18px;font:inherit;font-size:18px;background:var(--cream);color:var(--ink);box-shadow:var(--shadow-s)}
+.other input:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.other .btn{width:100%}
 
 /* ---------- home ---------- */
 .top{display:flex;align-items:center;gap:14px;margin-bottom:18px}
@@ -272,6 +276,7 @@ const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'))
 const S = {
   data: null,
   learner: typeof store.get('learner', null) === 'string' ? store.get('learner', null) : null,
+  typed: store.get('typed', false) === true, // the name was typed here ("Someone else"), not picked: the server may not know it yet
   count: clamp(parseInt(store.get('count', 5), 10) || 5, 1, 20),
   side: store.get('side', 'front') === 'back' ? 'back' : 'front',
   screen: 'loading', pile: null, chip: 'All', session: null, refreshing: null,
@@ -287,18 +292,21 @@ async function api(path, opts, goneOn404) {
   return res.json();
 }
 async function loadState() {
-  const q = S.learner ? '?learner=' + encodeURIComponent(S.learner) : '';
-  const data = await api('/state' + q, { headers: { Accept: 'application/json' } }, true);
+  const q = S.learner ? '?learner=' + encodeURIComponent(S.learner) + (S.typed ? '&new=1' : '') : '';
+  let data;
+  try { data = await api('/state' + q, { headers: { Accept: 'application/json' } }, true); }
+  catch (e) {
+    if (e.status === 400 && S.learner) { forgetLearner(); return loadState(); } // (a name the server does not accept: ask again, never another person's cards)
+    throw e;
+  }
   data.learners = Array.isArray(data.learners) ? data.learners.map(String) : [];
   data.cards = Array.isArray(data.cards) ? data.cards : [];
   data.stats = data.stats || {};
-  if (S.learner && !data.learners.includes(S.learner)) {
-    S.learner = null; store.del('learner');
-    if (data.learners.length) return loadState();
-  }
+  if (S.learner && S.typed && data.learners.includes(S.learner)) { S.typed = false; store.del('typed'); } // (it is a known learner now)
   S.data = data;
   return data;
 }
+function forgetLearner() { S.learner = null; S.typed = false; store.del('learner'); store.del('typed'); }
 const who = () => S.learner || (S.data && S.data.learner) || null;
 
 /* ---------- DOM helpers (text only via textContent) ---------- */
@@ -469,15 +477,29 @@ function showPicker() {
   show(h('section', { class: 'picker' }, art('logo'),
     h('h1', null, 'Who’s practising?'),
     h('p', { class: 'sub' }, 'Tap your name so your progress stays yours.'),
-    h('div', { class: 'who' }, ls.map(n => h('button', { class: 'who-btn', type: 'button', onclick: () => pickLearner(n) },
-      avatar(n), h('span', { class: 'who-name' }, n), icon('chev', 'chev'))))), 'picker');
+    h('div', { class: 'who' }, ls.map(n => h('button', { class: 'who-btn', type: 'button', onclick: () => pickLearner(n, false) },
+      avatar(n), h('span', { class: 'who-name' }, n), icon('chev', 'chev'))),
+      h('button', { class: 'who-btn', id: 'someone', type: 'button', onclick: showTyped },
+        avatar('+'), h('span', { class: 'who-name' }, 'Someone else'), icon('chev', 'chev')))), 'picker');
 }
-async function pickLearner(name) {
-  S.learner = name; store.set('learner', name);
+function showTyped() {
+  const input = h('input', { type: 'text', maxlength: 40, autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'go', 'aria-label': 'Your name', placeholder: 'Your name' });
+  const go = () => { const n = input.value.replace(/\s+/g, ' ').trim(); if (n) pickLearner(n, !S.data.learners.includes(n)); };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  show(h('section', { class: 'picker' }, art('logo'),
+    h('h1', null, 'What’s your name?'),
+    h('p', { class: 'sub' }, 'Type it once so your progress stays yours.'),
+    h('div', { class: 'other' }, input,
+      h('button', { class: 'btn primary big', type: 'button', onclick: go }, 'Start'),
+      h('button', { class: 'link', type: 'button', onclick: showPicker }, 'Back'))), 'picker');
+  input.focus();
+}
+async function pickLearner(name, typed) {
+  S.learner = name; S.typed = typed; store.set('learner', name); store.set('typed', typed);
   showLoading();
   try { await loadState(); showHome(); } catch (e) { if (!e.gone) showLoadError(); }
 }
-function switchLearner() { S.learner = null; store.del('learner'); showPicker(); }
+function switchLearner() { forgetLearner(); S.data.learner = null; showPicker(); }
 
 function greeting() {
   const hr = new Date().getHours();
@@ -498,7 +520,7 @@ function showHome() {
   S.session = null;
   const d = S.data, name = who(), cards = d.cards;
   const due = cards.filter(c => c.isDue).length, fresh = cards.filter(isNew).length;
-  const multi = d.learners.length >= 2;
+  const multi = !!d.pick;
   const top = h('header', { class: 'top' },
     name ? avatar(name) : null,
     h('div', { class: 'hello' },
@@ -720,7 +742,7 @@ function post(s, rec) {
   s.chain = s.chain.then(() => api('/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ learner: who(), card: rec.card.id, right: rec.right }),
+    body: JSON.stringify({ learner: who(), new: S.typed, card: rec.card.id, right: rec.right }),
   }).then(r => {
     rec.saved = true;
     if (r && r.card) {
@@ -841,7 +863,7 @@ async function boot() {
   showLoading();
   try {
     await loadState();
-    if (S.data.learners.length >= 2 && !S.learner) showPicker(); else showHome();
+    if (S.data.pick && !S.data.learner) showPicker(); else showHome();
   } catch (e) { if (!e.gone) showLoadError(); }
 }
 boot();

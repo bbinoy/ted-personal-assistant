@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { cardStates, CardError, dueCards, learnerState, resolveLink, reviewCard, statsOf, LIMITS, type CardState } from "../../cards/store.ts";
-import { tenantIdOfConv, type ConvId } from "../../core/convpaths.ts";
+import { cardStates, CardError, drillOrder, learnerState, pickableIn, resolveLink, reviewCard, statsOf, LIMITS, type CardState } from "../../cards/store.ts";
+import { isGroupConv, tenantIdOfConv, type ConvId } from "../../core/convpaths.ts";
 import { emitRecord } from "../../core/events.ts";
 import { settings } from "../../core/settings.ts";
-import { clientIpOf, Window } from "../../intake/intakeserver.ts";
+import { clientIpOf, limitServer, SERVER_OPTIONS, Window } from "../../intake/intakeserver.ts";
 import { zoneOf } from "../../tenants/tenants.ts";
 import { todayIn } from "../../tasks/when.ts";
 
@@ -32,15 +32,24 @@ export interface CardsPageOptions {
   perTokenPerMinute?: number;
 }
 
-/** The learner a request means: the named one when they are among the conversation's learners; the only one when there is exactly one; else none (the page asks). No learners at all: the implicit one. */
-function resolveLearner(learners: readonly string[], asked: string | null | undefined): string | null {
-  if (asked && learners.includes(asked)) return asked;
-  return learners.length === 1 ? learners[0]! : null;
+/**
+ * The learner a request means. A private chat has one person, the implicit learner: null (a name there is refused). A group has several: the page asks "Who are you?", so a request names someone from `known`
+ * (the members and learners the conversation has), or a new name the person typed (`isNew`, one line, 40 characters at most). Never another person's progress in place of the one asked for: an unknown or
+ * missing name is `undefined` (400), except that a group's page that has not asked yet is `null`.
+ */
+function resolveLearner(group: boolean, known: readonly string[], asked: unknown, isNew: boolean): string | null | undefined {
+  if (asked == null || asked === "") return null;
+  if (typeof asked !== "string" || !group) return undefined;
+  const name = asked.replace(/\s+/g, " ").trim();
+  if (known.includes(name)) return name;
+  return isNew && name.length > 0 && name.length <= LIMITS.person && !/\p{C}/u.test(name) ? name : undefined;
 }
 
+const NO_STATS = { dayStreak: 0, total: 0, wellKnown: 0, rightStreak: 0, today: 0 };
+
 /** Due cards first (most overdue first, new ones after the dated ones), then the rest by their due day. */
-function ordered(conv: ConvId, learner: string | null, cards: readonly CardState[], now: number, zone: string) {
-  const due = dueCards(conv, learner, now, zone, LIMITS.cards);
+function ordered(cards: readonly CardState[]) {
+  const due = drillOrder(cards, LIMITS.cards);
   const ids = new Set(due.map((c) => c.id));
   const rest = cards.filter((c) => !ids.has(c.id)).sort((a, b) => (a.due! < b.due! ? -1 : a.due! > b.due! ? 1 : a.id - b.id));
   return [...due, ...rest].map((c) => ({ id: c.id, front: c.front, back: c.back, topic: c.topic, shared: c.learner === null, box: c.box, isDue: c.isDue, due: c.due ?? null }));
@@ -60,17 +69,20 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
   const json = (req: IncomingMessage, res: ServerResponse, status: number, v: unknown): void => send(req, res, status, "application/json", JSON.stringify(v));
   const plain = (req: IncomingMessage, res: ServerResponse, status: number, extra?: Record<string, string>): void => send(req, res, status, "text/plain", "", extra);
 
-  function state(req: IncomingMessage, res: ServerResponse, conv: ConvId, asked: string | null): void {
+  function state(req: IncomingMessage, res: ServerResponse, conv: ConvId, asked: string | null, isNew: boolean): void {
     const t = now();
     const zone = zoneOf({ tenantId: tenantIdOfConv(conv) });
-    const learners = learnerState(conv, null, t, zone).learners;
-    const learner = resolveLearner(learners, asked);
+    const pick = isGroupConv(conv);
+    const learners = pickableIn(conv); // (a group: the names to pick from; a private chat: none, the one person is implicit)
+    const learner = resolveLearner(pick, learners, asked, isNew);
+    if (learner === undefined) return plain(req, res, 400);
+    if (pick && learner === null) return json(req, res, 200, { pick, learners, learner, today: todayIn(t, zone), topics: [], cards: [], stats: NO_STATS }); // (nobody chosen yet: the page asks, and shows no one's cards)
     const s = learnerState(conv, learner, t, zone);
-    json(req, res, 200, { learners, learner, today: todayIn(t, zone), topics: s.topics, cards: ordered(conv, learner, s.cards, t, zone), stats: s.stats });
+    json(req, res, 200, { pick, learners, learner, today: todayIn(t, zone), topics: s.topics, cards: ordered(s.cards), stats: s.stats });
   }
 
   function review(req: IncomingMessage, res: ServerResponse, conv: ConvId, raw: string): void {
-    let b: { learner?: unknown; card?: unknown; right?: unknown };
+    let b: { learner?: unknown; new?: unknown; card?: unknown; right?: unknown };
     try {
       b = JSON.parse(raw);
     } catch {
@@ -79,9 +91,9 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
     if (!b || typeof b !== "object" || (b.learner != null && typeof b.learner !== "string") || !Number.isSafeInteger(b.card) || (b.card as number) < 1 || typeof b.right !== "boolean") return plain(req, res, 400);
     const t = now();
     const zone = zoneOf({ tenantId: tenantIdOfConv(conv) });
-    const learners = learnerState(conv, null, t, zone).learners;
-    const learner = resolveLearner(learners, b.learner as string | null | undefined);
-    if (learners.length && learner === null) return plain(req, res, 400); // (two or more people: the page must say who answered)
+    const group = isGroupConv(conv);
+    const learner = resolveLearner(group, pickableIn(conv), b.learner, b.new === true);
+    if (learner === undefined || (group && learner === null)) return plain(req, res, 400); // (a group: the page must say who answered, and never as someone else)
     if (!cardStates(conv, learner, t, zone).some((c) => c.id === b.card)) return plain(req, res, 404); // (not a live card this learner sees: another's personal card, an archived or a missing one)
     try {
       reviewCard(conv, b.card as number, learner, b.right, "web", t, zone);
@@ -90,10 +102,10 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
       throw e;
     }
     emitRecord("cards", "review", "chat", { conversation: conv, via: "web", n: 1 }); // ids and counts only: no card text, no name
-    json(req, res, 200, { card: ordered(conv, learner, cardStates(conv, learner, t, zone), t, zone).find((c) => c.id === b.card), stats: statsOf(conv, learner, t, zone) });
+    json(req, res, 200, { card: ordered(cardStates(conv, learner, t, zone)).find((c) => c.id === b.card), stats: statsOf(conv, learner, t, zone) });
   }
 
-  return createServer((req, res) => {
+  return limitServer(createServer(SERVER_OPTIONS, (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://x");
       const m = ROUTE.exec(url.pathname);
@@ -132,13 +144,13 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
       }
       if (req.method !== "GET" && req.method !== "HEAD") return plain(req, res, 405, { allow: "GET, HEAD, POST" });
       if (kind === "/review") return plain(req, res, 405, { allow: "POST" });
-      if (kind === "/state") return state(req, res, conv, url.searchParams.get("learner"));
+      if (kind === "/state") return state(req, res, conv, url.searchParams.get("learner"), url.searchParams.get("new") === "1");
       send(req, res, 200, "text/html", PAGE);
     } catch (e) {
       console.error(`cards page: ${(e as Error).message}`); // (never the path: it holds the token)
       plain(req, res, 500);
     }
-  });
+  }));
 }
 
 /** Start it on 127.0.0.1 and nowhere else; a port in use is logged and the agent carries on. */

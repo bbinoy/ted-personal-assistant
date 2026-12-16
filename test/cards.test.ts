@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,7 +11,7 @@ process.env.INTAKE_BASE_URL = "https://ted.example.org/";
 const S = await import("../src/cards/store.ts");
 const L = await import("../src/cards/leitner.ts");
 const { createCardsServer } = await import("../src/modules/cards/cardtools.ts");
-const { groupConvId, convIdOfKey, layout, dataRoot } = await import("../src/core/convpaths.ts");
+const { groupConvId, convIdOfKey, layout, dataRoot, convPaths } = await import("../src/core/convpaths.ts");
 const { convDb, convDbAt, removeConvDir } = await import("../src/core/convdb.ts");
 const { instanceDb } = await import("../src/core/instancedb.ts");
 const { convDbRule } = await import("../src/heartbeat/convretention.ts");
@@ -193,7 +193,7 @@ test("the cards tool: add and list show the topics in use, a drill is due then r
   };
   let r = await call({ action: "add", cards: [{ front: "capital of Peru", back: "Lima", topic: "Capitals" }, { front: "hola", back: "hello", topic: "Spanish", learner: "Sam" }] });
   assert.match(r.text, /^Added 2 cards \(#1 #2\)\. Topics in use: Capitals \(1\); Spanish \(1\)\.$/);
-  r = await call({ action: "add", cards: [{ front: "x", back: "y", topic: "A/B/C" }] });
+  r = await call({ action: "add", cards: [{ front: "x", back: "y", topic: "A / B / C" }] });
   assert.deepEqual([r.error, /two levels/.test(r.text)], [true, true]);
   r = await call({ action: "list", learner: "Robin" });
   assert.match(r.text, /^<cards>\nTopics in use: Capitals \(1\)\.\n1 card shown\.\n#1 \(Capitals\): capital of Peru => Lima\n<\/cards>$/);
@@ -231,4 +231,54 @@ test("retention: review rows older than two years go, cards, progress and the li
   rule.run(new Date(now), { dryRun: false });
   assert.equal(db.num("SELECT COUNT(*) FROM card_reviews"), 1);
   assert.deepEqual([db.num("SELECT COUNT(*) FROM cards"), db.num("SELECT COUNT(*) FROM card_progress"), db.num("SELECT COUNT(*) FROM card_link")], [1, 1, 1]);
+});
+
+test("link: a link row lost from the instance database comes back the next time the link is asked for", () => {
+  const c = fresh();
+  const t = S.cardLink(c);
+  instanceDb().run("DELETE FROM card_links WHERE conv = ?", c);
+  assert.equal(S.resolveLink(t), undefined);
+  assert.equal(S.cardLink(c), t, "the same link");
+  assert.equal(S.resolveLink(t), c, "and it opens again");
+});
+
+test("link: a stale hash of a conversation with no database opens nothing, and a damaged instance database does not stop a forget", () => {
+  const c = fresh();
+  const t = S.cardLink(c);
+  instanceDb().run("ALTER TABLE card_links RENAME TO card_links_away");
+  const dir = convPaths(c).dir;
+  try {
+    assert.doesNotThrow(() => removeConvDir(c));
+    assert.equal(existsSync(dir), false, "the folder went all the same");
+  } finally {
+    instanceDb().run("ALTER TABLE card_links_away RENAME TO card_links");
+  }
+  assert.equal(S.resolveLink(t), undefined, "the stale row opens nothing: no database");
+});
+
+test("cards: the deck cap counts live cards, so archiving makes room", () => {
+  const c = fresh();
+  const db = convDb(c);
+  db.tx(() => {
+    for (let i = 0; i < S.LIMITS.cards; i++) db.run("INSERT INTO cards (front, back, created) VALUES (?, 'b', 1)", `f${i}`);
+  });
+  assert.throws(() => S.addCards(c, [{ front: "more", back: "b" }]), /deck is full/);
+  db.run("UPDATE cards SET archived = 5 WHERE id <= 10");
+  assert.equal(S.addCards(c, [{ front: "more", back: "b" }]).added.length, 1);
+});
+
+test("topics: only a slash with a space each side separates the levels", () => {
+  const c = fresh();
+  const r = S.addCards(c, [{ front: "a", back: "b", topic: "TCP/IP" }, { front: "c", back: "d", topic: "Networks / TCP/IP" }, { front: "e", back: "f", topic: "A /B" }]).added;
+  assert.deepEqual(r.map((x) => x.topic), ["TCP/IP", "Networks / TCP/IP", "A /B"]);
+  assert.throws(() => S.addCards(c, [{ front: "g", back: "h", topic: "A / B / C" }]), /two levels/);
+});
+
+test("topics: a rename matches the topic exactly (case-sensitive), itself and what is under it, and may drop a level", () => {
+  const c = fresh();
+  S.addCards(c, [{ front: "1", back: "a", topic: "Spanish" }, { front: "2", back: "b", topic: "Spanish / Food" }, { front: "3", back: "c", topic: "spanish" }, { front: "4", back: "d", topic: "Spanish2" }, { front: "5", back: "e", topic: "Spanish_" }]);
+  assert.equal(S.renameTopic(c, "Spanish", "Es"), 2);
+  assert.deepEqual(S.topicsIn(c).map((t) => t.topic), ["Es", "Es / Food", "spanish", "Spanish_", "Spanish2"]);
+  assert.equal(S.renameTopic(c, "Es", ""), 2, "to no topic: the sub-topic becomes a topic of its own");
+  assert.deepEqual(S.topicsIn(c).map((t) => t.topic), ["", "Food", "spanish", "Spanish_", "Spanish2"]);
 });

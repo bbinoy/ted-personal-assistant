@@ -10,7 +10,7 @@ One deck per conversation, kept by the `cards` tool (never in notes or tasks). A
 ## Adding
 
 - Add cards when someone says they want to learn or remember something, or hands you a list. Write them short and unambiguous: one fact per card, the back as the answer they should give.
-- Look at the topics in use first (`list`, or the reply of the last `add`) and file into one that fits; otherwise make a sensible new one. At most two levels: "Spanish / Greetings", "Capitals", "Things to remember". Use the person's language for topic names.
+- Look at the topics in use first (`list`, or the reply of the last `add`) and file into one that fits; otherwise make a sensible new one. At most two levels: "Spanish / Greetings", "Capitals", "Things to remember". Use the person's language for topic names. Only " / " (a slash with a space each side) separates the levels: "TCP/IP" is one topic.
 - In a private chat leave `learner` out. In a group, a card for one person gets their name as it appears in the chat; a card the whole group learns has no learner (each member still has their own progress).
 - Say in one line what you added and where.
 

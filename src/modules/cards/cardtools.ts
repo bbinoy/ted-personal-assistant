@@ -1,7 +1,7 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { Source } from "../../core/audit.ts";
-import { addCards, cardLink, CardError, dueCards, editCards, linkUrl, listCards, pageReady, renameTopic, reviewCard, statsOf, topicsIn, type Card, type CardState, type TopicCount } from "../../cards/store.ts";
+import { addCards, cardLink, CardError, dueCards, editCards, LIMITS, linkUrl, listCards, pageReady, renameTopic, reviewCard, statsOf, topicsIn, type Card, type CardState, type TopicCount } from "../../cards/store.ts";
 import { convIdOfKey } from "../../core/convpaths.ts";
 import { emitRecord } from "../../core/events.ts";
 import { fence } from "../../core/fence.ts";
@@ -31,8 +31,8 @@ export function createCardsServer(run: CardsRun) {
   const now = () => run.now?.() ?? Date.now();
   const rec = (decision: string, meta: Record<string, unknown>) => emitRecord("cards", decision, run.source, { conversation: run.key, ...meta });
 
-  const Card = z.object({ front: z.string().max(600), back: z.string().max(1200), topic: z.string().max(100).optional().describe("'Main' or 'Main / Sub' (two levels at most)"), learner: z.string().max(80).nullable().optional().describe("a member's name; omit for cards everyone learns") });
-  const Edit = z.object({ id: z.number().int().positive(), front: z.string().max(600).optional(), back: z.string().max(1200).optional(), topic: z.string().max(100).nullable().optional(), learner: z.string().max(80).nullable().optional().describe("null = everyone"), archived: z.boolean().optional() });
+  const Card = z.object({ front: z.string().max(LIMITS.front), back: z.string().max(LIMITS.back), topic: z.string().max(LIMITS.topic).optional().describe("'Main' or 'Main / Sub' (two levels at most, separated only by a slash with a space each side: 'TCP/IP' is one level)"), learner: z.string().max(LIMITS.learner).nullable().optional().describe("a member's name; omit for cards everyone learns") });
+  const Edit = z.object({ id: z.number().int().positive(), front: z.string().max(LIMITS.front).optional(), back: z.string().max(LIMITS.back).optional(), topic: z.string().max(LIMITS.topic).nullable().optional(), learner: z.string().max(LIMITS.learner).nullable().optional().describe("null = everyone"), archived: z.boolean().optional() });
 
   return createSdkMcpServer({
     name: "cards",
@@ -43,14 +43,14 @@ export function createCardsServer(run: CardsRun) {
         DESCRIPTION,
         {
           action: z.enum(["list", "add", "edit", "due", "review", "link"]),
-          learner: z.string().max(80).optional().describe("list, due, review: whose progress (omit in a private chat)"),
-          topic: z.string().max(100).optional().describe("list: only this topic and below"),
+          learner: z.string().max(LIMITS.learner).optional().describe("list, due, review: whose progress (omit in a private chat)"),
+          topic: z.string().max(LIMITS.topic).optional().describe("list: only this topic and below"),
           archived: z.boolean().optional().describe("list: include archived cards"),
-          limit: z.number().int().positive().max(200).optional().describe("list, due: at most this many (default 200 / 10 for due)"),
-          cards: z.array(Card).max(100).optional().describe("add"),
-          edits: z.array(Edit).max(500).optional().describe("edit"),
-          rename_topic: z.object({ from: z.string().max(100), to: z.string().max(100) }).optional().describe("edit: move a topic and the ones under it (renames, or merges into an existing one)"),
-          reviews: z.array(z.object({ id: z.number().int().positive(), right: z.boolean() })).max(50).optional().describe("review"),
+          limit: z.number().int().positive().max(LIMITS.list).optional().describe(`list, due: at most this many (default ${LIMITS.list} / 10 for due)`),
+          cards: z.array(Card).max(LIMITS.batch).optional().describe("add"),
+          edits: z.array(Edit).max(LIMITS.batch * 5).optional().describe("edit"),
+          rename_topic: z.object({ from: z.string().max(LIMITS.topic), to: z.string().max(LIMITS.topic) }).optional().describe("edit: move a topic and the ones under it (renames, or merges into an existing one)"),
+          reviews: z.array(z.object({ id: z.number().int().positive(), right: z.boolean() })).max(LIMITS.reviews).optional().describe("review"),
           renew: z.boolean().optional().describe("link: revoke the old link and make a new one"),
         },
         async (a) => {

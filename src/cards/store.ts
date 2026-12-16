@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { liveConvDb, peekConvDb } from "../core/convdb.ts";
-import { isConvId, type ConvId } from "../core/convpaths.ts";
+import { hasConvDb, liveConvDb, peekConvDb } from "../core/convdb.ts";
+import { convPaths, isConvId, isGroupConv, type ConvId } from "../core/convpaths.ts";
+import { messagesSince } from "../core/messages.ts";
 import type { Db } from "../core/db.ts";
 import { instanceDb } from "../core/instancedb.ts";
 import { clean, oneLine } from "../core/sanitize.ts";
@@ -13,7 +14,7 @@ import { dueAfter, nextBox, WELL_KNOWN_BOX } from "./leitner.ts";
 // A private chat has one implicit learner, '' (the empty name). The chat tool (modules/cards) and the practice page read and write the same rows, so a drill in chat and one on the page share progress.
 // Cards are archived, never deleted (the undo); the review log is append-only and kept two years (a retention rule). Days are LOCAL days of the conversation's zone, passed in by the caller.
 
-export const LIMITS = { front: 500, back: 1000, topic: 80, learner: 80, cards: 5000, batch: 100, list: 200 } as const;
+export const LIMITS = { front: 500, back: 1000, topic: 80, learner: 80, cards: 5000, batch: 100, list: 200, reviews: 50, person: 40 } as const;
 export const REVIEW_KEEP_MS = 2 * 365 * 86_400_000;
 const SOURCES = ["chat", "web"] as const;
 export type Source = (typeof SOURCES)[number];
@@ -79,9 +80,9 @@ const text = (label: string, v: string, max: number): string => {
   return t;
 };
 
-/** A topic as stored: levels split by "/", each trimmed, at most two, joined " / "; '' for none. */
+/** A topic as stored: levels split by " / " (a slash with a space each side: "TCP/IP" is one level), each trimmed, at most two, joined " / "; '' for none. */
 function cleanTopic(v: string | null | undefined): string {
-  const levels = oneLine("card topic", v ?? "", 100_000).split("/").map((s) => s.trim()).filter(Boolean);
+  const levels = oneLine("card topic", v ?? "", 100_000).trim().split(/\s+\/\s+/).map((s) => s.trim()).filter(Boolean);
   if (levels.length > 2) throw new CardError(`topic "${levels.join(" / ").slice(0, 60)}" has more than two levels: use "Main / Sub" at most.`);
   const t = levels.join(" / ");
   if (t.length > LIMITS.topic) throw new CardError(`topic is too long (${LIMITS.topic} characters at most).`);
@@ -110,7 +111,7 @@ export function addCards(conv: ConvId, cards: readonly NewCard[], now = Date.now
   if (cards.length > LIMITS.batch) throw new CardError(`At most ${LIMITS.batch} cards in one call: split it.`);
   const db = writeDb(conv);
   return db.tx(() => {
-    if (db.num("SELECT COUNT(*) FROM cards") + cards.length > LIMITS.cards) throw new CardError(`The deck is full (${LIMITS.cards} cards at most): archive cards that are no longer wanted first.`);
+    if (db.num("SELECT COUNT(*) FROM cards WHERE archived IS NULL") + cards.length > LIMITS.cards) throw new CardError(`The deck is full (${LIMITS.cards} cards at most): archive cards that are no longer wanted first.`);
     const added: Card[] = [];
     let skipped = 0;
     for (const c of cards) {
@@ -173,10 +174,10 @@ export function renameTopic(conv: ConvId, from: string, to: string): number {
   if (!a) throw new CardError("from is empty.");
   const db = writeDb(conv);
   return db.tx(() => {
-    const rows = db.all<{ id: number; topic: string }>("SELECT id, topic FROM cards WHERE topic = ? OR topic LIKE ? ESCAPE '\\'", a, `${a.replace(/[\\%_]/g, "\\$&")} / %`);
+    const rows = db.all<{ id: number; topic: string }>("SELECT id, topic FROM cards").filter((r) => inTopic(r, a)); // (exact, case-sensitive, like the lists)
     for (const r of rows) {
-      const moved = cleanTopic(b + r.topic.slice(a.length));
-      db.run("UPDATE cards SET topic = ? WHERE id = ?", moved, r.id);
+      const rest = r.topic.slice(a.length); // '' or ' / Sub'
+      db.run("UPDATE cards SET topic = ? WHERE id = ?", cleanTopic(b ? b + rest : rest.slice(3)), r.id);
     }
     return rows.length;
   });
@@ -207,7 +208,22 @@ export function topicsIn(conv: ConvId, learner?: string | null): TopicCount[] {
   return [...n].map(([topic, count]) => ({ topic, n: count })).sort((a, b) => a.topic.localeCompare(b.topic));
 }
 
-/** The names of the people with cards or progress in this conversation (never ''): the page asks "Who are you?" when there are two or more. */
+/** The names of the people in a GROUP as the chat log knows them: members write lines that start "Name (a member): ". Facts the code already keeps (core/messages.ts); no roster of its own. A private chat has none. */
+export function memberNames(conv: ConvId): string[] {
+  if (!isGroupConv(conv)) return [];
+  const names = new Set<string>();
+  for (const m of messagesSince(undefined, convPaths(conv).messages)) {
+    if (m.kind !== "member") continue;
+    const name = (/^([^:\n]{1,40}):\s/.exec(m.text)?.[1] ?? "").replace(/\s*\((?:the owner|a member)\)$/, "").trim();
+    if (name && name !== "a member") names.add(name);
+  }
+  return [...names];
+}
+
+/** Who the page can ask "Who are you?" in a group: the members the chat log knows and the people who already have cards or progress, by name. A private chat (one person) has no one to pick from: []. */
+export const pickableIn = (conv: ConvId): string[] => (isGroupConv(conv) ? [...new Set([...memberNames(conv), ...learnersOf(conv)])].sort((a, b) => a.localeCompare(b)).slice(0, 100) : []);
+
+/** The names of the people with cards or progress in this conversation (never ''). */
 export function learnersOf(conv: ConvId): string[] {
   const db = readDb(conv);
   if (!db) return [];
@@ -231,8 +247,11 @@ export function cardStates(conv: ConvId, learner: string | null | undefined, now
 }
 
 /** The cards to drill now: those due today or before, the most overdue first (a lower box first on a tie), then the new ones, oldest first. `n`: at most this many. */
-export function dueCards(conv: ConvId, learner: string | null | undefined, now: number, zone: string, n?: number): CardState[] {
-  const all = cardStates(conv, learner, now, zone).filter((c) => c.isDue);
+export const dueCards = (conv: ConvId, learner: string | null | undefined, now: number, zone: string, n?: number): CardState[] => drillOrder(cardStates(conv, learner, now, zone), n);
+
+/** The same from cards already read (`cardStates`), so a caller that has them reads once. */
+export function drillOrder(states: readonly CardState[], n?: number): CardState[] {
+  const all = states.filter((c) => c.isDue);
   const old = all.filter((c) => c.due !== undefined).sort((a, b) => (a.due! < b.due! ? -1 : a.due! > b.due! ? 1 : a.box - b.box || a.id - b.id));
   const fresh = all.filter((c) => c.due === undefined).sort((a, b) => a.created - b.created || a.id - b.id);
   return [...old, ...fresh].slice(0, n ?? LIMITS.list);
@@ -302,7 +321,10 @@ export function cardLink(conv: ConvId, o: { renew?: boolean } = {}, now = Date.n
   const db = writeDb(conv);
   const inst = instanceDb();
   const old = db.get<{ token: string }>("SELECT token FROM card_link WHERE id = 1")?.token;
-  if (old && !o.renew) return old;
+  if (old && !o.renew) {
+    inst.run("INSERT OR IGNORE INTO card_links (hash, conv, created) VALUES (?, ?, ?)", hashOf(old), conv, now); // (two databases, no shared transaction: a half-done earlier call heals here)
+    return old;
+  }
   const token = randomBytes(16).toString("base64url");
   if (old) inst.run("DELETE FROM card_links WHERE hash = ?", hashOf(old));
   db.run("INSERT INTO card_link (id, token, created) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET token = excluded.token, created = excluded.created", token, now);
@@ -314,7 +336,7 @@ export function cardLink(conv: ConvId, o: { renew?: boolean } = {}, now = Date.n
 export function resolveLink(token: string): ConvId | undefined {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return undefined;
   const conv = instanceDb().get<{ conv: string }>("SELECT conv FROM card_links WHERE hash = ?", hashOf(token))?.conv;
-  return conv !== undefined && isConvId(conv) ? conv : undefined;
+  return conv !== undefined && isConvId(conv) && hasConvDb(conv) ? conv : undefined; // (a forgotten conversation's stale hash opens nothing)
 }
 
 /** Whether the page has a public address to be linked on (INTAKE_BASE_URL); `linkUrl` is that address for a token. */
