@@ -224,7 +224,6 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.01em}
 /* ---------- done ---------- */
 .done{display:flex;flex-direction:column;gap:18px;padding-top:12px}
 .hero{text-align:center}
-.trophy{width:96px;height:96px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;font-size:48px;background:var(--cream);box-shadow:var(--shadow),0 0 0 8px rgba(255,248,236,.15);animation:pop .7s cubic-bezier(.2,1.6,.4,1) both}
 @keyframes pop{from{transform:scale(.3) rotate(-20deg);opacity:0}to{transform:none;opacity:1}}
 .hero h1{font-size:34px}
 .hero p{margin:6px 0 0;color:var(--on-soft)}
@@ -240,6 +239,32 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.01em}
 .done .stats{grid-template-columns:repeat(3,1fr);margin:0}
 .done .actions{display:grid;gap:10px}
 
+/* ---------- the pup ----------
+   Adapted from the pup "Catch" in Fetch (github.com/ionmesca/fetch, pup/scenes.html and app/play.mjs), Apache License 2.0.
+   Changed: an all-white coat, the front pose only, and its eyes also follow a tap on a touch screen. The script sets the
+   custom properties on the button that holds it; a rule reaches a part drawn through <use> only when its selector has no
+   ancestor in it, so each class stands alone. */
+.pup-defs{position:absolute;width:0;height:0;overflow:hidden}
+.pup{display:block;border:0;padding:0;background:none;cursor:pointer;flex:none;width:104px;aspect-ratio:4/3;color:var(--on);touch-action:manipulation;
+  --coat:#fff;--fur-ear:#fff;--fur-cream:#fff;--fur-cheek:#b9c4c7;--pup-line:#10172b;--ball:#ffda28;--tongue:#f29aa8}
+.pup svg{display:block;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--pup-line);stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.pup:focus-visible{outline-offset:6px;border-radius:18px}
+.pup.big{width:min(190px,52vw);margin:0 auto 6px;animation:pop .7s cubic-bezier(.2,1.6,.4,1) both}
+.fm-coat{fill:var(--coat)} .fm-ear{fill:var(--fur-ear)} .fm-cream{fill:var(--fur-cream);stroke:none} .fm-cheek{stroke:var(--fur-cheek);stroke-width:.93}
+.fm-ink{fill:var(--pup-line);stroke:none} .fm-face{stroke:var(--pup-line)} .fm-fine{stroke-width:1.25}
+.fm-tongue{fill:var(--tongue);stroke:var(--pup-line)} .fm-ring{fill:none} .fm-seam{stroke:#fff;stroke-width:1.2} .fm-blue{fill:#5396f5}
+.sc-ground{stroke-width:1.55;opacity:.35;stroke:currentColor} .sc-air{stroke:currentColor}
+.sc-seat{transform:skewX(var(--slant,0deg)) scaleY(var(--stretch,1))}
+.sc-look{transform:translate(var(--lean,0px),var(--lift,0px)) rotate(var(--turn,0deg))}
+.sc-face{transform:translate(var(--face-x,0px),var(--face-y,0px))}
+.sc-gaze{transform:translate(var(--eye-x,0px),var(--eye-y,0px));opacity:var(--awake,1)}
+.sc-smile{opacity:var(--smile,0)}
+.sc-flop-l{transform:rotate(var(--left,0deg))} .sc-flop-r{transform:rotate(var(--right,0deg))}
+.sc-tail{transform:rotate(var(--wag,0deg))}
+.sc-toy{transform:translate(var(--tx,0px),var(--ty,0px)) rotate(var(--spin,0deg));opacity:var(--toy,0)}
+.sc-mouth{opacity:var(--mouth,1)}
+.sc-joy{stroke:currentColor;opacity:var(--joy,0)}
+
 canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:50}
 .spinner{width:42px;height:42px;border-radius:50%;border:4px solid rgba(255,255,255,.2);border-top-color:var(--cream);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -254,6 +279,43 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 </style>
 </head>
 <body>
+<svg class="pup-defs" aria-hidden="true" focusable="false"><defs>
+<symbol overflow="visible" id="s-watch" viewBox="0 0 96 72">
+  <path class="sc-ground" d="M12 61.5C35 61 62 61.1 85 61.6"/>
+  <g transform="translate(48 61)">
+    <g transform="translate(12 -4.5)"><g class="sc-tail"><use href="#q-tail"/></g></g>
+    <g class="sc-seat"><use href="#q-sit"/></g>
+    <g transform="translate(0 -26)"><g class="sc-look"><g transform="translate(0 -11) scale(1.59) translate(-16 -16)" stroke-width="1.48">
+      <g transform="translate(9 10)"><g class="sc-flop-l"><g transform="translate(-9 -10)"><use href="#p-ear-l"/></g></g></g><g transform="translate(23 10)"><g class="sc-flop-r"><g transform="translate(-23 -10)"><use href="#p-ear-r"/></g></g></g><use href="#p-head"/>
+      <g class="sc-face">
+        <g class="sc-gaze"><use href="#p-eyes"/></g><use class="sc-smile" href="#p-glad"/>
+        <g class="sc-mouth"><use href="#p-mouth"/><use class="sc-smile" href="#p-tongue"/></g>
+        <use href="#p-nose"/>
+        <g transform="translate(16 23.2)"><g class="sc-toy"><use href="#p-ball" transform="translate(-16.05 -21.6)"/></g></g>
+      </g>
+    </g></g></g>
+  </g>
+  <path class="fm-fine sc-air sc-joy" d="M79 41.4q2.5 1.6 3.2 4.7M83 38q3.4 2.4 4.2 6.1"/>
+</symbol>
+<path id="q-tail" class="fm-coat" d="M-2 0Q-1-5 4-5C7-5 9-8 9-12C9-14 14-13 15-9Q19-5 15-1Q13 4 8 3Q3 6-2 3Z"/>
+<g id="q-sit">
+  <path class="fm-coat" d="M-8-21Q-17-16-16-8C-21-5-19 1-12 0L13 0C20 .5 20-6 16-8Q18-15 9-21Z"/>
+  <path class="fm-coat" d="M-9-26C-12-22-13-19-11.7-16Q-13-13-11-8C-15-3-12 1-6 .1C-3 1-.2 0 0-3.4Q1 1 6 0C13 1 15-4 11-8Q13-13 11.6-16Q13-20 9-26Z"/>
+  <path stroke-width="1.65" d="M0-3Q-.6-8 .2-12M-8.5 0l.1-2M-5 0v-1.6M5 0l-.1-1.6M8.5 0l-.1-2"/>
+  <use href="#q-knot" transform="translate(11 -23) rotate(12) scale(.8)"/>
+  <path class="fm-blue" d="M-13-27C-12-22-7-16-1-12Q0-11 1-12C7-16 12-21 13-27Z"/>
+</g>
+<g id="q-knot" class="fm-blue"><path d="M0 0Q5-7 12-1Q7 4 0 0Q6 1 5 8Q-1 7 0 0Z"/></g>
+<path id="p-ear-l" class="fm-ear" d="M9.6 10C7.2 8.7 4 11 4.1 14.1C2.5 15 1.8 17.4 2.9 19C1.5 22.8 5.2 25.8 8.3 24.5Q12.4 23.3 12.5 18L13 12Z"/>
+<path id="p-ear-r" class="fm-ear" d="M22.4 10C25 8.9 28.1 11.1 27.9 14.3C29.7 15.6 30 17.7 29.1 19.3C30.4 23.2 26.4 25.9 23.5 24.3Q19.5 23 19.5 18L19 12Z"/>
+<g id="p-head"><path class="fm-coat" stroke="none" d="M8 10C8.3 7 11 5.7 13 6.5C14.3 4 18.1 3.9 19.3 6.6C22 5.7 24.1 7.8 24.2 10L23.1 13C24.5 15 22.9 18 23.7 20C24.7 22.1 22.6 24.5 20.5 24C19.2 26.3 13 26 11.5 24C9 24.6 7.2 22.3 8.2 19.5C9.2 17 7.7 15.3 8.9 12.6Z"/><path class="fm-cream" d="M8 20.7C9.5 16.9 12.5 15.4 16.2 15.5C20.3 15.6 23.3 17.9 23.95 20.7C25 23 21 24.5 20.4 24Q16 27 11.5 24C8.3 24.7 7.5 22 8.2 20Z"/><path d="M7.9 9.9C8.3 7 11 5.7 13 6.5C14.3 4 18.1 3.9 19.3 6.6C21.7 5.7 24 7.6 24.2 10M8.1 21.3C8 22.4 9 24.6 11.5 24C12.8 25.9 15 25.4 16 25.2C17.9 25.9 19.4 25 20.5 24C22.7 24.5 24.3 22.4 23.9 21.3"/><path class="fm-cheek" d="M9.8 12Q8 14 8.8 16.5Q9.2 18 8 20.7M22.2 12.1C24.9 15.1 22 16.8 23.95 20.7"/></g>
+<path id="p-eyes" class="fm-ink" d="M11 13.9C11 12.1 13.8 12.2 13.6 14.1C13.5 15.7 10.9 15.7 11 13.9ZM18.4 14C18.3 12.4 21 12 21.1 13.9C21.2 15.7 18.4 15.9 18.4 14Z"/>
+<path id="p-glad" class="fm-fine fm-face" d="M10.9 14.4C11.1 12.7 13.2 12.6 13.7 14.2M18.3 14.1C18.9 12.6 20.7 12.8 21.1 14.3"/>
+<path id="p-mouth" class="fm-face" stroke-width="1.08" d="M16 19.1L16 19.92M13.1 19.9C13.6 21.48 15.4 21.12 16 19.92C16.58 21.26 18.36 21.42 18.97 19.9"/>
+<path id="p-tongue" class="fm-tongue" stroke-width="1" d="M14.2 20.9Q16 19.5 17.85 20.9C17.7 24.65 14.1 24.4 14.2 20.9Z"/>
+<path id="p-nose" class="fm-ink" d="M13.55 17.4C13.47 15.45 18.4 15.38 18.46 17.26C18.5 18.4 17.08 19.55 16 19.56C14.96 19.56 13.59 18.42 13.55 17.4Z"/>
+<g id="p-ball"><path fill="var(--ball)" stroke="none" d="M16 18.3C20.6 18.2 20.6 24.86 16.2 24.92C11.6 25.02 11.6 18.4 16 18.3Z"/><path class="fm-seam" d="M12.95 20C15.45 19.65 14.86 23.58 19 22.8"/><path class="fm-ring" d="M16 18.3C20.6 18.2 20.6 24.86 16.2 24.92C11.6 25.02 11.6 18.4 16 18.3Z"/></g>
+</defs></svg>
 <main id="app" aria-live="polite"></main>
 <script>
 (() => {
@@ -357,6 +419,76 @@ function art(cls) { // three fanned cards, static
     '<path d="M92 20l3 6 6 3-6 3-3 6-3-6-6-3 6-3z" fill="#f5c45e"/><circle cx="24" cy="34" r="4" fill="#f27a62"/>';
   return s;
 }
+/* ---------- the pup (adapted from Fetch's Catch, app/play.mjs, Apache-2.0) ----------
+   It watches the pointer (or the last tap), and a press makes it toss its ball and catch it. It moves only by custom
+   properties on its button, which the drawing's rules read through the <use>. Reduced motion keeps it still. */
+const PUP = (() => {
+  const sin = x => Math.sin(x * Math.PI), unit = x => clamp(x, -1, 1);
+  const LENGTH = { play: 850, cheer: 1050 };
+  let pointer = null, frame = 0, action = null, x = 0, y = 0, previous = 0;
+  const visible = () => { const n = app.querySelector('.pup'); return n && n.getClientRects().length ? n : null; };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  function react(which, node = visible()) {
+    if (!node || reduced.matches) return;
+    if (which === 'play' && action && action.which === 'play' && action.node === node) { action.reverse = !action.reverse; schedule(); return; }
+    const box = node.getBoundingClientRect();
+    action = { node, which, at: performance.now(), elapsed: 0, length: LENGTH[which], side: pointer && pointer.x < box.left + box.width / 2 ? -1 : 1 };
+    schedule();
+  }
+  function draw(now) {
+    frame = 0;
+    const node = visible();
+    if (action && action.node !== node) action = null;
+    if (action) {
+      action.elapsed += Math.max(0, now - action.at) * (action.reverse ? -1 : 1);
+      action.at = now;
+      if (action.elapsed >= action.length || (action.reverse && action.elapsed <= 0)) action = null;
+    }
+    if (!node) { x = y = 0; return; }
+    const box = node.getBoundingClientRect(), cx = box.left + box.width * 0.5, cy = box.top + box.height * 0.35;
+    const still = reduced.matches;
+    const dx = pointer && !still ? unit((pointer.x - cx) / box.width) : 0, dy = pointer && !still ? unit((pointer.y - cy) / box.height) : 0;
+    const ease = 1 - Math.exp(-Math.min(now - previous, 32) / 65);
+    previous = now; x += (dx - x) * ease; y += (dy - y) * ease;
+    const which = action && action.which, t = action ? action.elapsed / action.length : 0, moving = !!action && !still;
+    const glad = node.dataset.glad === '1';
+    const grin = action ? which === 'cheer' || (which === 'play' && t > 0.68) : glad;
+    let tx = 0, ty = 0, spin = 0; // the throw: out to the side the pointer is not on, and back into the mouth
+    if (moving && which === 'play') { const u = Math.min(1, t / 0.8); tx = action.side * 18 * sin(u); ty = -4 * 19 * u * (1 - u); spin = 360 * u; }
+    const follow = moving && which === 'play' ? Math.min(1, Math.max(0, (0.84 - t) * 7), t * 10) : 0;
+    const gx = still ? 0 : follow * unit(tx / 12) + (1 - follow) * x, gy = still ? 0 : follow * unit(ty / 15) + (1 - follow) * y;
+    const lift = moving ? -3 * sin(t) + 1.6 * sin(t * 4) : 0;
+    const wag = moving ? sin(t * 9) * sin(t) : 0;
+    const ball = moving && which === 'play' && t < 0.8;
+    const height = lift + gy * 1.4; // the shoulders move with the base of the neck; the front paws stay down
+    const vars = {
+      lean: 1.6 * gx + 'px', lift: height + 'px', stretch: 1 - height / 24, slant: -4 * gx + 'deg', turn: 10 * gx + 6 * wag + 'deg',
+      'face-x': 0.5 * gx + 'px', 'face-y': 0.48 * gy + 'px', 'eye-x': 0.5 * gx + 'px', 'eye-y': 0.5 * gy + 'px',
+      left: Math.max(0, -gx * 14 - 20 * wag) + 'deg', right: -Math.max(0, gx * 14 - 20 * wag) + 'deg', wag: 24 * wag + 'deg',
+      joy: (glad ? 0.4 : 0) + (moving ? 0.55 * sin(t) : 0), smile: +!!grin, awake: +!grin, toy: +ball,
+      mouth: +(!ball || Math.abs(tx) + Math.abs(ty) > 4), tx: tx + 'px', ty: ty + 'px', spin: spin + 'deg',
+    };
+    for (const k of Object.keys(vars)) if (node.style.getPropertyValue('--' + k) !== String(vars[k])) node.style.setProperty('--' + k, vars[k]);
+    if (action || Math.abs(dx - x) + Math.abs(dy - y) > 0.003) schedule();
+  }
+  const look = e => { if (reduced.matches) return; pointer = { x: e.clientX, y: e.clientY }; schedule(); };
+  document.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') look(e); }, { passive: true });
+  document.addEventListener('pointerdown', look, { passive: true }); // on a phone it looks where you tap
+  document.documentElement.addEventListener('pointerleave', () => { pointer = null; schedule(); });
+  if (reduced.addEventListener) reduced.addEventListener('change', () => { pointer = action = null; x = y = 0; schedule(); });
+  /** A pup button. glad: smiling, for a good round. */
+  function el(opts) {
+    const o = opts || {};
+    const b = h('button', { class: 'pup' + (o.big ? ' big' : ''), type: 'button', 'aria-label': 'Throw the ball for the pup', onclick: () => react('play', b) });
+    if (o.glad) b.dataset.glad = '1';
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 96 72'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false');
+    s.innerHTML = '<use href="#s-watch"/>'; // static markup only
+    b.append(s);
+    return b;
+  }
+  return { el, react, schedule };
+})();
 const SHADES = ['#0f766e', '#0e7490', '#13806f', '#1f8a70', '#2a9d8f', '#0b5e66', '#178a8a'];
 function avatar(name, cls) {
   let n = 7;
@@ -371,6 +503,7 @@ function show(el, name) {
   app.replaceChildren(el);
   window.scrollTo(0, 0);
   fitAll(app);
+  PUP.schedule();
 }
 
 /* ---------- card helpers ---------- */
@@ -526,7 +659,8 @@ function showHome() {
     h('div', { class: 'hello' },
       h('h1', null, name ? greeting() + ', ' + name : greeting() + '!'),
       h('p', null, !cards.length ? 'Let’s get some cards in.' : due ? plural(due, 'card') + ' waiting for you' : 'Nothing due right now'),
-      multi && name ? h('button', { class: 'link', type: 'button', onclick: switchLearner }, 'Not ' + name + '? Switch') : null));
+      multi && name ? h('button', { class: 'link', type: 'button', onclick: switchLearner }, 'Not ' + name + '? Switch') : null),
+    PUP.el());
 
   if (!cards.length) {
     show(h('section', null, top, h('div', { class: 'empty' }, art('art'),
@@ -612,7 +746,7 @@ function showBrowse(name) {
 
 function showCaughtUp(scope) {
   const target = scope ? scope.pile : (piles(S.data.cards)[0] || {}).name;
-  show(h('section', { class: 'msg' }, h('div', { class: 'emoji', 'aria-hidden': 'true' }, '🌿'),
+  show(h('section', { class: 'msg' }, PUP.el({ big: true, glad: true }),
     h('h1', null, 'All caught up'),
     h('p', null, scope ? 'Nothing due or new in ' + (scope.sub && scope.sub !== 'All' ? scope.sub : scope.pile) + ' right now. Have a browse, or come back tomorrow.' : 'Nothing due and nothing new right now. Come back tomorrow, or have a browse.'),
     h('div', { class: 'actions' },
@@ -796,13 +930,14 @@ function showDone(s) {
   const sub = k === n ? (n === 1 ? 'Spot on!' : 'A perfect round!') : k >= n / 2 ? 'Nice work. The rest will come back soon.' : 'Good practice. These will come back soon.';
   S.session = null;
   show(h('section', { class: 'done' },
-    h('div', { class: 'hero' }, h('div', { class: 'trophy', 'aria-hidden': 'true' }, k === n ? '🏆' : k ? '🎉' : '🌱'),
+    h('div', { class: 'hero' }, PUP.el({ big: true, glad: k > 0 }),
       h('h1', null, k + ' of ' + n + ' known'), h('p', null, sub)),
     statBox, listBox, err,
     h('div', { class: 'actions' }, more,
       h('button', { class: 'btn glass big', type: 'button', onclick: goHome }, icon('home'), 'Home'))), 'done');
   renderBody();
   celebrate(k / Math.max(1, n));
+  if (k) setTimeout(() => PUP.react(k === n ? 'cheer' : 'play'), 450);
   S.refreshing = null;
   refreshAfter(s);
 }
