@@ -113,7 +113,7 @@ export async function runWarmOrCold(conv: Who, o: RunOptions, r: Resume, input: 
         c.signal.addEventListener("abort", () => q.close(), { once: true });
         return q;
       };
-      return consume(warm ? firstWarm(onWarm, () => cold(c.controller), (e) => console.error(`${label}: warm process failed, starting normally:`, e.message)) : cold(c.controller), o, r.previousCost);
+      return consume(warm ? firstWarm(onWarm, () => cold(c.controller), (e) => console.error(`${label}: warm process failed, starting normally:`, e.message)) : cold(c.controller), o, r.previousCost, c.touch);
     }, undefined, o.sessionConv);
   } catch (e) {
     if ((e instanceof RunTimeout || e instanceof RunStopped) && slot?.holder === conv.key) slot.drop(); // after an abort the conversation gets no spare built meanwhile

@@ -24,7 +24,7 @@ import { voiceOption } from "./voicereply.ts";
 import type { Quote } from "@ted-assistant/messenger";
 import { LIMITS, oneLine } from "../core/sanitize.ts";
 import { OWNER, settings } from "../core/settings.ts";
-import { actedNote, lateWhy, type LateWhy } from "./replay.ts";
+import { actedNote, lateWhy, mayHave, type LateWhy } from "./replay.ts";
 
 // Group chats. In its own Signal account the assistant can be added to a group. There it is a friendly
 // participant: every message is judged (cheaply, see gate below) and it speaks when it makes sense, always
@@ -47,7 +47,7 @@ export function speaker(m: { fromName?: string; isOwner: boolean }): string {
   return name ? `${name} (a member)` : "a member";
 }
 
-export const lateNote = (why: LateWhy = "restart"): string => `These messages were written ${lateWhy(why)} and never got their turn. If you answer, say briefly that you are answering late. Before you act, check whether it was already done (the calendar, the mail, your notes): ${why === "limit" ? "the limit may have cut it short" : "the restart may have come after part of it"}.`;
+export const lateNote = (why: LateWhy = "restart"): string => `These messages were written ${lateWhy(why)} and never got their turn. If you answer, say briefly that you are answering late. Before you act, check whether it was already done (the calendar, the mail, your notes): ${mayHave(why)}.`;
 
 // Pure: the prompt. The group's lines (which end with the new message) are fenced as data. `resumed`: the session
 // already holds the conversation up to its last turn, so these are only the messages members wrote since, which
@@ -304,6 +304,8 @@ export function createGroupAnswering(deps: Pick<PipelineDeps, "group" | "record"
         threadUnder: live?.quote,
         voiceIn: !!live?.voice,
         announce: !!go.asked,
+        late: items.some((x) => x.late),
+        stamps: real.map((x) => x.timestamp),
       })
       .finally(() => {
         scope.end();

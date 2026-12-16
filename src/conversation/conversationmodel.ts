@@ -125,6 +125,8 @@ export interface Turn {
   threadUnder?: Quote; // what a threaded answer quotes
   hadQuote?: boolean; // the message was itself a reply: thread the answer
   announce: boolean; // somebody is waiting: a failure is explained to them
+  stamps?: number[]; // the timestamps of the lines this turn answers: if it times out they are replayed once (replay.ts)
+  late?: boolean; // the turn is itself a replay (replay.ts): if it fails it is not replayed again
   reaction?: boolean; // the turn answers a reaction: no typing, no status icons, no apology
   background?: boolean; // nobody wrote: a wake-up (wake.ts). Like a reaction, no typing, icons or apology; the answer is still compacted after
   voiceIn?: boolean; // the message answered is a voice note: a spoken reply is likely, so the voice server is started now (delivery.ts)

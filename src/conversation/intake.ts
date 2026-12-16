@@ -214,6 +214,8 @@ export function createIntake(deps: PipelineDeps, queue: Queue, delivery: Deliver
       hadQuote: ms.some((x) => x.quote),
       voiceIn: ms.some((x) => x.voice),
       announce: true,
+      late: late.length > 0,
+      stamps: ms.map((x) => x.timestamp),
       timing: b.timing,
     });
   }

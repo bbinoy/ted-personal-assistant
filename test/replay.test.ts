@@ -4,9 +4,11 @@ import { createPipeline, group, owner, type Conversation, type Incoming } from "
 import { createOutbound } from "../src/conversation/outbound.ts";
 import { lateNote } from "../src/conversation/group.ts";
 import { actedNote, replayAfterLimit, replayPrompt, replayUnanswered, unansweredSince } from "../src/conversation/replay.ts";
+import { RunSlept, RunTimeout } from "../src/run/ceiling.ts";
 import { settings } from "../src/core/settings.ts";
 import type { AuditEntry } from "../src/core/audit.ts";
 import { recordMessage, type Sent } from "../src/core/messages.ts";
+import { RateLimitError } from "../src/tenants/errors.ts";
 import { FULL_CAPABILITIES } from "@ted-assistant/messenger/testing";
 
 // Replay and the one intake: what a restart lost is put through the same chain as a new message (intake.ts), in every kind of conversation.
@@ -27,7 +29,7 @@ const settle = async () => {
 };
 
 // A real pipeline over a fake messenger. `log` is what the conversation's log says; the gate and the runs are fakes that count themselves.
-function rig(over: { gate?: () => Promise<typeof act | { act: false; delaySeconds: number; nextCheckMinutes: number }>; approval?: "none" | "approved" } = {}) {
+function rig(over: { fail?: (n: number) => Error | undefined; gate?: () => Promise<typeof act | { act: false; delaySeconds: number; nextCheckMinutes: number }>; approval?: "none" | "approved" } = {}) {
   const sent: string[] = [];
   const records: { kind: string; text: string; extra?: unknown }[] = [];
   const gates: number[] = [];
@@ -40,7 +42,13 @@ function rig(over: { gate?: () => Promise<typeof act | { act: false; delaySecond
     messenger,
     out: createOutbound(messenger, (k, t, text, g) => record(g, k, t, text)),
     record,
-    run: async (conv, prompt) => (steps.push("turn"), privateRuns.push({ conv: conv.key, prompt }), { text: "done" }),
+    run: async (conv, prompt) => {
+      steps.push("turn");
+      privateRuns.push({ conv: conv.key, prompt });
+      const bad = over.fail?.(privateRuns.length);
+      if (bad) throw bad;
+      return { text: "done" };
+    },
     picture: async () => assert.fail("no picture"),
     document: async () => assert.fail("no document"),
     transcript: async () => assert.fail("no voice"),
@@ -53,7 +61,13 @@ function rig(over: { gate?: () => Promise<typeof act | { act: false; delaySecond
       context: () => ({ lines: [] }),
       warm: () => {},
       gate: async () => (gates.push(1), (await over.gate?.()) ?? act),
-      run: async (build) => (steps.push("turn"), groupRuns.push(build().prompt), "Back now"),
+      run: async (build) => {
+        steps.push("turn");
+        groupRuns.push(build().prompt);
+        const bad = over.fail?.(groupRuns.length);
+        if (bad) throw bad;
+        return "Back now";
+      },
     },
     wait: async () => {},
   });
@@ -289,4 +303,73 @@ test("replayAfterLimit reads the log after the turn that ended the limit has ans
   await running;
   await settle();
   assert.equal(r.privateRuns.length, 0, "answered already: not twice");
+});
+
+// ---- a turn that ends early (the ceiling, a sleep) is replayed once ----
+
+const logLine = (conv: Conversation, kind: Sent["kind"], text: string, ts: number, extra: object = {}) => recordMessage(kind, ts, text, new Date(ts), conv.logFile, extra);
+
+test("a chat turn that timed out says nothing and is replayed once, in every kind of conversation", async () => {
+  for (const conv of [owner(), tenantLike(), group(GID)]) {
+    const r = rig({ fail: (n) => (n === 1 ? new RunTimeout(60_000) : undefined) });
+    const ts = Date.now() - 60_000;
+    if (conv.direct) logLine(conv, "owner", "put dinner in my calendar", ts, { by: OWNER });
+    else logLine(conv, "member", "Eve (a member): @Ted put the game in the calendar", ts, { by: EVE, addressed: true });
+    await r.pipeline.handleIncoming(conv, say(conv, "x", { timestamp: ts, text: "put dinner in my calendar" }));
+    await settle();
+    const runs = conv.direct ? r.privateRuns.map((x) => x.prompt) : r.groupRuns;
+    assert.equal(runs.length, 2, `${conv.kind}: the replay ran once, not twice`);
+    assert.match(runs[1]!, /while your previous attempt stopped before it finished/, conv.kind);
+    assert.ok(r.sent.every((s) => !/Something went wrong/.test(s)), `${conv.kind}: no note before the replay`);
+  }
+});
+
+test("a replay that fails again is not replayed; it ends with the short failure note", async () => {
+  const r = rig({ fail: () => new RunSlept() });
+  const o = owner();
+  const ts = Date.now() - 60_000;
+  logLine(o, "owner", "book the dentist", ts, { by: OWNER });
+  await r.pipeline.handleIncoming(o, say(o, "book the dentist", { timestamp: ts }));
+  await settle();
+  assert.equal(r.privateRuns.length, 2, "one turn and one replay");
+  assert.deepEqual(r.sent, ["⚠️ Something went wrong, try again."], "nothing before the replay; the short note once the replay fails");
+});
+
+test("a usage limit keeps its own path: no replay at once, the limit notice is said", async () => {
+  const r = rig({ fail: () => new RateLimitError("rate_limit") });
+  const o = owner();
+  await r.pipeline.handleIncoming(o, say(o, "add milk"));
+  await settle();
+  assert.equal(r.privateRuns.length, 1);
+  assert.equal(r.records.at(-1)!.kind, "limit");
+});
+
+test("replayPrompt and lateNote say the earlier attempt stopped", () => {
+  assert.match(replayPrompt([{ at: "x", text: "y" }], true, "failed"), /while your previous attempt stopped before it finished[\s\S]*earlier attempt may have done part[\s\S]*do not redo those steps/);
+  assert.match(lateNote("failed"), /previous attempt stopped/);
+});
+
+test("a turn that sent a progress line and then timed out has its own lines replayed once", async () => {
+  const o = owner();
+  const ts = Date.now() - 60_000;
+  logLine(o, "owner", "put dinner in my calendar", ts, { by: OWNER });
+  const r = rig({ fail: (n) => { if (n !== 1) return undefined; logLine(o, "chat", "On it, digging in now", Date.now()); return new RunTimeout(60_000); } }); // (the send tool's line is logged as an answer)
+  const silence = console.log;
+  console.log = () => {};
+  try {
+    await r.pipeline.handleIncoming(o, say(o, "put dinner in my calendar", { timestamp: ts }));
+    await settle();
+  } finally {
+    console.log = silence;
+  }
+  assert.equal(r.privateRuns.length, 2, "replayed once although the log shows an answer after the line");
+  assert.match(r.privateRuns[1]!.prompt, /previous attempt stopped[\s\S]*put dinner in my calendar/);
+});
+
+test("a timed-out turn with no line to replay ends with the short failure note, not silence", async () => {
+  const r = rig({ fail: () => new RunTimeout(60_000) });
+  const o = owner();
+  await r.pipeline.handleIncoming(o, say(o, "x", { timestamp: 4242 })); // (the log has no such line)
+  await settle();
+  assert.deepEqual([r.privateRuns.length, r.sent], [1, ["⚠️ Something went wrong, try again."]]);
 });
