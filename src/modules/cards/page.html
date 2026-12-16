@@ -104,7 +104,6 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .stat+.stat{border-left:1px solid var(--glass-line)}
 .stat b{display:block;font-family:var(--round);font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
 .stat span{display:block;font-size:11.5px;color:var(--on-soft);line-height:1.25;margin-top:3px}
-.stat small{display:block;font-size:11px;color:var(--gold);margin-top:2px;font-weight:600}
 .panel{background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line);border-radius:26px;padding:16px;margin-bottom:26px}
 .panel .meta{text-align:center;color:var(--on-soft);font-size:14px;margin:10px 0 4px}
 .caught{display:flex;gap:12px;align-items:center;margin:0 0 14px;padding:2px 4px}
@@ -630,12 +629,12 @@ function greeting() {
 function statTiles(st, which) {
   const all = {
     streak: [num(st.dayStreak), '🔥 day streak'],
-    words: [num(st.total), 'words', num(st.wellKnown) + ' well known'],
+    words: [num(st.total), 'words'],
     row: [num(st.rightStreak), 'right in a row'],
     today: [num(st.today), 'practised today'],
   };
   return h('div', { class: 'stats' }, which.map(k => h('div', { class: 'stat' },
-    h('b', null, all[k][0]), h('span', null, all[k][1]), all[k][2] ? h('small', null, all[k][2]) : null)));
+    h('b', null, all[k][0]), h('span', null, all[k][1]))));
 }
 
 function showHome() {
