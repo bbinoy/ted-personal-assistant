@@ -29,15 +29,14 @@ test("leitner: right moves up one box and stops at 5, wrong goes back to 1, the 
   assert.deepEqual([1, 2, 3, 4, 5].map((b) => L.dueAfter("2026-05-12", b)), ["2026-05-13", "2026-05-15", "2026-05-19", "2026-05-26", "2026-06-11"]);
 });
 
-test("cards: add files cards into topics (two levels at most), skips a card that is already there, and lists the topics in use", () => {
+test("cards: add files cards into topics, skips a card that is already there, and lists the topics in use", () => {
   const c = fresh();
-  const r = S.addCards(c, [{ front: "hola", back: "hello", topic: "Spanish /  Greetings" }, { front: "capital of Peru", back: "Lima", topic: "Capitals" }, { front: "adios", back: "goodbye", topic: "Spanish / Greetings", learner: "Sam" }], NOON);
+  const r = S.addCards(c, [{ front: "hola", back: "hello", topic: " Spanish  words " }, { front: "capital of Peru", back: "Lima", topic: "Capitals" }, { front: "adios", back: "goodbye", topic: "Spanish words", learner: "Sam" }], NOON);
   assert.equal(r.added.length, 3);
-  assert.equal(r.added[0]!.topic, "Spanish / Greetings");
-  assert.equal(S.addCards(c, [{ front: "hola", back: "hi", topic: "Spanish / Greetings" }], NOON).skipped, 1);
-  assert.deepEqual(S.topicsIn(c), [{ topic: "Capitals", n: 1 }, { topic: "Spanish / Greetings", n: 2 }]);
-  assert.deepEqual(S.listCards(c, { topic: "Spanish" }).map((x) => x.front), ["hola", "adios"], "a topic includes the ones under it");
-  assert.throws(() => S.addCards(c, [{ front: "a", back: "b", topic: "A / B / C" }]), /two levels/);
+  assert.equal(r.added[0]!.topic, "Spanish words", "spaces collapsed");
+  assert.equal(S.addCards(c, [{ front: "hola", back: "hi", topic: "Spanish words" }], NOON).skipped, 1);
+  assert.deepEqual(S.topicsIn(c), [{ topic: "Capitals", n: 1 }, { topic: "Spanish words", n: 2 }]);
+  assert.deepEqual(S.listCards(c, { topic: "Spanish words" }).map((x) => x.front), ["hola", "adios"]);
   assert.throws(() => S.addCards(c, [{ front: " ", back: "b" }]), /front is empty/);
   assert.throws(() => S.addCards(c, [{ front: "ab ".repeat(200), back: "b" }]), /too long/);
 });
@@ -53,23 +52,14 @@ test("cards: the deck has a cap", () => {
 
 test("cards: edit changes fields in a batch, archives and brings back, renames and merges topics, and reports a card that is not there", () => {
   const c = fresh();
-  const [a, b, d] = S.addCards(c, [{ front: "1", back: "uno", topic: "Spanish / Numbers" }, { front: "2", back: "dos", topic: "Spanish / Numbers" }, { front: "x", back: "y", topic: "Spanish" }]).added;
+  const [a, b, d] = S.addCards(c, [{ front: "1", back: "uno", topic: "Numbers" }, { front: "2", back: "dos", topic: "Numbers" }, { front: "x", back: "y", topic: "Spanish" }]).added;
   assert.deepEqual(S.editCards(c, [{ id: a!.id, back: "uno!" }, { id: b!.id, archived: true }, { id: 999, back: "z" }]), { changed: 2, missing: [999] });
   assert.deepEqual(S.listCards(c).map((x) => x.id), [a!.id, d!.id], "archived cards are not listed");
   assert.deepEqual(S.listCards(c, { archived: true }).map((x) => x.id), [a!.id, b!.id, d!.id]);
   S.editCards(c, [{ id: b!.id, archived: false }]);
   assert.equal(S.listCards(c).length, 3);
-  assert.equal(S.renameTopic(c, "Spanish", "Hispanic"), 3, "the topic and what is under it");
-  assert.deepEqual(S.topicsIn(c), [{ topic: "Hispanic", n: 1 }, { topic: "Hispanic / Numbers", n: 2 }]);
-});
-
-test("cards: a rename that would make a third level is refused and changes nothing", () => {
-  const c = fresh();
-  S.addCards(c, [{ front: "1", back: "uno", topic: "Spanish / Numbers" }]);
-  assert.throws(() => S.renameTopic(c, "Spanish", "Languages / Spanish"), /two levels/);
-  assert.deepEqual(S.topicsIn(c), [{ topic: "Spanish / Numbers", n: 1 }]);
-  assert.equal(S.renameTopic(c, "Spanish / Numbers", "Numbers"), 1);
-  assert.equal(S.renameTopic(c, "Numbers", "Spanish"), 1, "a merge into another topic");
+  assert.equal(S.renameTopic(c, "Numbers", "Spanish"), 2, "a merge into another topic, archived cards too");
+  assert.deepEqual(S.topicsIn(c), [{ topic: "Spanish", n: 3 }]);
 });
 
 test("review: a new card starts at box 0; right goes up, wrong goes back; the due day is the conversation's local day plus the interval", () => {
@@ -193,8 +183,6 @@ test("the cards tool: add and list show the topics in use, a drill is due then r
   };
   let r = await call({ action: "add", cards: [{ front: "capital of Peru", back: "Lima", topic: "Capitals" }, { front: "hola", back: "hello", topic: "Spanish", learner: "Sam" }] });
   assert.match(r.text, /^Added 2 cards \(#1 #2\)\. Topics in use: Capitals \(1\); Spanish \(1\)\.$/);
-  r = await call({ action: "add", cards: [{ front: "x", back: "y", topic: "A / B / C" }] });
-  assert.deepEqual([r.error, /two levels/.test(r.text)], [true, true]);
   r = await call({ action: "list", learner: "Robin" });
   assert.match(r.text, /^<cards>\nTopics in use: Capitals \(1\)\.\n1 card shown\.\n#1 \(Capitals\): capital of Peru => Lima\n<\/cards>$/);
   r = await call({ action: "due", learner: "Sam" });
@@ -267,18 +255,11 @@ test("cards: the deck cap counts live cards, so archiving makes room", () => {
   assert.equal(S.addCards(c, [{ front: "more", back: "b" }]).added.length, 1);
 });
 
-test("topics: only a slash with a space each side separates the levels", () => {
+test("topics: a rename matches the topic exactly (case-sensitive) and may clear it", () => {
   const c = fresh();
-  const r = S.addCards(c, [{ front: "a", back: "b", topic: "TCP/IP" }, { front: "c", back: "d", topic: "Networks / TCP/IP" }, { front: "e", back: "f", topic: "A /B" }]).added;
-  assert.deepEqual(r.map((x) => x.topic), ["TCP/IP", "Networks / TCP/IP", "A /B"]);
-  assert.throws(() => S.addCards(c, [{ front: "g", back: "h", topic: "A / B / C" }]), /two levels/);
-});
-
-test("topics: a rename matches the topic exactly (case-sensitive), itself and what is under it, and may drop a level", () => {
-  const c = fresh();
-  S.addCards(c, [{ front: "1", back: "a", topic: "Spanish" }, { front: "2", back: "b", topic: "Spanish / Food" }, { front: "3", back: "c", topic: "spanish" }, { front: "4", back: "d", topic: "Spanish2" }, { front: "5", back: "e", topic: "Spanish_" }]);
-  assert.equal(S.renameTopic(c, "Spanish", "Es"), 2);
-  assert.deepEqual(S.topicsIn(c).map((t) => t.topic), ["Es", "Es / Food", "spanish", "Spanish_", "Spanish2"]);
-  assert.equal(S.renameTopic(c, "Es", ""), 2, "to no topic: the sub-topic becomes a topic of its own");
-  assert.deepEqual(S.topicsIn(c).map((t) => t.topic), ["", "Food", "spanish", "Spanish_", "Spanish2"]);
+  S.addCards(c, [{ front: "1", back: "a", topic: "Spanish" }, { front: "2", back: "b", topic: "Spanish / Food" }, { front: "3", back: "c", topic: "spanish" }, { front: "4", back: "d", topic: "Spanish2" }]);
+  assert.equal(S.renameTopic(c, "Spanish", "Es"), 1);
+  assert.deepEqual(S.topicsIn(c).map((t) => t.topic), ["Es", "spanish", "Spanish / Food", "Spanish2"]);
+  assert.equal(S.renameTopic(c, "Es", ""), 1, "to no topic");
+  assert.deepEqual(S.topicsIn(c).map((t) => t.topic), ["", "spanish", "Spanish / Food", "Spanish2"]);
 });

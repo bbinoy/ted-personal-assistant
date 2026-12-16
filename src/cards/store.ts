@@ -11,7 +11,7 @@ import { localOf, todayIn, addDays } from "../tasks/when.ts";
 import { dueAfter, nextBox, WELL_KNOWN_BOX } from "./leitner.ts";
 
 // The learning cards of ONE conversation (docs/ARCHITECTURE.md "Learning cards"): a deck in its assistant.db, a card is any fact (front, back). The model files cards into topics it chooses
-// (a path of up to two levels, "Spanish / Greetings"). Progress is per learner: a card with learner NULL is everyone's in the conversation, each with their own box; a card with a name is that person's.
+// (one level: "Spanish", "Capitals"). Progress is per learner: a card with learner NULL is everyone's in the conversation, each with their own box; a card with a name is that person's.
 // A private chat has one implicit learner, '' (the empty name). The chat tool (modules/cards) and the practice page read and write the same rows, so a drill in chat and one on the page share progress.
 // Cards are archived, never deleted (the undo); the review log is append-only and kept two years (a retention rule). Days are LOCAL days of the conversation's zone, passed in by the caller.
 
@@ -81,11 +81,9 @@ const text = (label: string, v: string, max: number): string => {
   return t;
 };
 
-/** A topic as stored: levels split by " / " (a slash with a space each side: "TCP/IP" is one level), each trimmed, at most two, joined " / "; '' for none. */
+/** A topic as stored: one line, spaces collapsed; '' for none. */
 function cleanTopic(v: string | null | undefined): string {
-  const levels = oneLine("card topic", v ?? "", 100_000).trim().split(/\s+\/\s+/).map((s) => s.trim()).filter(Boolean);
-  if (levels.length > 2) throw new CardError(`topic "${levels.join(" / ").slice(0, 60)}" has more than two levels: use "Main / Sub" at most.`);
-  const t = levels.join(" / ");
+  const t = oneLine("card topic", v ?? "", 100_000).replace(/\s+/g, " ").trim();
   if (t.length > LIMITS.topic) throw new CardError(`topic is too long (${LIMITS.topic} characters at most).`);
   return t;
 }
@@ -168,30 +166,19 @@ export function editCards(conv: ConvId, edits: readonly CardEdit[], now = Date.n
   });
 }
 
-/** Renames a topic, or merges it into another: the topic `from` and the topics under it ("Spanish" also moves "Spanish / Food") now start with `to`. Archived cards move too. Returns the cards moved. */
+/** Renames a topic, or merges it into another (exact and case-sensitive, like the lists). Archived cards move too. Returns the cards moved. */
 export function renameTopic(conv: ConvId, from: string, to: string): number {
   const a = cleanTopic(from);
-  const b = cleanTopic(to);
   if (!a) throw new CardError("from is empty.");
-  const db = writeDb(conv);
-  return db.tx(() => {
-    const rows = db.all<{ id: number; topic: string }>("SELECT id, topic FROM cards").filter((r) => inTopic(r, a)); // (exact, case-sensitive, like the lists)
-    for (const r of rows) {
-      const rest = r.topic.slice(a.length); // '' or ' / Sub'
-      db.run("UPDATE cards SET topic = ? WHERE id = ?", cleanTopic(b ? b + rest : rest.slice(3)), r.id);
-    }
-    return rows.length;
-  });
+  return writeDb(conv).run("UPDATE cards SET topic = ? WHERE topic = ?", cleanTopic(to), a).changes;
 }
 
 export interface Filter {
-  topic?: string; // this topic and the ones under it
+  topic?: string; // only this topic
   learner?: string | null; // cards this learner sees (their own and the shared ones); absent: every card
   archived?: boolean; // true: archived ones too
   limit?: number;
 }
-
-const inTopic = (c: { topic: string }, topic: string): boolean => c.topic === topic || c.topic.startsWith(`${topic} / `);
 
 /** The cards, oldest first. */
 export function listCards(conv: ConvId, f: Filter = {}): Card[] {
@@ -199,7 +186,7 @@ export function listCards(conv: ConvId, f: Filter = {}): Card[] {
   if (!db) return [];
   const topic = f.topic === undefined ? undefined : cleanTopic(f.topic);
   const cards = db.all<Row>(`SELECT * FROM cards ${f.archived ? "" : "WHERE archived IS NULL"} ORDER BY id`).map(toCard);
-  return cards.filter((c) => (topic === undefined || inTopic(c, topic)) && (f.learner === undefined || c.learner === null || c.learner === who(f.learner))).slice(0, f.limit ?? LIMITS.list);
+  return cards.filter((c) => (topic === undefined || c.topic === topic) && (f.learner === undefined || c.learner === null || c.learner === who(f.learner))).slice(0, f.limit ?? LIMITS.list);
 }
 
 /** The topics in use with how many live cards each holds (those the learner sees, when given), by name. Cards with no topic are counted under ''. */
