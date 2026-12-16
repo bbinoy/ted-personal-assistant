@@ -107,19 +107,19 @@ test("state: a private chat has no picker; a group asks who, from its members an
 
     const c2 = fresh();
     S.addCards(c2, [{ front: "x", back: "X", learner: "Sam" }, { front: "z", back: "Z", learner: "Robin" }, { front: "y", back: "Y" }], NOON);
-    say(c2, "Ana (a member)");
+    say(c2, "Noor (a member)");
     say(c2, "Robin (a member)", "hi");
-    say(c2, "Ben (the owner)");
+    say(c2, "Kai (the owner)");
     say(c2, "a member");
     recordMessage("chat", 5, "Ted: not a member", new Date(NOON), convPaths(c2).messages);
     const t2 = S.cardLink(c2);
     j = await (await get(t2)).json();
-    assert.deepEqual([j.pick, j.learners, j.learner, j.cards, j.stats.total], [true, ["Ana", "Ben", "Robin", "Sam"], null, [], 0], "members and learners, merged; nobody chosen: no cards");
+    assert.deepEqual([j.pick, j.learners, j.learner, j.cards, j.stats.total], [true, ["Kai", "Noor", "Robin", "Sam"], null, [], 0], "members and learners, merged; nobody chosen: no cards");
     assert.equal((await get(t2, "?learner=Nobody")).status, 400, "an unknown name is never someone else");
     j = await (await get(t2, "?learner=Robin")).json();
     assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front).sort()], ["Robin", ["y", "z"]], "a learner sees the shared cards and their own");
-    j = await (await get(t2, "?learner=Ana")).json();
-    assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front)], ["Ana", ["y"]], "a member with no cards yet");
+    j = await (await get(t2, "?learner=Noor")).json();
+    assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front)], ["Noor", ["y"]], "a member with no cards yet");
     say(c2, "Kim (a member)");
     assert.ok((await (await get(t2)).json()).learners.includes("Kim"), "a new line in the log is seen on the next load (the names are kept only while the log is unchanged)");
     j = await (await get(t2, "?learner=Dana&new=1")).json();
@@ -134,7 +134,7 @@ test("state: a private chat has no picker; a group asks who, from its members an
 test("review: a group's person is named, a new name is created, an unknown one is refused (nothing recorded)", async () => {
   const c = fresh();
   S.addCards(c, [{ front: "q", back: "A" }], NOON);
-  say(c, "Ana (a member)");
+  say(c, "Noor (a member)");
   const token = S.cardLink(c);
   const id = S.listCards(c)[0]!.id;
   const s = await serve();
@@ -146,11 +146,11 @@ test("review: a group's person is named, a new name is created, an unknown one i
     assert.equal((await post(url, JSON.stringify({ learner: "Mallory", card: id, right: true }))).status, 400, "not a member, not new");
     assert.equal((await post(url, JSON.stringify({ learner: "Mallory", new: "yes", card: id, right: true }))).status, 400);
     assert.deepEqual(rows(), []);
-    assert.equal((await post(url, JSON.stringify({ learner: "Ana", card: id, right: true }))).status, 200);
+    assert.equal((await post(url, JSON.stringify({ learner: "Noor", card: id, right: true }))).status, 200);
     assert.equal((await post(url, JSON.stringify({ learner: "  Dana  ", new: true, card: id, right: true }))).status, 200, "typed: becomes a learner");
-    assert.deepEqual(rows(), ["Ana", "Dana"]);
+    assert.deepEqual(rows(), ["Noor", "Dana"]);
     assert.equal((await post(url, JSON.stringify({ learner: "Dana", card: id, right: false }))).status, 200, "known from now on");
-    assert.deepEqual((await (await fetch(`${s.base}/learn/${token}/state`)).json()).learners, ["Ana", "Dana"]);
+    assert.deepEqual((await (await fetch(`${s.base}/learn/${token}/state`)).json()).learners, ["Dana", "Noor"]);
   } finally {
     s.close();
   }
