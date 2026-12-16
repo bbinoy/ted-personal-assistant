@@ -564,8 +564,13 @@ export function removeConvDir(conv: ConvRef): boolean {
   const dir = convPaths(conv).dir;
   closeConvDb(conv);
   const had = existsSync(dir);
+  const id = typeof conv === "string" ? conv : conv.convId;
+  try {
+    instanceDb().run("DELETE FROM card_links WHERE conv = ?", id); // its practice page link (cards/store.ts) opens nothing any more; first, so a damaged instance database cannot stop the forget halfway
+  } catch (e) {
+    console.error(`forget ${id}: its cards link could not be removed (${(e as Error).message.slice(0, 80)}); it opens nothing once the folder is gone`);
+  }
   if (isInside(dir, conversationsDir())) rmSync(dir, { recursive: true, force: true });
-  instanceDb().run("DELETE FROM card_links WHERE conv = ?", typeof conv === "string" ? conv : conv.convId); // its practice page link (cards/store.ts) opens nothing any more
   return had;
 }
 

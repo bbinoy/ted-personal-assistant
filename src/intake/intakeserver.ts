@@ -134,6 +134,14 @@ const input = (f: Field): string => {
   return `<label for="f-${esc(f.name)}">${esc(f.label)}</label>${help}${control}`;
 };
 
+/** The options and limits of every public HTTP server we run (the intake's, the cards page's): small headers, short timeouts. */
+export const SERVER_OPTIONS = { maxHeaderSize: 8 * 1024, requestTimeout: 15_000, headersTimeout: 10_000, keepAliveTimeout: 5_000 } as const;
+export function limitServer(s: Server): Server {
+  s.maxConnections = 64;
+  s.maxRequestsPerSocket = 20;
+  return s;
+}
+
 export class IntakeServer {
   private readonly deps: IntakeDeps;
   private readonly secret = randomBytes(32); // CSRF tokens are only good for this process
@@ -146,15 +154,13 @@ export class IntakeServer {
   constructor(deps: IntakeDeps) {
     this.deps = deps;
     this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
-    this.server = createServer({ maxHeaderSize: 8 * 1024, requestTimeout: 15_000, headersTimeout: 10_000, keepAliveTimeout: 5_000 }, (req, res) => {
+    this.server = limitServer(createServer(SERVER_OPTIONS, (req, res) => {
       this.handle(req, res).catch((e) => {
         console.error(`intake: a request failed (${(e as Error).name})`); // the name only: never a message, which could quote a value
         if (!res.headersSent) sendText(res, 500, "Something went wrong\n");
         else res.destroy();
       });
-    });
-    this.server.maxConnections = 64;
-    this.server.maxRequestsPerSocket = 20;
+    }));
   }
 
   private now(): number {
