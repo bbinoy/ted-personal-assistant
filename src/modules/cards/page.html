@@ -64,8 +64,6 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .btn svg{width:20px;height:20px;flex:none}
 .btn.primary{background:linear-gradient(180deg,#fffaf1,var(--cream2));color:var(--teal-d);box-shadow:var(--shadow)}
 .btn.glass{background:var(--glass);color:var(--on);box-shadow:inset 0 0 0 1px var(--glass-line)}
-.btn.yes{background:linear-gradient(180deg,#22b3a1,#0e8174);color:#fff;box-shadow:0 10px 24px -10px rgba(6,90,80,.9),inset 0 1px 0 rgba(255,255,255,.25)}
-.btn.no{background:linear-gradient(180deg,var(--coral),var(--coral-d));color:#fff;box-shadow:0 10px 24px -10px rgba(170,60,40,.9),inset 0 1px 0 rgba(255,255,255,.25)}
 .btn.wide{width:100%}
 .btn.big{min-height:64px;font-size:20px;border-radius:20px}
 .icon-btn{width:44px;height:44px;flex:none;border:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;
@@ -195,7 +193,7 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .scount{font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;color:var(--on-soft);min-width:42px;text-align:right}
 .short{margin:12px 0 0;text-align:center;font-size:14px;color:var(--gold)}
 .stage{flex:1;display:flex;align-items:center;justify-content:center;padding:18px 0;min-height:300px}
-.scard{position:relative;width:min(100%,420px);height:clamp(280px,calc(100dvh - var(--st) - var(--sb) - 330px),540px);perspective:1400px;cursor:pointer;touch-action:pan-y;outline:none;color:var(--ink)}
+.scard{position:relative;width:min(100%,420px);height:clamp(280px,calc(100dvh - var(--st) - var(--sb) - 250px),560px);perspective:1400px;cursor:pointer;touch-action:pan-y;outline:none;color:var(--ink)}
 .scard:focus-visible .face.front,.scard:focus-visible .face.back{box-shadow:0 0 0 4px var(--gold),var(--shadow)}
 .scard.enter{animation:cardIn .45s cubic-bezier(.2,1.2,.4,1) both}
 @keyframes cardIn{from{opacity:0;transform:translateY(24px) scale(.92)}to{opacity:1;transform:none}}
@@ -206,9 +204,7 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .stamp{position:absolute;top:26px;z-index:3;padding:6px 14px;border-radius:12px;font-family:var(--round);font-weight:900;font-size:20px;letter-spacing:.04em;text-transform:uppercase;opacity:0;pointer-events:none;border:3px solid currentColor;background:rgba(255,255,255,.85)}
 .stamp.yes{left:22px;color:var(--teal);transform:rotate(-12deg)}
 .stamp.no{right:22px;color:var(--coral-d);transform:rotate(12deg)}
-.controls{min-height:124px;display:flex;flex-direction:column;justify-content:flex-start;gap:10px}
-.answer{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.answer .btn{min-height:64px;font-size:19px;border-radius:20px}
+.controls{min-height:40px;display:flex;flex-direction:column;justify-content:flex-start;gap:10px}
 .hint{margin:0;text-align:center;color:var(--on-faint);font-size:13.5px}
 .kbd{display:none}
 @media (hover:hover) and (pointer:fine){.kbd{display:inline}}
@@ -391,7 +387,6 @@ const ICONS = {
   chev: '<path d="M9 5l7 7-7 7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
-  flip: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/>',
   play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   home: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',
@@ -785,17 +780,9 @@ function showCard(s) {
   try { card.focus({ preventScroll: true }); } catch (e) {}
 }
 function renderControls(s) {
-  if (!s.seen) {
-    s.controls.replaceChildren(
-      h('button', { class: 'btn glass big wide', type: 'button', onclick: () => flip(s) }, icon('flip'), 'Show answer'),
-      h('p', { class: 'hint' }, 'Tap the card to flip it', h('span', { class: 'kbd' }, ' · or press Space')));
-  } else {
-    s.controls.replaceChildren(
-      h('div', { class: 'answer' },
-        h('button', { class: 'btn no', type: 'button', onclick: () => answer(s, false) }, 'Not yet'),
-        h('button', { class: 'btn yes', type: 'button', onclick: () => answer(s, true) }, 'Knew it')),
-      h('p', { class: 'hint' }, 'or swipe the card ← not yet · knew it →', h('span', { class: 'kbd' }, ' (arrow keys work too)')));
-  }
+  s.controls.replaceChildren(s.seen
+    ? h('p', { class: 'hint' }, '← not yet · swipe · knew it →', h('span', { class: 'kbd' }, ' (or the arrow keys)'))
+    : h('p', { class: 'hint' }, 'Tap the card to see the answer', h('span', { class: 'kbd' }, ' (or press Space)')));
 }
 function flip(s) {
   if (S.session !== s || s.busy) return;
