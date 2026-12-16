@@ -22,6 +22,7 @@
         "WebSearch",
         "Write",
         "mcp__browse__browse",
+        "mcp__cards__cards",
         "mcp__claude_ai_Claude_Docs__batch",
         "mcp__claude_ai_Claude_Docs__create",
         "mcp__claude_ai_Claude_Docs__delete",
@@ -150,6 +151,7 @@
         "ted-personal-assistant:evening-wrap",
         "ted-personal-assistant:weekly-review",
         "ted-personal-assistant:expenses",
+        "ted-personal-assistant:cards",
         "ted-personal-assistant:workbench"
       ],
       "memory": {
@@ -186,6 +188,7 @@
       "weather",
       "draw",
       "tasks",
+      "cards",
       "voice",
       "memory",
       "people",
@@ -231,6 +234,7 @@
       "ted-personal-assistant:evening-wrap",
       "ted-personal-assistant:weekly-review",
       "ted-personal-assistant:expenses",
+      "ted-personal-assistant:cards",
       "ted-personal-assistant:workbench"
     ],
     "disallowedTools": [
@@ -362,6 +366,7 @@
         "WebSearch",
         "Write",
         "mcp__browse__browse",
+        "mcp__cards__cards",
         "mcp__draw__draw",
         "mcp__files__open_file",
         "mcp__memory__forget_note",
@@ -389,7 +394,8 @@
         "ted-personal-assistant:web-research",
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
-        "ted-personal-assistant:draw"
+        "ted-personal-assistant:draw",
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/group-ff36ac23eadd0841/notes",
@@ -421,6 +427,7 @@
       "weather",
       "draw",
       "tasks",
+      "cards",
       "voice",
       "memory",
       "people",
@@ -449,7 +456,8 @@
       "ted-personal-assistant:web-research",
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
-      "ted-personal-assistant:draw"
+      "ted-personal-assistant:draw",
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,
@@ -495,6 +503,7 @@
         "WebSearch",
         "Write",
         "mcp__browse__browse",
+        "mcp__cards__cards",
         "mcp__draw__draw",
         "mcp__files__open_file",
         "mcp__memory__forget_note",
@@ -522,7 +531,8 @@
         "ted-personal-assistant:web-research",
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
-        "ted-personal-assistant:draw"
+        "ted-personal-assistant:draw",
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/friend-<bea>/notes",
@@ -553,6 +563,7 @@
       "weather",
       "draw",
       "tasks",
+      "cards",
       "voice",
       "memory",
       "people",
@@ -581,7 +592,8 @@
       "ted-personal-assistant:web-research",
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
-      "ted-personal-assistant:draw"
+      "ted-personal-assistant:draw",
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,
@@ -623,6 +635,7 @@
         "WebSearch",
         "Write",
         "mcp__browse__browse",
+        "mcp__cards__cards",
         "mcp__claude_ai_Claude_Docs__batch",
         "mcp__claude_ai_Claude_Docs__create",
         "mcp__claude_ai_Claude_Docs__delete",
@@ -746,6 +759,7 @@
         "ted-personal-assistant:evening-wrap",
         "ted-personal-assistant:weekly-review",
         "ted-personal-assistant:expenses",
+        "ted-personal-assistant:cards",
         "ted-personal-assistant:workbench"
       ],
       "memory": {
@@ -785,6 +799,7 @@
       "weather",
       "draw",
       "tasks",
+      "cards",
       "voice",
       "memory",
       "people",
@@ -829,6 +844,7 @@
       "ted-personal-assistant:evening-wrap",
       "ted-personal-assistant:weekly-review",
       "ted-personal-assistant:expenses",
+      "ted-personal-assistant:cards",
       "ted-personal-assistant:workbench"
     ],
     "disallowedTools": [
@@ -961,6 +977,7 @@
         "WebSearch",
         "Write",
         "mcp__browse__browse",
+        "mcp__cards__cards",
         "mcp__draw__draw",
         "mcp__files__open_file",
         "mcp__memory__forget_note",
@@ -988,7 +1005,8 @@
         "ted-personal-assistant:web-research",
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
-        "ted-personal-assistant:draw"
+        "ted-personal-assistant:draw",
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/group-ff36ac23eadd0841/notes",
@@ -1023,6 +1041,7 @@
       "weather",
       "draw",
       "tasks",
+      "cards",
       "voice",
       "memory",
       "people",
@@ -1051,7 +1070,8 @@
       "ted-personal-assistant:web-research",
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
-      "ted-personal-assistant:draw"
+      "ted-personal-assistant:draw",
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,
@@ -1098,6 +1118,7 @@
         "WebSearch",
         "Write",
         "mcp__browse__browse",
+        "mcp__cards__cards",
         "mcp__draw__draw",
         "mcp__files__open_file",
         "mcp__memory__forget_note",
@@ -1125,7 +1146,8 @@
         "ted-personal-assistant:web-research",
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
-        "ted-personal-assistant:draw"
+        "ted-personal-assistant:draw",
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/friend-<bea>/notes",
@@ -1159,6 +1181,7 @@
       "weather",
       "draw",
       "tasks",
+      "cards",
       "voice",
       "memory",
       "people",
@@ -1187,7 +1210,8 @@
       "ted-personal-assistant:web-research",
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
-      "ted-personal-assistant:draw"
+      "ted-personal-assistant:draw",
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,

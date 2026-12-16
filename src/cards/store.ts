@@ -1,0 +1,330 @@
+import { createHash, randomBytes } from "node:crypto";
+import { liveConvDb, peekConvDb } from "../core/convdb.ts";
+import { isConvId, type ConvId } from "../core/convpaths.ts";
+import type { Db } from "../core/db.ts";
+import { instanceDb } from "../core/instancedb.ts";
+import { clean, oneLine } from "../core/sanitize.ts";
+import { settings } from "../core/settings.ts";
+import { localOf, todayIn, addDays } from "../tasks/when.ts";
+import { dueAfter, nextBox, WELL_KNOWN_BOX } from "./leitner.ts";
+
+// The learning cards of ONE conversation (docs/ARCHITECTURE.md "Learning cards"): a deck in its assistant.db, a card is any fact (front, back). The model files cards into topics it chooses
+// (a path of up to two levels, "Spanish / Greetings"). Progress is per learner: a card with learner NULL is everyone's in the conversation, each with their own box; a card with a name is that person's.
+// A private chat has one implicit learner, '' (the empty name). The chat tool (modules/cards) and the practice page read and write the same rows, so a drill in chat and one on the page share progress.
+// Cards are archived, never deleted (the undo); the review log is append-only and kept two years (a retention rule). Days are LOCAL days of the conversation's zone, passed in by the caller.
+
+export const LIMITS = { front: 500, back: 1000, topic: 80, learner: 80, cards: 5000, batch: 100, list: 200 } as const;
+export const REVIEW_KEEP_MS = 2 * 365 * 86_400_000;
+const SOURCES = ["chat", "web"] as const;
+export type Source = (typeof SOURCES)[number];
+
+export class CardError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CardError";
+  }
+}
+
+export interface Card {
+  id: number;
+  front: string;
+  back: string;
+  topic: string; // '' = none
+  learner: string | null; // null = everyone in the conversation
+  created: number;
+  archived?: number;
+}
+/** A card as one learner sees it: box 0 = new (never answered by them), `due` the local day it is due (undefined while new), `isDue` = due today or earlier, or new. */
+export interface CardState extends Card {
+  box: number;
+  due?: string;
+  isDue: boolean;
+}
+export interface Stats {
+  dayStreak: number; // consecutive local days, ending today or yesterday, with at least one review
+  total: number; // cards this learner can see (not archived)
+  wellKnown: number; // of those, in box 4 or 5
+  rightStreak: number; // the most recent reviews in a row that were right
+  today: number; // reviews today
+}
+export interface TopicCount {
+  topic: string;
+  n: number;
+}
+
+interface Row {
+  id: number;
+  front: string;
+  back: string;
+  topic: string;
+  learner: string | null;
+  created: number;
+  archived: number | null;
+}
+const toCard = (r: Row): Card => ({ id: r.id, front: r.front, back: r.back, topic: r.topic, learner: r.learner, created: r.created, ...(r.archived !== null ? { archived: r.archived } : {}) });
+
+const writeDb = (conv: ConvId): Db => {
+  const db = liveConvDb(conv);
+  if (!db) throw new CardError("The cards cannot be changed right now: this conversation's database is being repaired.");
+  return db;
+};
+const readDb = (conv: ConvId): Db | undefined => peekConvDb(conv);
+
+// ---- validation, in words the model can act on ----
+
+const text = (label: string, v: string, max: number): string => {
+  const t = clean(`card ${label}`, v, { max: 100_000 }).trim();
+  if (!t) throw new CardError(`${label} is empty.`);
+  if (t.length > max) throw new CardError(`${label} is too long (${max} characters at most): shorten it.`);
+  return t;
+};
+
+/** A topic as stored: levels split by "/", each trimmed, at most two, joined " / "; '' for none. */
+function cleanTopic(v: string | null | undefined): string {
+  const levels = oneLine("card topic", v ?? "", 100_000).split("/").map((s) => s.trim()).filter(Boolean);
+  if (levels.length > 2) throw new CardError(`topic "${levels.join(" / ").slice(0, 60)}" has more than two levels: use "Main / Sub" at most.`);
+  const t = levels.join(" / ");
+  if (t.length > LIMITS.topic) throw new CardError(`topic is too long (${LIMITS.topic} characters at most).`);
+  return t;
+}
+/** A learner's name as stored: one line; null or empty = everyone (shared). */
+function cleanLearner(v: string | null | undefined): string | null {
+  const t = oneLine("card learner", v ?? "", 100_000).trim();
+  if (t.length > LIMITS.learner) throw new CardError(`learner name is too long (${LIMITS.learner} characters at most).`);
+  return t || null;
+}
+const who = (v: string | null | undefined): string => cleanLearner(v) ?? ""; // the learner whose progress it is: '' for the implicit one
+
+// ---- the deck ----
+
+export interface NewCard {
+  front: string;
+  back: string;
+  topic?: string;
+  learner?: string | null;
+}
+
+/** Adds cards (one transaction). A card whose front is already in the deck, live, for the same learner and topic is skipped (`skipped`), so asking twice adds nothing twice. */
+export function addCards(conv: ConvId, cards: readonly NewCard[], now = Date.now()): { added: Card[]; skipped: number } {
+  if (!cards.length) throw new CardError("No cards given.");
+  if (cards.length > LIMITS.batch) throw new CardError(`At most ${LIMITS.batch} cards in one call: split it.`);
+  const db = writeDb(conv);
+  return db.tx(() => {
+    if (db.num("SELECT COUNT(*) FROM cards") + cards.length > LIMITS.cards) throw new CardError(`The deck is full (${LIMITS.cards} cards at most): archive cards that are no longer wanted first.`);
+    const added: Card[] = [];
+    let skipped = 0;
+    for (const c of cards) {
+      const front = text("front", c.front, LIMITS.front);
+      const back = text("back", c.back, LIMITS.back);
+      const topic = cleanTopic(c.topic);
+      const learner = cleanLearner(c.learner);
+      if (db.get("SELECT 1 FROM cards WHERE archived IS NULL AND front = ? AND topic = ? AND learner IS ?", front, topic, learner)) {
+        skipped++;
+        continue;
+      }
+      const id = db.run("INSERT INTO cards (front, back, topic, learner, created) VALUES (?, ?, ?, ?, ?)", front, back, topic, learner, now).lastInsertRowid;
+      added.push(toCard(db.get<Row>("SELECT * FROM cards WHERE id = ?", id)!));
+    }
+    return { added, skipped };
+  });
+}
+
+export interface CardEdit {
+  id: number;
+  front?: string;
+  back?: string;
+  topic?: string | null;
+  learner?: string | null; // null or '' = everyone; undefined = unchanged
+  archived?: boolean; // true archives, false brings it back
+}
+
+/** Edits cards (one transaction); a number that is not a card is reported in `missing` and the rest still applies. */
+export function editCards(conv: ConvId, edits: readonly CardEdit[], now = Date.now()): { changed: number; missing: number[] } {
+  if (edits.length > LIMITS.batch * 5) throw new CardError(`At most ${LIMITS.batch * 5} edits in one call: split it.`);
+  const db = writeDb(conv);
+  return db.tx(() => {
+    let changed = 0;
+    const missing: number[] = [];
+    for (const e of edits) {
+      const r = db.get<Row>("SELECT * FROM cards WHERE id = ?", e.id);
+      if (!r) {
+        missing.push(e.id);
+        continue;
+      }
+      const set: Record<string, string | number | null> = {};
+      if (e.front !== undefined) set.front = text("front", e.front, LIMITS.front);
+      if (e.back !== undefined) set.back = text("back", e.back, LIMITS.back);
+      if (e.topic !== undefined) set.topic = cleanTopic(e.topic);
+      if (e.learner !== undefined) set.learner = cleanLearner(e.learner);
+      if (e.archived !== undefined) set.archived = e.archived ? (r.archived ?? now) : null;
+      const diff = Object.entries(set).filter(([k, v]) => r[k as keyof Row] !== v);
+      if (!diff.length) continue;
+      db.run(`UPDATE cards SET ${diff.map(([k]) => `${k} = ?`).join(", ")} WHERE id = ?`, ...diff.map(([, v]) => v), e.id);
+      changed++;
+    }
+    return { changed, missing };
+  });
+}
+
+/** Renames a topic, or merges it into another: the topic `from` and the topics under it ("Spanish" also moves "Spanish / Food") now start with `to`. Archived cards move too. Returns the cards moved. */
+export function renameTopic(conv: ConvId, from: string, to: string): number {
+  const a = cleanTopic(from);
+  const b = cleanTopic(to);
+  if (!a) throw new CardError("from is empty.");
+  const db = writeDb(conv);
+  return db.tx(() => {
+    const rows = db.all<{ id: number; topic: string }>("SELECT id, topic FROM cards WHERE topic = ? OR topic LIKE ? ESCAPE '\\'", a, `${a.replace(/[\\%_]/g, "\\$&")} / %`);
+    for (const r of rows) {
+      const moved = cleanTopic(b + r.topic.slice(a.length));
+      db.run("UPDATE cards SET topic = ? WHERE id = ?", moved, r.id);
+    }
+    return rows.length;
+  });
+}
+
+export interface Filter {
+  topic?: string; // this topic and the ones under it
+  learner?: string | null; // cards this learner sees (their own and the shared ones); absent: every card
+  archived?: boolean; // true: archived ones too
+  limit?: number;
+}
+
+const inTopic = (c: { topic: string }, topic: string): boolean => c.topic === topic || c.topic.startsWith(`${topic} / `);
+
+/** The cards, oldest first. */
+export function listCards(conv: ConvId, f: Filter = {}): Card[] {
+  const db = readDb(conv);
+  if (!db) return [];
+  const topic = f.topic === undefined ? undefined : cleanTopic(f.topic);
+  const cards = db.all<Row>(`SELECT * FROM cards ${f.archived ? "" : "WHERE archived IS NULL"} ORDER BY id`).map(toCard);
+  return cards.filter((c) => (topic === undefined || inTopic(c, topic)) && (f.learner === undefined || c.learner === null || c.learner === who(f.learner))).slice(0, f.limit ?? LIMITS.list);
+}
+
+/** The topics in use with how many live cards each holds (those the learner sees, when given), by name. Cards with no topic are counted under ''. */
+export function topicsIn(conv: ConvId, learner?: string | null): TopicCount[] {
+  const n = new Map<string, number>();
+  for (const c of listCards(conv, { learner, limit: LIMITS.cards })) n.set(c.topic, (n.get(c.topic) ?? 0) + 1);
+  return [...n].map(([topic, count]) => ({ topic, n: count })).sort((a, b) => a.topic.localeCompare(b.topic));
+}
+
+/** The names of the people with cards or progress in this conversation (never ''): the page asks "Who are you?" when there are two or more. */
+export function learnersOf(conv: ConvId): string[] {
+  const db = readDb(conv);
+  if (!db) return [];
+  return db.all<{ learner: string }>("SELECT learner FROM cards WHERE learner IS NOT NULL AND learner <> '' UNION SELECT learner FROM card_progress WHERE learner <> '' ORDER BY learner").map((r) => r.learner);
+}
+
+// ---- what a learner sees ----
+
+/** Every live card as `learner` sees it (own and shared), with their box and due day. `opts.archived`: archived ones too. */
+export function cardStates(conv: ConvId, learner: string | null | undefined, now: number, zone: string, opts: { archived?: boolean } = {}): CardState[] {
+  const db = readDb(conv);
+  if (!db) return [];
+  const me = who(learner);
+  const today = todayIn(now, zone);
+  const rows = db.all<Row & { box: number | null; pdue: string | null }>(
+    `SELECT c.*, p.box AS box, p.due AS pdue FROM cards c LEFT JOIN card_progress p ON p.card = c.id AND p.learner = ? WHERE (c.learner IS NULL OR c.learner = ?) ${opts.archived ? "" : "AND c.archived IS NULL"} ORDER BY c.id`,
+    me,
+    me,
+  );
+  return rows.map((r) => ({ ...toCard(r), box: r.box ?? 0, ...(r.pdue !== null ? { due: r.pdue } : {}), isDue: r.pdue === null || r.pdue <= today }));
+}
+
+/** The cards to drill now: those due today or before, the most overdue first (a lower box first on a tie), then the new ones, oldest first. `n`: at most this many. */
+export function dueCards(conv: ConvId, learner: string | null | undefined, now: number, zone: string, n?: number): CardState[] {
+  const all = cardStates(conv, learner, now, zone).filter((c) => c.isDue);
+  const old = all.filter((c) => c.due !== undefined).sort((a, b) => (a.due! < b.due! ? -1 : a.due! > b.due! ? 1 : a.box - b.box || a.id - b.id));
+  const fresh = all.filter((c) => c.due === undefined).sort((a, b) => a.created - b.created || a.id - b.id);
+  return [...old, ...fresh].slice(0, n ?? LIMITS.list);
+}
+
+export interface Review {
+  box: number;
+  due: string;
+}
+
+/** Records one answer (the review log and the learner's box in one transaction) and says the new box and the local day the card is due again. */
+export function reviewCard(conv: ConvId, card: number, learner: string | null | undefined, correct: boolean, source: Source, now: number, zone: string): Review {
+  const me = who(learner);
+  const db = writeDb(conv);
+  return db.tx(() => {
+    const c = db.get<Row>("SELECT * FROM cards WHERE id = ?", card);
+    if (!c || c.archived !== null) throw new CardError(`There is no live card #${card}.`);
+    if (c.learner !== null && c.learner !== me) throw new CardError(`Card #${card} is ${c.learner}'s own card.`);
+    const was = db.get<{ box: number }>("SELECT box FROM card_progress WHERE card = ? AND learner = ?", card, me)?.box ?? 0;
+    const box = nextBox(was, correct);
+    const due = dueAfter(todayIn(now, zone), box);
+    db.run("INSERT INTO card_reviews (card, learner, at, correct, source) VALUES (?, ?, ?, ?, ?)", card, me, now, correct ? 1 : 0, source);
+    db.run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, ?, ?, ?, ?) ON CONFLICT (card, learner) DO UPDATE SET box = excluded.box, due = excluded.due, last = excluded.last", card, me, box, due, now);
+    return { box, due };
+  });
+}
+
+/** The learner's numbers: chat and page reviews both count. */
+export function statsOf(conv: ConvId, learner: string | null | undefined, now: number, zone: string): Stats {
+  const db = readDb(conv);
+  const me = who(learner);
+  if (!db) return { dayStreak: 0, total: 0, wellKnown: 0, rightStreak: 0, today: 0 };
+  const states = cardStates(conv, me, now, zone);
+  const today = todayIn(now, zone);
+  const days = new Set(db.all<{ at: number }>("SELECT at FROM card_reviews WHERE learner = ? ORDER BY at DESC LIMIT 20000", me).map((r) => localOf(r.at, zone).date));
+  let day = days.has(today) ? today : addDays(today, -1);
+  let dayStreak = 0;
+  while (days.has(day)) {
+    dayStreak++;
+    day = addDays(day, -1);
+  }
+  let rightStreak = 0;
+  for (const r of db.all<{ correct: number }>("SELECT correct FROM card_reviews WHERE learner = ? ORDER BY id DESC LIMIT 1000", me)) {
+    if (!r.correct) break;
+    rightStreak++;
+  }
+  return {
+    dayStreak,
+    total: states.length,
+    wellKnown: states.filter((c) => c.box >= WELL_KNOWN_BOX).length,
+    rightStreak,
+    today: db.all<{ at: number }>("SELECT at FROM card_reviews WHERE learner = ? AND at >= ?", me, now - 2 * 86_400_000).filter((r) => localOf(r.at, zone).date === today).length, // (a local day is under 2 days of UTC)
+  };
+}
+
+/** Everything the practice page shows one learner: the topics (with the counts of the cards they see), the cards with their box and due day, and the numbers. */
+export function learnerState(conv: ConvId, learner: string | null | undefined, now: number, zone: string): { topics: TopicCount[]; cards: CardState[]; stats: Stats; learners: string[] } {
+  return { topics: topicsIn(conv, learner), cards: cardStates(conv, learner, now, zone), stats: statsOf(conv, learner, now, zone), learners: learnersOf(conv) };
+}
+
+// ---- the practice page's link ----
+
+const hashOf = (token: string): string => createHash("sha256").update(token).digest("hex");
+
+/** The conversation's link token: the one it has, or a new one (128 random bits). `renew` revokes the old one first. The token is kept in the conversation's own database (so the same link can be posted again) and its sha256 in the instance's, to find the conversation from a token. */
+export function cardLink(conv: ConvId, o: { renew?: boolean } = {}, now = Date.now()): string {
+  const db = writeDb(conv);
+  const inst = instanceDb();
+  const old = db.get<{ token: string }>("SELECT token FROM card_link WHERE id = 1")?.token;
+  if (old && !o.renew) return old;
+  const token = randomBytes(16).toString("base64url");
+  if (old) inst.run("DELETE FROM card_links WHERE hash = ?", hashOf(old));
+  db.run("INSERT INTO card_link (id, token, created) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET token = excluded.token, created = excluded.created", token, now);
+  inst.run("INSERT INTO card_links (hash, conv, created) VALUES (?, ?, ?)", hashOf(token), conv, now);
+  return token;
+}
+
+/** The conversation a link token opens, or undefined (unknown, revoked or not a token). */
+export function resolveLink(token: string): ConvId | undefined {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return undefined;
+  const conv = instanceDb().get<{ conv: string }>("SELECT conv FROM card_links WHERE hash = ?", hashOf(token))?.conv;
+  return conv !== undefined && isConvId(conv) ? conv : undefined;
+}
+
+/** Whether the page has a public address to be linked on (INTAKE_BASE_URL); `linkUrl` is that address for a token. */
+export const pageReady = (): boolean => !!settings.intake.baseUrl;
+export const linkUrl = (token: string): string => `${settings.intake.baseUrl}/learn/${token}`;
+
+// ---- retention ----
+
+/** Review rows older than two years (the nightly rule, heartbeat/convretention.ts); cards, progress and the link stay. Returns how many. */
+export function pruneReviews(db: Db, now: number, dry: boolean): number {
+  const cut = now - REVIEW_KEEP_MS;
+  return dry ? db.num("SELECT COUNT(*) FROM card_reviews WHERE at < ?", cut) : db.run("DELETE FROM card_reviews WHERE at < ?", cut).changes;
+}
