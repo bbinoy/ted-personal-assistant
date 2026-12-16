@@ -40,7 +40,10 @@ const msg = (id: string, from: string, subject: string, body: string) => ({ id, 
 writeFileSync(STATE, JSON.stringify({ "mara@example.com": { messages: [msg("a1", "Carl <carl@example.org>", "Lunch?", "Are you free Thursday?")] }, "bea@example.com": { messages: [msg("b1", "Dora <dora@example.org>", "Invoice", "Bea's private invoice 4711")] } }));
 
 const TMP = mkdtempSync(join(dir, "tmp-")); // her credentials folders go here, never into the shared temp folder (another test file may be running at the same time)
-const hub = () => new SessionHub((id) => new GoogleSession(id, () => ({ command: process.execPath, args: [FAKE], clientId: settings.google.clientId, clientSecret: settings.google.clientSecret, tokenUrl: "https://token.invalid/token", scopes: ["s"], idleMs: 60_000, callMs: 20_000, tmpRoot: TMP, env: { FAKE_GOOGLE_LOG: LOG, FAKE_GOOGLE_STATE: STATE } }), async (t) => (TOKENS[t] ? { refreshToken: TOKENS[t]!, email: MAIL[t]! } : undefined)));
+// Her server is a node process with a clean environment: handed the tests' compile cache (test/setup.ts) it does not compile the MCP SDK again on every start.
+const CACHE: Record<string, string> = process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {};
+const server = (tmpRoot: string, env: Record<string, string> = { FAKE_GOOGLE_LOG: LOG, FAKE_GOOGLE_STATE: STATE }) => () => ({ command: process.execPath, args: [FAKE], clientId: settings.google.clientId, clientSecret: settings.google.clientSecret, tokenUrl: "https://token.invalid/token", scopes: ["s"], idleMs: 60_000, callMs: 20_000, tmpRoot, env: { ...env, ...CACHE } });
+const hub = () => new SessionHub((id) => new GoogleSession(id, server(TMP), async (t) => (TOKENS[t] ? { refreshToken: TOKENS[t]!, email: MAIL[t]! } : undefined)));
 const calls = (): Record<string, any>[] => (existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const probe = async (h: GoogleHub, id: string) => JSON.parse((await h.session(id).call("_probe", {})).text);
 
@@ -53,8 +56,7 @@ test("google: one server process per friend, each with her own token and address
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "owner-oauth-token";
   process.env.ANTHROPIC_API_KEY = "instance-key-not-real";
   try {
-    const a = await probe(h, "mara");
-    const b = await probe(h, "bea");
+    const [a, b] = await Promise.all([probe(h, "mara"), probe(h, "bea")]);
     assert.notEqual(a.pid, b.pid, "two friends, two processes");
     assert.equal(a.refresh, TOKENS.mara);
     assert.equal(b.refresh, TOKENS.bea);
@@ -81,7 +83,7 @@ test("google: one server process per friend, each with her own token and address
 
 test("google: the token is in a private folder only while her server runs; it is on no command line and the folder is gone after", async () => {
   const root = mkdtempSync(join(TMP, "own-")); // this test's own temp root: nothing else can create or remove a folder in it
-  const h = new SessionHub((id) => new GoogleSession(id, () => ({ command: process.execPath, args: [FAKE], clientId: settings.google.clientId, clientSecret: settings.google.clientSecret, tokenUrl: "https://token.invalid/token", scopes: ["s"], idleMs: 60_000, callMs: 20_000, tmpRoot: root, env: { FAKE_GOOGLE_LOG: LOG, FAKE_GOOGLE_STATE: STATE } }), async (t) => ({ refreshToken: TOKENS[t]!, email: MAIL[t]! })));
+  const h = new SessionHub((id) => new GoogleSession(id, server(root), async (t) => ({ refreshToken: TOKENS[t]!, email: MAIL[t]! })));
   const s = h.session("mara");
   try {
     await probe(h, "mara");
@@ -146,7 +148,7 @@ test("google: the proxy fails closed: without her address the call is not forwar
     }
   }
   const root = mkdtempSync(join(TMP, "closed-"));
-  const h = new SessionHub((id) => new Unknown(id, () => ({ command: process.execPath, args: [FAKE], clientId: settings.google.clientId, clientSecret: settings.google.clientSecret, tokenUrl: "https://token.invalid/token", scopes: ["s"], idleMs: 60_000, callMs: 20_000, tmpRoot: root, env: { FAKE_GOOGLE_LOG: LOG, FAKE_GOOGLE_STATE: STATE } }), async (t) => ({ refreshToken: TOKENS[t]!, email: MAIL[t]! })));
+  const h = new SessionHub((id) => new Unknown(id, server(root), async (t) => ({ refreshToken: TOKENS[t]!, email: MAIL[t]! })));
   try {
     const cfg = googleProxy("mara", () => true, h);
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -182,7 +184,7 @@ test("google: a grant Google no longer accepts is recorded, her server stopped, 
   assert.ok(!grantGone({ isError: true, text: "Message zz not found" }));
   const REVOKED = join(TMP, "revoked-flag");
   const who = "revoked-mara";
-  const flaggedHub = new SessionHub((id) => new GoogleSession(id, () => ({ command: process.execPath, args: [FAKE], clientId: settings.google.clientId, clientSecret: settings.google.clientSecret, tokenUrl: "https://token.invalid/token", scopes: ["s"], idleMs: 60_000, callMs: 10_000, tmpRoot: TMP, env: { FAKE_GOOGLE_REVOKED: REVOKED, FAKE_GOOGLE_STATE: STATE } }), async () => ({ refreshToken: TOKENS.mara!, email: MAIL.mara! })));
+  const flaggedHub = new SessionHub((id) => new GoogleSession(id, server(TMP, { FAKE_GOOGLE_REVOKED: REVOKED, FAKE_GOOGLE_STATE: STATE }), async () => ({ refreshToken: TOKENS.mara!, email: MAIL.mara! })));
   try {
     const cfg = googleProxy(who, () => true, flaggedHub, ["search_gmail_messages", "send_gmail_message"]);
     const [a, b] = InMemoryTransport.createLinkedPair();

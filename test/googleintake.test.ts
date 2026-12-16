@@ -55,6 +55,7 @@ before(async () => {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: ACCESS, expires_in: 3599, ...(tokenMode === "no-refresh" ? {} : { refresh_token: REFRESH }), scope, token_type: "Bearer", id_token: idToken("Mara@Example.com") }));
     });
   }).unref();
+  tokenServer.on("connection", (socket) => socket.unref()); // (its keep-alive connections do not keep the test process alive either)
   await new Promise<void>((r) => tokenServer.listen(0, "127.0.0.1", r));
   tokenUrl = `http://127.0.0.1:${(tokenServer.address() as AddressInfo).port}/token`;
 });

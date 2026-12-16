@@ -114,7 +114,7 @@ const result = (subtype: string, text = "") => ({ type: "result", subtype, is_er
 type Opts = { prompt: unknown; options: { resume?: string; canUseTool: (t: string, i: object, o: { signal: AbortSignal; toolUseID: string; agentID?: string }) => Promise<{ behavior: string; message?: string; interrupt?: boolean }> } };
 const ask = (o: Opts, id: string, agentID?: string) => o.options.canUseTool("mcp__mailbird__list_calendar_events", {}, { signal: new AbortController().signal, toolUseID: id, agentID });
 
-test("run path: the denied call ends the turn with no reply, the session is kept, and the next turn is told it was cut short", async () => {
+test("run path: the denied call ends the turn with no reply, the session is kept, and the next turn is told it was cut short", async (t) => {
   writeSession(conv.convId, { sessionId: "sess-0", costUsd: 0 });
   const toolRunning = defer<void>();
   const seen: { denial?: Awaited<ReturnType<typeof ask>> } = {};
@@ -133,7 +133,10 @@ test("run path: the denied call ends the turn with no reply, the session is kept
   interruptTurn(conv.key, 11); // a message arrived for the conversation
   await tick();
   assert.equal(seen.denial, undefined, "the call is still running: nothing is cut");
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // (the pause before the cut, interrupt.ts SETTLE_MS, is passed by hand)
   toolRunning.resolve();
+  while (!seen.denial) (await new Promise(setImmediate), t.mock.timers.tick(250));
+  t.mock.timers.reset();
   const reply = await turn;
   assert.deepEqual([(seen as typeof seen).denial?.behavior, (seen as typeof seen).denial?.interrupt, (seen as typeof seen).denial?.message], ["deny", undefined, CUT_DENIED]);
   assert.equal(reply.text, "", "nothing is said for the cut turn: the closing text is dropped");
@@ -210,7 +213,10 @@ function rig(acts: boolean[] = []) { // acts: the gate's answers for the message
       w.see(call(`c${i}`));
       if (await w.cutAt(`c${i}`)) return void (stops.push(tag), w.end());
       w.see(back(`c${i}`));
-      if (await Promise.race([hold.promise.then(() => true), sleep(2).then(() => false)])) break;
+      if (await Promise.race([hold.promise.then(() => true), sleep(2).then(() => false)])) {
+        if (await w.cutAt("last")) stops.push(tag); // (released: a message that asked before that is still seen)
+        break;
+      }
     }
     w.end();
   };
@@ -275,10 +281,12 @@ test("intake groups: chatter the gate leaves alone, a reaction and another membe
   assert.deepEqual(quiet.stops, [], "the gate said no: nobody is waiting for an answer");
   await quiet.cheer(EVE);
   assert.deepEqual(quiet.stops, [], "a reaction never cuts");
-  await quiet.chat(BOB, "@Ted what about me", 4_003, true);
-  assert.deepEqual(quiet.stops, [], "someone else's message waits its turn");
+  const bob = quiet.chat(BOB, "@Ted what about me", 4_003, true);
+  await tick();
   quiet.release();
-  await first;
+  await Promise.all([first, bob]);
+  assert.deepEqual(quiet.stops, [], "someone else's message waits its turn");
+  assert.equal(quiet.runs.length, 2);
 
   const same = rig();
   const turn = same.chat(EVE, "@Ted plan the trip", 4_101, true);
@@ -296,6 +304,7 @@ test("intake: a turn with no real message in it (a continuation) does not carry 
   await v.cutAt("a");
   v.cut();
   v.end();
+  r.release(); // (the continuation's own turn ends at once)
   await r.pipeline.continuation(owner(), "the call you proposed was approved");
   assert.equal(takeCutShort(key), false, "dropped: the turn had no message in it");
 });

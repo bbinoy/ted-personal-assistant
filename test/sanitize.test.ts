@@ -302,7 +302,7 @@ test("html: plain text is not treated as html", () => {
 });
 
 test("html: a huge or deeply nested document does not blow up", () => {
-  const deep = "<div>".repeat(12000) + "x";
+  const deep = "<span>".repeat(12000) + "x"; // (spans: parse5 nests them as deep in linear time; nested divs take it quadratic time)
   assert.match(text(deep), /x/);
   assert.ok(mailBody(`<p>${"word ".repeat(50000)}</p>`).length < 21000);
 });

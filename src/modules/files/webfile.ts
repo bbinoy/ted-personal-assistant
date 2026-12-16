@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { MAX_FILE_BYTES } from "@ted-assistant/messenger";
-import { Agent, fetch as undiciFetch } from "undici";
+import type { Agent } from "undici";
 import { publicAddresses } from "../browse/browseproxy.ts";
 import { addressProblem, dnsResolver, type Resolver } from "../browse/browserules.ts";
 
@@ -29,8 +29,8 @@ async function refusal(raw: string, resolve: Resolver): Promise<string | undefin
 }
 
 // An Agent whose connections go to the addresses the check saw, never to a second answer of the resolver.
-const pinned = (resolve: Resolver): Agent =>
-  new Agent({
+const pinned = async (resolve: Resolver): Promise<Agent> =>
+  new (await import("undici")).Agent({
     connect: {
       lookup: (host, opts, cb) => {
         publicAddresses(host, resolve).then(
@@ -56,8 +56,8 @@ const nameOf = (u: URL): string => {
 // Fetches the address; throws a sentence the model can be told.
 export async function fetchPublic(raw: string, o: WebOptions = {}): Promise<{ name: string; bytes: Buffer }> {
   const resolve = o.resolve ?? dnsResolver;
-  const dispatcher = o.fetch ? undefined : pinned(resolve);
-  const doFetch: Fetch = o.fetch ?? ((url, init) => undiciFetch(url, init as never) as unknown as Promise<Response>);
+  const dispatcher = o.fetch ? undefined : await pinned(resolve);
+  const doFetch: Fetch = o.fetch ?? (async (url, init) => (await import("undici")).fetch(url, init as never) as unknown as Promise<Response>); // (undici is loaded on first use)
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     let url = raw;

@@ -29,12 +29,7 @@ test("daemon: a signal-cli that dies at start is an error, not a hang", { skip: 
   const oldPath = process.env.PATH;
   process.env.PATH = `${bin}:${oldPath}`;
   try {
-    const port = await new Promise<number>((resolve) => {
-      const s = net.createServer().listen(0, "127.0.0.1", () => {
-        const p = (s.address() as net.AddressInfo).port;
-        s.close(() => resolve(p));
-      });
-    });
+    const port = 1; // (nothing listens there; a port freed a moment ago could be taken by a test running alongside)
     await assert.rejects(ensureSignalDaemon({ account: "+10000000000", host: "127.0.0.1", port }), /exited before it opened its port/);
   } finally {
     process.env.PATH = oldPath;
@@ -73,12 +68,7 @@ test("daemon: a log descriptor given as a function is not opened for a reused da
   process.env.PATH = `${bin}:${oldPath}`;
   let fd = -1;
   try {
-    const port = await new Promise<number>((resolve) => {
-      const s = net.createServer().listen(0, "127.0.0.1", () => {
-        const p = (s.address() as net.AddressInfo).port;
-        s.close(() => resolve(p));
-      });
-    });
+    const port = 1; // (nothing listens there; a port freed a moment ago could be taken by a test running alongside)
     await assert.rejects(ensureSignalDaemon({ account: "+10000000000", host: "127.0.0.1", port, logFd: () => (fd = open()) }), /exited before/);
     assert.equal(opened, 1);
     assert.throws(() => fstatSync(fd), /EBADF/, "our copy of the descriptor is closed");

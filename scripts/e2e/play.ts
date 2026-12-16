@@ -121,7 +121,7 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
   }
 
   const rec = new Recorder();
-  const cal = new FakeCalendar(rec, o.zone, OWNER_EMAIL, world.calendar, () => nowMs, world.slowMs);
+  const cal = new FakeCalendar(rec, o.zone, OWNER_EMAIL, world.calendar, () => nowMs, o.perfect ? undefined : world.slowMs); // (a slow service is there for a real run's interjection; a scripted one has none to wait for)
   const notion = new FakeNotion(rec, world.notion, world.notionPages);
   const mail = new FakeMail(rec, { email: OWNER_EMAIL, displayName: settings.owner }, world.mail, world.mailDown, (world.mailAccounts ?? []).map((email) => ({ email })), cal.defs); // (Mailbird holds the calendar too)
   const guard = newGuardState();

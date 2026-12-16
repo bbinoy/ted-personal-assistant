@@ -30,7 +30,8 @@ export async function settleConnectors(q: Pick<Query, "mcpServerStatus" | "recon
   const took = () => `${Date.now() - t0} ms`;
   try {
     for (;;) {
-      const servers = await Promise.race([q.mcpServerStatus(), sleep(Math.max(0, until - Date.now())).then(() => undefined)]);
+      let timer: Parameters<typeof clearTimeout>[0];
+      const servers = await Promise.race([q.mcpServerStatus(), new Promise<undefined>((r) => (timer = setTimeout(r, Math.max(0, until - Date.now()))))]).finally(() => clearTimeout(timer)); // (the timer is cleared: an answer in time leaves nothing behind)
       if (!servers) return log(`run: connector status gave no answer after ${took()}${waitedFor.length ? `; waited for ${names(waitedFor)}` : ""}`);
       if (offline(servers)) return log(`run: no network for the claude.ai connectors (${names(servers)}); not retried`);
       const open = servers.filter((s) => BAD.has(s.status));

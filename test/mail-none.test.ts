@@ -123,7 +123,8 @@ test("doctor: `npm run doctor` with MAIL_PROVIDER=none and no Mailbird anywhere 
   const r = spawnSync(process.execPath, ["--conditions=workspace-source", "src/cli.ts", "doctor"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
     env: { PATH: "/usr/bin:/bin", // no claude, no signal-cli: nothing real is started
-      HOME: mkdtempSync(join(tmpdir(), "doctor-home-")), MAIL_PROVIDER: "none", HARNESS_DATA_DIR: mkdtempSync(join(tmpdir(), "doctor-data-")) },
+      HOME: mkdtempSync(join(tmpdir(), "doctor-home-")), MAIL_PROVIDER: "none", HARNESS_DATA_DIR: mkdtempSync(join(tmpdir(), "doctor-data-")),
+      NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }, // (the tests' compile cache, test/setup.ts: the child does not compile src/ again)
     encoding: "utf8",
     timeout: 60_000,
   });

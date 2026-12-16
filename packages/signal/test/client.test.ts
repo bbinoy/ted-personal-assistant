@@ -11,7 +11,7 @@ const ME = "+10000000000";
 const PEER = { number: "+10000000001", aci: "11111111-2222-3333-4444-555555555555" };
 const wrap = (envelope: object) => ({ jsonrpc: "2.0", method: "receive", params: { envelope } });
 const until = async (f: () => boolean) => {
-  for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 5));
+  for (const end = Date.now() + 10_000; !f() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5)); // (a wall-clock limit: a busy machine's slow start is no failure)
   assert.ok(f(), "timed out waiting");
 };
 
@@ -259,9 +259,9 @@ test("client: sending before connect() says so", async () => {
 test("client: a request that gets no answer times out after rpcTimeoutMs", async () => {
   const d = await FakeSignalDaemon.start(() => undefined);
   open.push(d);
-  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 50 });
+  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 5 });
   await c.connect();
-  await assert.rejects(c.send("x"), /timed out after 0.2s/);
+  await assert.rejects(c.send("x"), /timed out after 0.02s/);
   c.close();
 });
 
@@ -284,9 +284,9 @@ test("client: an answer that comes after the request timed out is logged once, n
 test("client: a send with an attachment waits longer than a plain text send", async () => {
   const d = await FakeSignalDaemon.start(() => undefined);
   open.push(d);
-  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 50 });
+  const c = new SignalClient({ host: d.host, port: d.port, account: ME, rpcTimeoutMs: 5 });
   await c.connect();
-  await assert.rejects(c.send("x", { attachments: ["/none.ogg"] }), /timed out after 0.8s/);
+  await assert.rejects(c.send("x", { attachments: ["/none.ogg"] }), /timed out after 0.08s/);
   c.close();
 });
 

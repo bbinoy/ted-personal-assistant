@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ASSISTANTS_DIR, loadPreset, parseTemplate, presetFor, PROMPTS, render } from "../src/core/preset.ts";
-import { dreamSystem, PERSONALITY } from "../src/run/persona.ts";
+import { chatSystem, dreamSystem, PERSONALITY } from "../src/run/persona.ts";
 import { settings } from "../src/core/settings.ts";
 
 // The assistant preset (assistants/<name>/, src/core/preset.ts): what makes the harness "Ted" is data. It loads and is checked, a broken one says what is
@@ -82,61 +82,30 @@ test("a malformed preset fails with a message that names the file and the proble
   assert.throws(() => presetFor({ ASSISTANT_PRESET: "../escape" }), /ASSISTANT_PRESET is the name of a folder in assistants\//);
 });
 
-// A second assistant in a few lines of data: it starts from ted, speaks differently and wakes up on another rhythm. Run in a child process
-// the way a real start is (ASSISTANT_PRESET is read once, at start-up), with no code changed.
-test("a second preset changes the persona, the rhythm and the limits without touching code", () => {
+// A second assistant in a few lines of data: it starts from ted, speaks differently, wakes up on another rhythm and has its own limits. Run in a
+// child process the way a real start is (ASSISTANT_PRESET is read once, at start-up), with no code changed. One child serves both tests below.
+let coachOut: Record<string, any> | undefined;
+function coach(): Record<string, any> {
+  if (coachOut) return coachOut;
   const dir = join(scratch, "coach");
   mkdirSync(join(dir, "persona"), { recursive: true });
   writeFileSync(join(dir, "preset.json"), JSON.stringify({
     extends: "ted",
     name: "coach",
     rhythm: { heartbeat: { everyMinutes: 30, dayMinutes: 45 } },
-    limits: { maxTurns: 25 },
+    limits: { maxTurns: 12, maxBudgetUsd: 0.7 },
   }));
   writeFileSync(join(dir, "persona", "personality.md"), "You talk like a calm, no-nonsense running coach: short sentences, one clear next step.\n");
   writeFileSync(join(dir, "persona", "background.md"), "Checking in as {{assistant}}, {{who}}'s coach.\n");
   const probe = join(scratch, "probe.ts");
   const src = new URL("../src/", import.meta.url).pathname;
   writeFileSync(probe, `
-    const { chatSystem, PERSONALITY } = await import(${JSON.stringify(src + "run/persona.ts")});
-    const { preset } = await import(${JSON.stringify(src + "core/preset.ts")});
-    const { settings } = await import(${JSON.stringify(src + "core/settings.ts")});
-    console.log(JSON.stringify({ chat: chatSystem(), personality: PERSONALITY,
-      groupTurns: preset().limits.maxTurns,
-      rhythm: [settings.heartbeatMinutes, settings.heartbeatDayMinutes] }));
-  `);
-  const run = (env: Record<string, string>) => JSON.parse(execFileSync(process.execPath, ["--conditions=workspace-source", probe], {
-    env: { ...process.env, HARNESS_DATA_DIR: join(scratch, "data"), OWNER_NAME: "Alex", ASSISTANT_NAME: "Coach", ...env }, encoding: "utf8",
-  }));
-  const coach = run({ ASSISTANT_PRESET: dir });
-  assert.match(coach.chat, /You are Coach, personal assistant to Alex\. You talk like a calm, no-nonsense running coach/);
-  assert.ok(!coach.chat.includes("Ted Lasso"));
-  assert.match(coach.chat, /Checking in as Coach, Alex's coach\./, "the standing instruction for a background check is a persona file too, in every conversation's prompt");
-  assert.equal(coach.groupTurns, 25);
-  assert.deepEqual(coach.rhythm, [30, 45]);
-  // Without the variable it is Ted again, and this process's own prompts are Ted's.
-  const ted = run({});
-  assert.ok(ted.chat.includes("Ted Lasso") && ted.personality === PERSONALITY);
-  assert.deepEqual(ted.rhythm, [5, 30]);
-});
-
-// Every run's options built under a second preset: its limits reach every conversation, and nothing in code names a Ted file prefix (the words of the persona files are the preset's).
-test("a second preset reaches every run: chat, group, friend, heartbeat, dream and the gates", () => {
-  const dir = join(scratch, "coach2");
-  mkdirSync(join(dir, "persona"), { recursive: true });
-  writeFileSync(join(dir, "preset.json"), JSON.stringify({
-    extends: "ted",
-    name: "coach2",
-    limits: { maxTurns: 12, maxBudgetUsd: 0.7 },
-  }));
-  const probe = join(scratch, "probe2.ts");
-  const src = new URL("../src/", import.meta.url).pathname;
-  writeFileSync(probe, `
     const T = await import(${JSON.stringify(src + "tenants/tenants.ts")});
     const { owner, group, tenant } = await import(${JSON.stringify(src + "conversation/conversation.ts")});
     const { runFor } = await import(${JSON.stringify(src + "run/runoptions.ts")});
     const { preset } = await import(${JSON.stringify(src + "core/preset.ts")});
-    const { dreamSystem, GATE_DEFAULTS } = await import(${JSON.stringify(src + "run/persona.ts")});
+    const { settings } = await import(${JSON.stringify(src + "core/settings.ts")});
+    const { chatSystem, dreamSystem, GATE_DEFAULTS } = await import(${JSON.stringify(src + "run/persona.ts")});
     const { writeFileSync, mkdirSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { NOTES_DIR, readIndex } = await import(${JSON.stringify(src + "memory/notes.ts")});
@@ -147,6 +116,8 @@ test("a second preset reaches every run: chat, group, friend, heartbeat, dream a
     T.provision(rec);
     const prompt = (o) => typeof o.systemPrompt === "string" ? o.systemPrompt : "";
     const out = {
+      chatSystem: chatSystem(),
+      rhythm: [settings.heartbeatMinutes, settings.heartbeatDayMinutes],
       chat: prompt(runFor(owner(), "message", {})),
       group: prompt(runFor(group("g1"), "message", {})),
       friend: prompt(runFor(tenant(rec.id), "message", { apiKey: "k" })),
@@ -160,13 +131,29 @@ test("a second preset reaches every run: chat, group, friend, heartbeat, dream a
       gates: [GATE_DEFAULTS.group],
     };
     for (const k of ["heartbeat", "friendHeartbeat"]) out[k] = { systemPrompt: out[k].systemPrompt, maxTurns: out[k].maxTurns, maxBudgetUsd: out[k].maxBudgetUsd };
-    out.heartbeatSystem = out.heartbeat.systemPrompt;
     console.log(JSON.stringify(out));
   `);
-  const out = JSON.parse(execFileSync(process.execPath, ["--conditions=workspace-source", probe], {
-    env: { ...process.env, HARNESS_DATA_DIR: join(scratch, "data2"), ASSISTANT_PRESET: dir, TENANT_ANTHROPIC_API_KEY: "k", OWNER_NAME: "Alex", ASSISTANT_NAME: "Coach" }, encoding: "utf8",
-  }).trim().split("\n").at(-1)!);
+  return (coachOut = JSON.parse(execFileSync(process.execPath, ["--conditions=workspace-source", probe], {
+    env: { ...process.env, HARNESS_DATA_DIR: join(scratch, "data"), ASSISTANT_PRESET: dir, TENANT_ANTHROPIC_API_KEY: "k", OWNER_NAME: "Alex", ASSISTANT_NAME: "Coach" }, encoding: "utf8",
+  }).trim().split("\n").at(-1)!));
+}
+
+test("a second preset changes the persona, the rhythm and the limits without touching code", () => {
+  const out = coach();
+  assert.match(out.chatSystem, /You are Coach, personal assistant to Alex\. You talk like a calm, no-nonsense running coach/);
+  assert.ok(!out.chatSystem.includes("Ted Lasso"));
+  assert.match(out.chatSystem, /Checking in as Coach, Alex's coach\./, "the standing instruction for a background check is a persona file too, in every conversation's prompt");
   assert.deepEqual(out.limits, [12, 0.7]);
+  assert.deepEqual(out.rhythm, [30, 45]);
+  // Without the variable it is Ted: this process's own prompts and rhythm are Ted's.
+  assert.equal(process.env.ASSISTANT_PRESET, undefined);
+  assert.ok(chatSystem().includes("Ted Lasso") && chatSystem().includes(PERSONALITY));
+  assert.deepEqual([settings.heartbeatMinutes, settings.heartbeatDayMinutes], [5, 30]);
+});
+
+// Every run's options built under a second preset: its limits reach every conversation, and nothing in code names a Ted file prefix (the words of the persona files are the preset's).
+test("a second preset reaches every run: chat, group, friend, heartbeat, dream and the gates", () => {
+  const out = coach();
   assert.deepEqual(out.groupLimits, [12, 0.7], "a group has the same limits as the owner");
   assert.deepEqual([out.heartbeat.maxTurns, out.heartbeat.maxBudgetUsd], [12, 0.7], "a look has the conversation's own limits (the preset's limits)");
   assert.equal(out.heartbeat.systemPrompt, out.chat, "a look has the conversation's one prompt");
