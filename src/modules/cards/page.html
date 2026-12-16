@@ -237,13 +237,13 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
    ancestor in it, so each class stands alone. */
 .pup-defs{position:absolute;width:0;height:0;overflow:hidden}
 .pup{display:block;border:0;padding:0;background:none;cursor:pointer;flex:none;width:88px;aspect-ratio:4/3;color:var(--on);touch-action:manipulation;
-  --coat:#fff;--fur-ear:#fff;--fur-cream:#fff;--fur-cheek:#b9c4c7;--pup-line:#10172b;--ball:#ffda28;--tongue:#f29aa8}
+  --coat:#fff;--fur-ear:#fff;--fur-cream:#fff;--fur-cheek:#b9c4c7;--pup-line:#10172b;--ball:#ffda28;--tongue:#f29aa8;--scarf:var(--coral)}
 .pup svg{display:block;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--pup-line);stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 .pup:focus-visible{outline-offset:6px;border-radius:18px}
 .pup.big{width:min(190px,52vw);margin:0 auto 6px;animation:pop .7s cubic-bezier(.2,1.6,.4,1) both}
 .fm-coat{fill:var(--coat)} .fm-ear{fill:var(--fur-ear)} .fm-cream{fill:var(--fur-cream);stroke:none} .fm-cheek{stroke:var(--fur-cheek);stroke-width:.93}
 .fm-ink{fill:var(--pup-line);stroke:none} .fm-face{stroke:var(--pup-line)} .fm-fine{stroke-width:1.25}
-.fm-tongue{fill:var(--tongue);stroke:var(--pup-line)} .fm-ring{fill:none} .fm-seam{stroke:#fff;stroke-width:1.2} .fm-blue{fill:#5396f5}
+.fm-tongue{fill:var(--tongue);stroke:var(--pup-line)} .fm-ring{fill:none} .fm-seam{stroke:#fff;stroke-width:1.2} .fm-scarf{fill:var(--scarf)}
 .sc-ground{stroke-width:1.55;opacity:.35;stroke:currentColor} .sc-air{stroke:currentColor}
 .sc-seat{transform:skewX(var(--slant,0deg)) scaleY(var(--stretch,1))}
 .sc-look{transform:translate(var(--lean,0px),var(--lift,0px)) rotate(var(--turn,0deg))}
@@ -294,9 +294,9 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
   <path class="fm-coat" d="M-9-26C-12-22-13-19-11.7-16Q-13-13-11-8C-15-3-12 1-6 .1C-3 1-.2 0 0-3.4Q1 1 6 0C13 1 15-4 11-8Q13-13 11.6-16Q13-20 9-26Z"/>
   <path stroke-width="1.65" d="M0-3Q-.6-8 .2-12M-8.5 0l.1-2M-5 0v-1.6M5 0l-.1-1.6M8.5 0l-.1-2"/>
   <use href="#q-knot" transform="translate(11 -23) rotate(12) scale(.8)"/>
-  <path class="fm-blue" d="M-13-27C-12-22-7-16-1-12Q0-11 1-12C7-16 12-21 13-27Z"/>
+  <path class="fm-scarf" d="M-13-27C-12-22-7-16-1-12Q0-11 1-12C7-16 12-21 13-27Z"/>
 </g>
-<g id="q-knot" class="fm-blue"><path d="M0 0Q5-7 12-1Q7 4 0 0Q6 1 5 8Q-1 7 0 0Z"/></g>
+<g id="q-knot" class="fm-scarf"><path d="M0 0Q5-7 12-1Q7 4 0 0Q6 1 5 8Q-1 7 0 0Z"/></g>
 <path id="p-ear-l" class="fm-ear" d="M9.6 10C7.2 8.7 4 11 4.1 14.1C2.5 15 1.8 17.4 2.9 19C1.5 22.8 5.2 25.8 8.3 24.5Q12.4 23.3 12.5 18L13 12Z"/>
 <path id="p-ear-r" class="fm-ear" d="M22.4 10C25 8.9 28.1 11.1 27.9 14.3C29.7 15.6 30 17.7 29.1 19.3C30.4 23.2 26.4 25.9 23.5 24.3Q19.5 23 19.5 18L19 12Z"/>
 <g id="p-head"><path class="fm-coat" stroke="none" d="M8 10C8.3 7 11 5.7 13 6.5C14.3 4 18.1 3.9 19.3 6.6C22 5.7 24.1 7.8 24.2 10L23.1 13C24.5 15 22.9 18 23.7 20C24.7 22.1 22.6 24.5 20.5 24C19.2 26.3 13 26 11.5 24C9 24.6 7.2 22.3 8.2 19.5C9.2 17 7.7 15.3 8.9 12.6Z"/><path class="fm-cream" d="M8 20.7C9.5 16.9 12.5 15.4 16.2 15.5C20.3 15.6 23.3 17.9 23.95 20.7C25 23 21 24.5 20.4 24Q16 27 11.5 24C8.3 24.7 7.5 22 8.2 20Z"/><path d="M7.9 9.9C8.3 7 11 5.7 13 6.5C14.3 4 18.1 3.9 19.3 6.6C21.7 5.7 24 7.6 24.2 10M8.1 21.3C8 22.4 9 24.6 11.5 24C12.8 25.9 15 25.4 16 25.2C17.9 25.9 19.4 25 20.5 24C22.7 24.5 24.3 22.4 23.9 21.3"/><path class="fm-cheek" d="M9.8 12Q8 14 8.8 16.5Q9.2 18 8 20.7M22.2 12.1C24.9 15.1 22 16.8 23.95 20.7"/></g>
