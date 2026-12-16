@@ -810,6 +810,7 @@ function attachSwipe(s, card) {
     if (!s.seen || s.busy || (e.pointerType === 'mouse' && e.button !== 0)) return;
     id = e.pointerId; sx = e.clientX; sy = e.clientY; dx = dy = 0; moved = false;
     try { card.setPointerCapture(id); } catch (err) {}
+    card.classList.remove('enter'); // (its finished animation would hold the card in place over the drag)
     card.style.transition = 'none';
   });
   card.addEventListener('pointermove', e => {
