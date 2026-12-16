@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#062224" media="(prefers-color-scheme: dark)">
 <meta name="referrer" content="no-referrer">
 <title>Cards</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f8b80'/><rect x='6' y='8' width='15' height='19' rx='3' fill='%232fc4ae' transform='rotate(-14 13.5 17.5)'/><rect x='12' y='6' width='14' height='19' rx='3' fill='%23fffaf1' transform='rotate(8 19 15.5)'/><circle cx='19' cy='15.5' r='3' fill='%23f27a62' transform='rotate(8 19 15.5)'/></svg>">
 <style>
 :root{
   --bg1:#1b9488; --bg2:#0f6c6c; --bg3:#0b4f58;
@@ -116,9 +117,6 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .seg{display:inline-flex;background:rgba(0,0,0,.14);border-radius:999px;padding:3px;box-shadow:inset 0 0 0 1px var(--glass-line)}
 .seg button{min-height:44px;min-width:72px;padding:0 14px;border:0;border-radius:999px;background:none;color:var(--on-soft);font-weight:600;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
 .seg button[aria-pressed="true"]{background:var(--cream);color:var(--teal-d);box-shadow:var(--shadow-s)}
-.h2row{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 14px}
-.h2row h2{font-size:21px}
-.h2row span{color:var(--on-soft);font-size:14px}
 
 /* piles */
 .piles{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:26px 20px;padding:6px 6px 8px}
@@ -354,6 +352,7 @@ async function loadState() {
   }
   data.learners = Array.isArray(data.learners) ? data.learners.map(String) : [];
   data.cards = Array.isArray(data.cards) ? data.cards : [];
+  data.name = typeof data.name === 'string' ? data.name : null;
   data.stats = data.stats || {};
   if (S.learner && S.typed && data.learners.includes(S.learner)) { S.typed = false; store.del('typed'); } // (it is a known learner now)
   S.data = data;
@@ -639,7 +638,7 @@ function statTiles(st, which) {
 
 function showHome() {
   S.session = null;
-  const d = S.data, name = who(), cards = d.cards;
+  const d = S.data, name = who() || d.name || null, cards = d.cards; // (a private chat: its one person's name, for the greeting only)
   const due = cards.filter(c => c.isDue).length, fresh = cards.filter(isNew).length;
   const multi = !!d.pick;
   const top = h('header', { class: 'top' },
@@ -679,7 +678,6 @@ function showHome() {
   show(h('section', null, top,
     statTiles(d.stats, ['streak', 'words', 'row', 'today']),
     h('div', { class: 'panel' }, panelKids),
-    h('div', { class: 'h2row' }, h('h2', null, 'Your stacks'), h('span', null, plural(cards.length, 'card'))),
     h('div', { class: 'piles' }, ps.map(pileEl))), 'home');
 }
 function pileEl(p) {
