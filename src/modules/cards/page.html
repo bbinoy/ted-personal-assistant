@@ -561,7 +561,7 @@ function sideToggle(onChange) {
     e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
     onChange && onChange();
   } }, label);
-  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Show first' }, mk('front', 'Front'), mk('back', 'Back'), mk('auto', 'Auto'));
+  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Show first' }, mk('auto', 'Auto'), mk('front', 'Front'), mk('back', 'Back'));
 }
 
 /* ---------- navigation ---------- */
