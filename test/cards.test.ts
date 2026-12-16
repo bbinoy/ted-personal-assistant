@@ -67,10 +67,21 @@ test("review: a new card starts at box 0; right goes up, wrong goes back; the du
   const [a] = S.addCards(c, [{ front: "hola", back: "hello" }], NOON).added;
   assert.equal(S.cardStates(c, "", NOON, ZONE)[0]!.box, 0);
   assert.deepEqual(S.reviewCard(c, a!.id, "", true, "chat", NOON, ZONE), { box: 1, due: "2026-05-13" });
-  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON, ZONE), { box: 2, due: "2026-05-15" });
-  assert.deepEqual(S.reviewCard(c, a!.id, "", false, "chat", NOON, ZONE), { box: 1, due: "2026-05-13" });
+  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + DAY, ZONE), { box: 2, due: "2026-05-16" });
+  assert.deepEqual(S.reviewCard(c, a!.id, "", false, "chat", NOON + DAY, ZONE), { box: 1, due: "2026-05-14" });
   assert.equal(convDb(c).num("SELECT COUNT(*) FROM card_reviews"), 3);
   assert.deepEqual(convDb(c).all("SELECT source FROM card_reviews ORDER BY id").map((r) => (r as { source: string }).source), ["chat", "web", "chat"]);
+});
+
+test("review: practice ahead of time: a right answer before the card is due keeps its box and day but counts in the stats; a wrong one goes back to box 1", () => {
+  const c = fresh();
+  const [a] = S.addCards(c, [{ front: "gato", back: "cat" }], NOON).added;
+  S.reviewCard(c, a!.id, "", true, "chat", NOON, ZONE);
+  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + DAY, ZONE), { box: 2, due: "2026-05-16" }, "due on the 13th: answered then, it moves up");
+  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + 2 * DAY, ZONE), { box: 2, due: "2026-05-16" }, "early and right: unchanged");
+  assert.equal(S.statsOf(c, "", NOON + 2 * DAY, ZONE).today, 1, "it still counts for today");
+  assert.equal(S.statsOf(c, "", NOON + 2 * DAY, ZONE).rightStreak, 3);
+  assert.deepEqual(S.reviewCard(c, a!.id, "", false, "web", NOON + 2 * DAY, ZONE), { box: 1, due: "2026-05-15" }, "early and wrong: back to box 1");
 });
 
 test("review: the day is the local day: 23:30 in Berlin is already tomorrow in UTC terms, and 00:30 local is still the same UTC day", () => {
@@ -106,7 +117,7 @@ test("learners: a personal card is seen and answered by its person only, a share
   assert.deepEqual(S.dueCards(c, "", NOON, ZONE).map((x) => x.front), ["hola"], "an unnamed learner sees the shared ones only");
   assert.throws(() => S.reviewCard(c, sams!.id, "Robin", true, "chat", NOON, ZONE), /Sam's own card/);
   S.reviewCard(c, shared!.id, "Sam", true, "chat", NOON, ZONE);
-  S.reviewCard(c, shared!.id, "Sam", true, "chat", NOON, ZONE);
+  S.reviewCard(c, shared!.id, "Sam", true, "chat", NOON + DAY, ZONE); // (due the next day)
   S.reviewCard(c, shared!.id, "Robin", false, "web", NOON, ZONE);
   const box = (who: string) => S.cardStates(c, who, NOON, ZONE).find((x) => x.id === shared!.id)!.box;
   assert.deepEqual([box("Sam"), box("Robin"), box("")], [2, 1, 0]);
@@ -126,13 +137,14 @@ test("stats: the day streak counts local days ending today or yesterday, a gap e
   S.reviewCard(c, b!.id, "", false, "web", at("2026-05-11"), ZONE);
   S.reviewCard(c, b!.id, "", true, "chat", at("2026-05-11"), ZONE);
   assert.deepEqual(S.statsOf(c, "", NOON, ZONE), { dayStreak: 2, total: 2, wellKnown: 0, rightStreak: 1, today: 0 }, "yesterday counts while today is still open");
-  S.reviewCard(c, a!.id, "", true, "web", NOON, ZONE);
-  S.reviewCard(c, a!.id, "", true, "chat", NOON, ZONE);
-  assert.deepEqual(S.statsOf(c, "", NOON, ZONE), { dayStreak: 3, total: 2, wellKnown: 1, rightStreak: 3, today: 2 });
+  S.reviewCard(c, a!.id, "", true, "web", NOON, ZONE); // (early: due on the 13th)
+  S.reviewCard(c, b!.id, "", true, "chat", NOON, ZONE); // (due today: box 2, due the 15th)
+  assert.deepEqual(S.statsOf(c, "", NOON, ZONE), { dayStreak: 3, total: 2, wellKnown: 0, rightStreak: 3, today: 2 });
   assert.equal(S.statsOf(c, "Sam", NOON, ZONE).dayStreak, 0, "streaks are per learner");
   assert.equal(S.statsOf(c, "", NOON + 2 * DAY, ZONE).dayStreak, 0, "two days of silence end it");
-  for (let i = 0; i < 4; i++) S.reviewCard(c, b!.id, "", true, "chat", NOON, ZONE);
-  assert.equal(S.statsOf(c, "", NOON, ZONE).wellKnown, 2, "box 4 and up is well known");
+  S.reviewCard(c, b!.id, "", true, "chat", at("2026-05-15"), ZONE); // box 3, due the 22nd
+  S.reviewCard(c, b!.id, "", true, "chat", at("2026-05-22"), ZONE); // box 4
+  assert.equal(S.statsOf(c, "", NOON, ZONE).wellKnown, 1, "box 4 and up is well known");
 });
 
 test("stats: the day of a review is the conversation's local day", () => {

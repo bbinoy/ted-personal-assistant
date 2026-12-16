@@ -515,6 +515,10 @@ function piles(cards) {
 function queueFor(cards, n) {
   return cards.filter(c => c.isDue).concat(cards.filter(isNew)).slice(0, n);
 }
+// Practice ahead, when nothing is due or new: the weakest boxes first, shuffled within a box. (The server keeps a card's box and day on an early right answer.)
+function aheadOf(cards, n) {
+  return cards.filter(c => !c.isDue).map(c => [num(c.box), Math.random(), c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(x => x[2]);
+}
 function dots(box, upFrom) {
   box = clamp(num(box), 0, 5);
   const d = h('span', { class: 'dots', role: 'img', 'aria-label': box + ' of 5' });
@@ -654,25 +658,20 @@ function showHome() {
 
   const out = h('output', { 'aria-live': 'polite' }, S.count);
   const go = h('button', { class: 'btn primary big wide', type: 'button', onclick: () => startSession(null) });
-  const label = () => { go.replaceChildren(icon('play'), (due ? 'Practise ' : 'Learn ') + S.count + (due ? '' : ' new')); out.textContent = S.count; };
+  const ahead = !due && !fresh;
+  const label = () => { go.replaceChildren(icon('play'), (due || ahead ? 'Practise ' : 'Learn ') + S.count + (due ? '' : ahead ? ' extra' : ' new')); out.textContent = S.count; };
   const step = dlt => () => { S.count = clamp(S.count + dlt, 1, 20); store.set('count', S.count); label(); };
   label();
   const panelKids = [];
-  if (!due && !fresh) {
-    panelKids.push(h('div', { class: 'caught' }, h('span', { class: 'em', 'aria-hidden': 'true' }, '✨'),
-      h('div', null, h('b', null, 'All caught up'), h('span', null, 'Nothing due and nothing new. Browse a stack below, or come back tomorrow.'))));
-    panelKids.push(h('button', { class: 'btn glass big wide', type: 'button', onclick: () => showBrowse(piles(cards)[0].name) }, icon('grid'), 'Browse cards'));
-  } else {
-    if (!due) panelKids.push(h('div', { class: 'caught' }, h('span', { class: 'em', 'aria-hidden': 'true' }, '✨'),
-      h('div', null, h('b', null, 'All caught up'), h('span', null, 'No reviews due. Fancy learning some new ones?'))));
-    panelKids.push(go);
-    panelKids.push(h('p', { class: 'meta' }, [due ? due + ' due' : null, fresh ? fresh + ' new' : null].filter(Boolean).join(' · ')));
-    panelKids.push(h('div', { class: 'opts' },
-      h('div', { class: 'stepper', role: 'group', 'aria-label': 'Number of cards' },
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fewer cards', onclick: step(-1) }, icon('minus')), out,
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'More cards', onclick: step(1) }, icon('plus'))),
-      sideToggle()));
-  }
+  if (!due) panelKids.push(h('div', { class: 'caught' }, h('span', { class: 'em', 'aria-hidden': 'true' }, '✨'),
+    h('div', null, h('b', null, 'All caught up'), h('span', null, ahead ? 'Nothing due today. Fancy some extra practice?' : 'No reviews due. Fancy learning some new ones?'))));
+  panelKids.push(go);
+  if (!ahead) panelKids.push(h('p', { class: 'meta' }, [due ? due + ' due' : null, fresh ? fresh + ' new' : null].filter(Boolean).join(' · ')));
+  panelKids.push(h('div', { class: 'opts' },
+    h('div', { class: 'stepper', role: 'group', 'aria-label': 'Number of cards' },
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fewer cards', onclick: step(-1) }, icon('minus')), out,
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'More cards', onclick: step(1) }, icon('plus'))),
+    sideToggle()));
   const ps = piles(cards);
   show(h('section', null, top,
     statTiles(d.stats, ['streak', 'words', 'row', 'today']),
@@ -719,23 +718,15 @@ function showBrowse(name) {
       onclick: () => startSession({ pile: name }) }, icon('play'), 'Practise these'))), 'browse');
 }
 
-function showCaughtUp(scope) {
-  const target = scope ? scope.pile : (piles(S.data.cards)[0] || {}).name;
-  show(h('section', { class: 'msg' }, PUP.el({ big: true, glad: true }),
-    h('h1', null, 'All caught up'),
-    h('p', null, scope ? 'Nothing due or new in ' + scope.pile + ' right now. Have a browse, or come back tomorrow.' : 'Nothing due and nothing new right now. Come back tomorrow, or have a browse.'),
-    h('div', { class: 'actions' },
-      target ? h('button', { class: 'btn primary big', type: 'button', onclick: () => showBrowse(target) }, icon('grid'), 'Browse cards') : null,
-      h('button', { class: 'btn glass big', type: 'button', onclick: goHome }, icon('home'), 'Home'))), 'caught');
-}
-
 /* ---------- session ---------- */
 function startSession(scope) {
   const pool = S.data.cards.filter(c => !scope || pileOf(c) === scope.pile);
-  const queue = queueFor(pool, S.count);
+  let queue = queueFor(pool, S.count);
+  const ahead = !queue.length;
+  if (ahead) queue = aheadOf(pool, S.count);
+  if (!queue.length) return; // (no cards at all: the page never offers a session then)
   enterSub();
-  if (!queue.length) { S.session = null; showCaughtUp(scope); return; }
-  const s = S.session = { scope, queue, asked: S.count, i: 0, results: [], flipped: false, seen: false, busy: false, chain: Promise.resolve(), stats: null, onSync: null };
+  const s = S.session = { scope, ahead, queue, asked: S.count, i: 0, results: [], flipped: false, seen: false, busy: false, chain: Promise.resolve(), stats: null, onSync: null };
   s.bar = h('div', { class: 'segs', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': '0', 'aria-valuemax': String(queue.length) }, queue.map(() => h('span')));
   s.counter = h('span', { class: 'scount' });
   s.stage = h('div', { class: 'stage' });
@@ -745,7 +736,7 @@ function startSession(scope) {
   show(h('section', { class: 'session' },
     h('header', { class: 'shead' },
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Stop practising', onclick: goHome }, icon('close')), s.bar, s.counter),
-    queue.length < S.count ? h('p', { class: 'short' }, (queue.length === 1 ? 'Just 1 card' : 'Only ' + queue.length + ' cards') + ' to go. That’s all that’s due.') : null,
+    queue.length < S.count ? h('p', { class: 'short' }, (queue.length === 1 ? 'Just 1 card' : 'Only ' + queue.length + ' cards') + ' to go. ' + (ahead ? 'That’s every card here.' : 'That’s all that’s due.')) : null,
     s.stage, s.controls, s.err), 'session');
   showCard(s);
 }
@@ -877,7 +868,7 @@ function showDone(s) {
   const statBox = h('div');
   const err = h('div', { class: 'err', role: 'status', 'aria-live': 'polite' });
   const renderBody = () => {
-    const ups = s.results.filter(r => r.right).map(r => ({ r, to: r.after ? num(r.after.box) : Math.min(5, r.before + 1) })).filter(x => x.to > x.r.before);
+    const ups = s.results.filter(r => r.right).map(r => ({ r, to: r.after ? num(r.after.box) : s.ahead ? r.before : Math.min(5, r.before + 1) })).filter(x => x.to > x.r.before);
     const misses = s.results.filter(r => !r.right);
     const word = r => sides(r.card)[0];
     const parts = [];
