@@ -49,17 +49,18 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
   linear-gradient(165deg,var(--bg1) 0%,var(--bg2) 52%,var(--bg3) 100%)}
 button{font:inherit;color:inherit;-webkit-user-select:none;user-select:none}
 :focus-visible{outline:3px solid var(--gold);outline-offset:3px}
-h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.01em}
+h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:balance}
 #app{max-width:640px;margin:0 auto;
   padding:calc(var(--st) + 18px) calc(var(--sr) + 18px) calc(var(--sb) + 28px) calc(var(--sl) + 18px)}
-.screen{animation:screenIn .35s ease both}
-@keyframes screenIn{from{opacity:0}to{opacity:1}}
+.screen>*{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+.screen>:nth-child(2){animation-delay:.05s}.screen>:nth-child(3){animation-delay:.1s}.screen>:nth-child(n+4){animation-delay:.15s}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ---------- buttons ---------- */
 .btn{min-height:52px;border:0;border-radius:16px;padding:0 22px;display:inline-flex;align-items:center;justify-content:center;gap:10px;
-  font-weight:700;font-size:17px;cursor:pointer;transition:transform .12s ease,box-shadow .2s ease,background .2s ease,opacity .2s}
-.btn:active{transform:scale(.97)}
+  font-weight:700;font-size:17px;cursor:pointer;transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,opacity .2s}
+.btn:active{transform:scale(.97);transition-duration:.08s}
 .btn svg{width:20px;height:20px;flex:none}
 .btn.primary{background:linear-gradient(180deg,#fffaf1,var(--cream2));color:var(--teal-d);box-shadow:var(--shadow)}
 .btn.glass{background:var(--glass);color:var(--on);box-shadow:inset 0 0 0 1px var(--glass-line)}
@@ -93,28 +94,30 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.01em}
 .other .btn{width:100%}
 
 /* ---------- home ---------- */
-.top{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:14px}
 .top .hello{flex:1;min-width:0}
-.top h1{font-size:28px;line-height:1.15;overflow-wrap:anywhere}
-.top p{margin:2px 0 0;color:var(--on-soft)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:18px}
-.stat{background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line);border-radius:18px;padding:12px 6px 10px;text-align:center;min-width:0}
+.top p{margin:0;color:var(--on-soft);font-size:15px}
+.top h1{font-size:28px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me{position:relative;flex:none;border:0;padding:0;background:none;border-radius:50%;cursor:pointer;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.me:active{transform:scale(.93)}
+.me .swap{position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;padding:4px;border-radius:50%;background:var(--cream);color:var(--teal-d);box-shadow:var(--shadow-s)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:18px;padding:12px 0;border-radius:20px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line)}
+.stat{text-align:center;min-width:0;padding:0 4px}
+.stat+.stat{border-left:1px solid var(--glass-line)}
 .stat b{display:block;font-family:var(--round);font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
-.stat span{display:block;font-size:11.5px;color:var(--on-soft);line-height:1.2;margin-top:3px}
+.stat span{display:block;font-size:11.5px;color:var(--on-soft);line-height:1.25;margin-top:3px}
 .stat small{display:block;font-size:11px;color:var(--gold);margin-top:2px;font-weight:600}
-@media (max-width:340px){.stats{grid-template-columns:repeat(2,1fr)}}
 .panel{background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line);border-radius:26px;padding:16px;margin-bottom:26px}
 .panel .meta{text-align:center;color:var(--on-soft);font-size:14px;margin:10px 0 4px}
 .caught{display:flex;gap:12px;align-items:center;margin:0 0 14px;padding:2px 4px}
 .caught .em{font-size:30px;line-height:1}
 .caught b{font-family:var(--round);font-size:19px;display:block}
 .caught span{color:var(--on-soft);font-size:14px}
-.opts{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;margin-top:14px}
-.opt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--on-soft)}
-.stepper{display:flex;align-items:center;gap:4px}
-.stepper output{min-width:30px;text-align:center;font-family:var(--round);font-weight:800;font-size:19px;color:var(--on);font-variant-numeric:tabular-nums}
+.opts{display:grid;justify-items:center;gap:12px;margin-top:12px}
+.stepper{display:flex;align-items:center;gap:12px}
+.stepper output{min-width:36px;text-align:center;font-family:var(--round);font-weight:800;font-size:19px;color:var(--on);font-variant-numeric:tabular-nums}
 .seg{display:inline-flex;background:rgba(0,0,0,.14);border-radius:999px;padding:3px;box-shadow:inset 0 0 0 1px var(--glass-line)}
-.seg button{min-height:44px;min-width:64px;padding:0 14px;border:0;border-radius:999px;background:none;color:var(--on-soft);font-weight:600;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
+.seg button{min-height:44px;min-width:72px;padding:0 14px;border:0;border-radius:999px;background:none;color:var(--on-soft);font-weight:600;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
 .seg button[aria-pressed="true"]{background:var(--cream);color:var(--teal-d);box-shadow:var(--shadow-s)}
 .h2row{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 14px}
 .h2row h2{font-size:21px}
@@ -189,12 +192,11 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.01em}
 /* ---------- session ---------- */
 .session{display:flex;flex-direction:column;min-height:calc(100dvh - var(--st) - var(--sb) - 46px);overflow-x:clip}
 .shead{display:flex;align-items:center;gap:12px}
-.segs{flex:1;display:flex;gap:4px;height:8px}
-.segs span{flex:1;border-radius:6px;background:rgba(255,255,255,.18);transition:background .3s}
-.segs span.cur{background:rgba(255,255,255,.55);animation:pulse 1.4s ease-in-out infinite}
+.segs{flex:1;display:flex;gap:4px;height:6px}
+.segs span{flex:1;border-radius:6px;background:rgba(255,255,255,.18);transition:background .4s}
+.segs span.cur{background:rgba(255,255,255,.6)}
 .segs span.r{background:var(--mint)}
 .segs span.w{background:var(--coral)}
-@keyframes pulse{50%{opacity:.55}}
 .scount{font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;color:var(--on-soft);min-width:42px;text-align:right}
 .short{margin:12px 0 0;text-align:center;font-size:14px;color:var(--gold)}
 .stage{flex:1;display:flex;align-items:center;justify-content:center;padding:18px 0;min-height:300px}
@@ -245,7 +247,7 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.01em}
    custom properties on the button that holds it; a rule reaches a part drawn through <use> only when its selector has no
    ancestor in it, so each class stands alone. */
 .pup-defs{position:absolute;width:0;height:0;overflow:hidden}
-.pup{display:block;border:0;padding:0;background:none;cursor:pointer;flex:none;width:104px;aspect-ratio:4/3;color:var(--on);touch-action:manipulation;
+.pup{display:block;border:0;padding:0;background:none;cursor:pointer;flex:none;width:88px;aspect-ratio:4/3;color:var(--on);touch-action:manipulation;
   --coat:#fff;--fur-ear:#fff;--fur-cream:#fff;--fur-cheek:#b9c4c7;--pup-line:#10172b;--ball:#ffda28;--tongue:#f29aa8}
 .pup svg{display:block;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--pup-line);stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 .pup:focus-visible{outline-offset:6px;border-radius:18px}
@@ -340,7 +342,7 @@ const S = {
   learner: typeof store.get('learner', null) === 'string' ? store.get('learner', null) : null,
   typed: store.get('typed', false) === true, // the name was typed here ("Someone else"), not picked: the server may not know it yet
   count: clamp(parseInt(store.get('count', 5), 10) || 5, 1, 20),
-  side: store.get('side', 'front') === 'back' ? 'back' : 'front',
+  side: ['front', 'back'].includes(store.get('side')) ? store.get('side') : 'auto', // auto: a random side per card
   screen: 'loading', pile: null, chip: 'All', session: null, refreshing: null,
 };
 
@@ -398,6 +400,7 @@ const ICONS = {
   play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   home: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',
+  swap: '<path d="M6 9h13l-4-4M18 15H5l4 4"/>',
 };
 function icon(name, cls) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -498,8 +501,8 @@ function avatar(name, cls) {
   return el;
 }
 function show(el, name) {
+  if (name !== S.screen) el.classList.add('screen'); // (a refresh of the same screen does not replay the entrance)
   S.screen = name;
-  el.classList.add('screen');
   app.replaceChildren(el);
   window.scrollTo(0, 0);
   fitAll(app);
@@ -512,7 +515,7 @@ const pileOf = c => { const t = topicOf(c); return (t ? t.split(' / ')[0].trim()
 const subOf = c => { const t = topicOf(c); const i = t.indexOf(' / '); return i < 0 ? '' : t.slice(i + 3).trim(); };
 const topicLabel = c => topicOf(c) ? topicOf(c).split(' / ').map(s => s.trim()).join(' · ') : 'Other';
 const isNew = c => !c.isDue && num(c.box) === 0;
-const sides = c => { const f = String(c.front == null ? '' : c.front), b = String(c.back == null ? '' : c.back); return S.side === 'back' ? [b, f] : [f, b]; };
+const sides = (c, side) => { const f = String(c.front == null ? '' : c.front), b = String(c.back == null ? '' : c.back); return side === 'back' ? [b, f] : [f, b]; };
 function sizeClass(t) { const L = t.length; return L <= 10 ? 'xl' : L <= 22 ? 'l' : L <= 50 ? 'm' : L <= 110 ? 's' : 'xs'; }
 function piles(cards) {
   const m = new Map();
@@ -558,7 +561,7 @@ function sideToggle(onChange) {
     e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
     onChange && onChange();
   } }, label);
-  return h('div', { class: 'opt' }, h('span', null, 'Show first'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Show first' }, mk('front', 'Front'), mk('back', 'Back')));
+  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Show first' }, mk('front', 'Front'), mk('back', 'Back'), mk('auto', 'Auto'));
 }
 
 /* ---------- navigation ---------- */
@@ -655,11 +658,8 @@ function showHome() {
   const due = cards.filter(c => c.isDue).length, fresh = cards.filter(isNew).length;
   const multi = !!d.pick;
   const top = h('header', { class: 'top' },
-    name ? avatar(name) : null,
-    h('div', { class: 'hello' },
-      h('h1', null, name ? greeting() + ', ' + name : greeting() + '!'),
-      h('p', null, !cards.length ? 'Let’s get some cards in.' : due ? plural(due, 'card') + ' waiting for you' : 'Nothing due right now'),
-      multi && name ? h('button', { class: 'link', type: 'button', onclick: switchLearner }, 'Not ' + name + '? Switch') : null),
+    name && multi ? h('button', { class: 'me', type: 'button', 'aria-label': 'Switch person', onclick: switchLearner }, avatar(name), icon('swap', 'swap')) : name ? avatar(name) : null,
+    h('div', { class: 'hello' }, name ? [h('p', null, greeting()), h('h1', null, name)] : h('h1', null, greeting())),
     PUP.el());
 
   if (!cards.length) {
@@ -685,10 +685,9 @@ function showHome() {
     panelKids.push(go);
     panelKids.push(h('p', { class: 'meta' }, [due ? due + ' due' : null, fresh ? fresh + ' new' : null].filter(Boolean).join(' · ')));
     panelKids.push(h('div', { class: 'opts' },
-      h('div', { class: 'opt' }, h('span', null, 'Cards'),
-        h('div', { class: 'stepper' },
-          h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fewer cards', onclick: step(-1) }, icon('minus')), out,
-          h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'More cards', onclick: step(1) }, icon('plus')))),
+      h('div', { class: 'stepper', role: 'group', 'aria-label': 'Number of cards' },
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fewer cards', onclick: step(-1) }, icon('minus')), out,
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'More cards', onclick: step(1) }, icon('plus'))),
       sideToggle()));
   }
   const ps = piles(cards);
@@ -724,7 +723,7 @@ function showBrowse(name) {
   const renderGrid = () => {
     const list = p.cards.filter(c => S.chip === 'All' || subOf(c) === S.chip);
     grid.replaceChildren(...list.map(c => {
-      const [a, b] = sides(c);
+      const [a, b] = sides(c, S.side); // (auto shows the front here)
       const el = h('button', { class: 'mcard', type: 'button', 'aria-pressed': 'false' },
         h('div', { class: 'inner' }, face(a, 'front', c, subOf(c) || p.name), face(b, 'back', c, 'Answer')));
       el.addEventListener('click', () => el.setAttribute('aria-pressed', String(el.classList.toggle('flipped'))));
@@ -785,7 +784,8 @@ function updateProgress(s) {
 function showCard(s) {
   const c = s.queue[s.i];
   s.flipped = false; s.seen = false; s.busy = false;
-  const [a, b] = sides(c);
+  s.side = S.side === 'auto' ? (Math.random() < 0.5 ? 'front' : 'back') : S.side; // chosen once while this card is on screen
+  const [a, b] = sides(c, s.side);
   const card = h('div', { class: 'scard enter', tabindex: '0', role: 'button', 'aria-label': 'Card ' + (s.i + 1) + ' of ' + s.queue.length + '. Activate to flip.' },
     h('div', { class: 'inner' }, face(a, 'front', c, topicLabel(c)), face(b, 'back', c, 'Answer')),
     h('div', { class: 'stamp yes', 'aria-hidden': 'true' }, 'Knew it'),

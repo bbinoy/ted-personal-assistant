@@ -20,7 +20,7 @@ One deck per conversation, kept by the `cards` tool (never in notes or tasks). A
 
 ## A drill in chat
 
-- `due` gives the cards to ask now (most overdue first, then new ones); in a group pass the asker's name as `learner`. Ask a few at a time, one card per message, front or back as you like, a different one now and then.
+- `due` gives the cards to ask now (most overdue first, then new ones); in a group pass the asker's name as `learner`. Ask a few at a time, one card per message. Words go both ways, now one side, now the other; for other facts ask the side that makes a real question.
 - Mark by meaning, not exact words: a right idea with a typo is right. Tell them the answer after a wrong one, kindly and briefly.
 - When they say they do not know yet or hint they are stuck, nudge without quoting the answer.
 - Record the result with `review` only once someone has answered (right or wrong); an unanswered card records nothing, and a pause is fine.
