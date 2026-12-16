@@ -29,6 +29,11 @@ const speech = (seconds: number): Int16Array => {
   return out;
 };
 const silence = (seconds: number) => new Int16Array(seconds * RATE).map((_, i) => (i % 7) - 3);
+const cat = (...parts: Int16Array[]): Int16Array => { // (not a spread: millions of samples)
+  const out = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((at, p) => (out.set(p, at), at + p.length), 0);
+  return out;
+};
 const noise = (seconds: number) => new Int16Array(seconds * RATE).map((_, i) => Math.round(4000 * Math.sin(i * 12.9898) * Math.cos(i * 4.1414)));
 
 const fakeClip = (pcm: Int16Array, text = "hello this is my own voice speaking", probe: ClipTools["probe"] = async () => ({ seconds: pcm.length / RATE, codec: "mp3" })): ClipTools => ({ decode: async () => pcm, transcribe: async () => text, probe });
@@ -304,16 +309,17 @@ test("clip: an audio file must really be audio (no video, no fake mp3); a long o
   await assert.rejects(buildReference(f, { ...fakeClip(speech(10)), probe: async () => { throw new Error("boom"); } }, { file: true }), /not real audio/);
   // a voice message is not probed: the same fake that refuses a file passes there
   assert.ok((await buildReference(f, fakeClip(speech(10), undefined, async () => "video"))).seconds > 0);
-  const long = await buildReference(f, fakeClip(speech(301)), { file: true });
+  const over5 = speech(301);
+  const long = await buildReference(f, fakeClip(over5), { file: true });
   assert.ok(long.seconds <= 15 && long.seconds >= 10);
-  await assert.rejects(buildReference(f, fakeClip(speech(301))), /over 5 minutes/);
+  await assert.rejects(buildReference(f, fakeClip(over5)), /over 5 minutes/);
 });
 
 test("clip: for a long file the best stretch has continuous speech, not the start (a hum, a long pause)", async () => {
   const hum = (s: number) => new Int16Array(s * RATE).map((_, i) => Math.round(120 * Math.sin(i / 9)));
-  const pcm = new Int16Array([...hum(40), ...speech(12), ...hum(40)]);
+  const pcm = cat(hum(40), speech(12), hum(40));
   const tone = (s: number) => new Int16Array(s * RATE).map((_, i) => Math.round(9000 * Math.sin(i / 11))); // a loud steady intro jingle: loud, but not speech
-  const withJingle = new Int16Array([...tone(25), ...speech(12)]);
+  const withJingle = cat(tone(25), speech(12));
   const j = await buildReference(join(tmp, "in"), fakeClip(withJingle), { file: true });
   const jb = j.wav.subarray(44);
   const js = new Int16Array(jb.buffer.slice(jb.byteOffset, jb.byteOffset + jb.length));

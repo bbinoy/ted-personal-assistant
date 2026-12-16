@@ -13,12 +13,17 @@ import { runTool } from "../src/internal/exec.ts";
 const tmp = mkdtempSync(join(tmpdir(), "deadline-test-"));
 after(() => (stopQwen(), rmSync(tmp, { recursive: true, force: true })));
 
+// A killed process stays a zombie until its new parent reaps it, which a container's init may do only every second or two: a zombie is dead.
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop()?.[0] !== "Z";
+  } catch {
+    return true; // no /proc (macOS): the signal test alone
   }
 };
 const until = async (f: () => boolean, ms = 20_000) => {
@@ -64,8 +69,13 @@ test("provider: a Qwen request in flight is aborted and its server stopped", { s
   mkdirSync(join(tmp, "venv/bin"), { recursive: true });
   writeFileSync(join(tmp, "venv/bin/python"), "");
   const ctl = new AbortController();
-  const cfg = { provider: "qwen", qwen: qwen() } as const;
+  // aborted as soon as the request is in flight (the fake server would answer only after 30 s)
+  const fetchImpl = ((u: string, init: RequestInit) => {
+    const sent = fetch(u, init);
+    setImmediate(() => ctl.abort(new VoiceAbort("timeout")));
+    return sent;
+  }) as typeof fetch;
+  const cfg = { provider: "qwen", qwen: qwen({ fetchImpl }) } as const;
   const made = synthesizeWith("Hi.", cfg, quiet, "owner", undefined, { signal: ctl.signal });
-  setTimeout(() => ctl.abort(new VoiceAbort("timeout")), 500);
   await assert.rejects(made, (e: unknown) => e instanceof VoiceAbort);
 });

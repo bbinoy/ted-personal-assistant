@@ -211,6 +211,7 @@ test("the names of members are remembered whatever the voice provider, so the ta
     approvals: { answer: async () => ({ outcome: "none" }), answerReaction: () => "ignored" },
     vouch: async () => true,
     isOwner: () => false,
+    wait: async () => {}, // no settle pause before the group run
     group: { recent: () => [], context: () => ({ lines: [] }), warm: () => {}, run: async () => (seen.push("ran"), "[[silent]]") },
   } as never);
   const g = group("names-grp-1-0123456789abcdef");

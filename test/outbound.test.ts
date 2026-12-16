@@ -84,7 +84,7 @@ test("a messenger without quotes never gets one", async () => {
 
 test("a messenger with a size limit gets the text in parts that fit, the quote on the first only, each part remembered as our echo", async () => {
   const { messenger, sent } = fake({ maxMessageBytes: 60 });
-  const out = createOutbound(messenger);
+  const out = createOutbound(messenger, undefined, { pauseMs: 0 });
   const q = { text: "earlier", author: "+1", timestamp: 7 };
   const text = "First paragraph is here.\n\nSecond paragraph is a bit longer than the first one.\n\nThird.";
   await out.reply(text, { quote: q });

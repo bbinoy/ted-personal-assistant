@@ -47,7 +47,7 @@ else {
     });
   });
   const up = () => srv.listen(0, "127.0.0.1", () => console.log("READY " + srv.address().port));
-  if (mode === "cold") setTimeout(up, 2500); else up(); // "cold": a slow start (the model loads)
+  if (mode === "cold") setTimeout(up, 1300); else up(); // "cold": a slow start (the model loads)
   process.stdin.on("end", () => process.exit(0)); process.stdin.resume();
 }
 `);
@@ -98,11 +98,11 @@ test("qwen: a server that crashes at start is an error with its stderr", async (
 });
 
 test("qwen: a server that never gets ready times out", async () => {
-  await assert.rejects(synthesizeQwen("Hi.", cfg("hang", { startTimeoutMs: 400 })), /did not start within/);
+  await assert.rejects(synthesizeQwen("Hi.", cfg("hang", { startTimeoutMs: 100 })), /did not start within/);
 });
 
 test("qwen: a slow answer times out, and a server error is named", { skip }, async () => {
-  await assert.rejects(synthesizeQwen("Hi.", cfg("slow", { generationMs: () => 1500 })), /timeout after/);
+  await assert.rejects(synthesizeQwen("Hi.", cfg("slow", { generationMs: () => 100 })), /timeout after/);
   await assert.rejects(synthesizeQwen("Hi.", cfg("bad")), /HTTP 500.*out of memory/);
 });
 
@@ -170,8 +170,8 @@ test("qwen: an idle server is stopped, the next reply starts a new one", { skip 
 });
 
 test("qwen: a slow cold start does not take time from the generation", { skip }, async () => {
-  // the generation limit (1.5 s here) is shorter than the start (2.5 s): counted from the call, the request would have timed out
-  const f = await synthesizeQwen("Hi.", cfg("cold", { generationMs: () => 1500 }));
+  // the generation limit (1 s here) is shorter than the start (1.3 s): counted from the call, the request would have timed out
+  const f = await synthesizeQwen("Hi.", cfg("cold", { generationMs: () => 1000 }));
   assert.ok(f.endsWith("voice.m4a"));
   gone(f);
 });
