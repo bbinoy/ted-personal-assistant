@@ -207,7 +207,7 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .controls{min-height:40px;display:flex;flex-direction:column;justify-content:flex-start;gap:10px}
 .hint{margin:0;text-align:center;color:var(--on-faint);font-size:13.5px}
 .kbd{display:none}
-@media (hover:hover) and (pointer:fine){.kbd{display:inline}}
+@media (hover:hover) and (pointer:fine){.kbd{display:block}}
 .err{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:6px;min-height:0}
 .err:empty{display:none}
 .err .note{background:rgba(242,122,98,.18);box-shadow:inset 0 0 0 1px rgba(242,122,98,.5);color:#ffe3dc;border-radius:14px;padding:8px 8px 8px 14px;display:flex;align-items:center;gap:10px;font-size:14px}
@@ -781,8 +781,8 @@ function showCard(s) {
 }
 function renderControls(s) {
   s.controls.replaceChildren(s.seen
-    ? h('p', { class: 'hint' }, '← not yet · swipe · knew it →', h('span', { class: 'kbd' }, ' (or the arrow keys)'))
-    : h('p', { class: 'hint' }, 'Tap the card to see the answer', h('span', { class: 'kbd' }, ' (or press Space)')));
+    ? h('p', { class: 'hint' }, '← not yet · swipe · knew it →', h('span', { class: 'kbd' }, 'or the arrow keys'))
+    : h('p', { class: 'hint' }, 'Tap the card to see the answer', h('span', { class: 'kbd' }, 'or press Space')));
 }
 function flip(s) {
   if (S.session !== s || s.busy) return;
