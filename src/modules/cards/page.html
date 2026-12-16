@@ -95,8 +95,7 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 /* ---------- home ---------- */
 .top{display:flex;align-items:center;gap:14px;margin-bottom:14px}
 .top .hello{flex:1;min-width:0}
-.top p{margin:0;color:var(--on-soft);font-size:15px}
-.top h1{font-size:28px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top h1{font-size:clamp(21px,6.2vw,26px);line-height:1.15;text-wrap:balance}
 .me{position:relative;flex:none;border:0;padding:0;background:none;border-radius:50%;cursor:pointer;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
 .me:active{transform:scale(.93)}
 .me .swap{position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;padding:4px;border-radius:50%;background:var(--cream);color:var(--teal-d);box-shadow:var(--shadow-s)}
@@ -643,7 +642,7 @@ function showHome() {
   const multi = !!d.pick;
   const top = h('header', { class: 'top' },
     name && multi ? h('button', { class: 'me', type: 'button', 'aria-label': 'Switch person', onclick: switchLearner }, avatar(name), icon('swap', 'swap')) : name ? avatar(name) : null,
-    h('div', { class: 'hello' }, name ? [h('p', null, greeting()), h('h1', null, name)] : h('h1', null, greeting())),
+    h('div', { class: 'hello' }, h('h1', null, greeting().replace(/ /g, '\u00a0') + (name ? ', ' + name : ''))),
     PUP.el());
 
   if (!cards.length) {
