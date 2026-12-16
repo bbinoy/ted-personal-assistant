@@ -157,7 +157,7 @@ test("learnerState: what the page shows one learner", () => {
   const c = fresh();
   S.addCards(c, [{ front: "hola", back: "hello", topic: "Spanish" }, { front: "gracias", back: "thanks", topic: "Spanish", learner: "Sam" }], NOON);
   const st = S.learnerState(c, "Robin", NOON, ZONE);
-  assert.deepEqual([st.topics, st.cards.map((x) => [x.front, x.box, x.isDue]), st.stats.total, st.learners], [[{ topic: "Spanish", n: 1 }], [["hola", 0, true]], 1, ["Sam"]]);
+  assert.deepEqual([st.topics, st.cards.map((x) => [x.front, x.box, x.isDue]), st.stats.total], [[{ topic: "Spanish", n: 1 }], [["hola", 0, true]], 1]);
 });
 
 test("link: one token per conversation, the same one again, renew revokes the old one, and the page finds the conversation by the token's hash", () => {

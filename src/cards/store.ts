@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { statSync } from "node:fs";
 import { hasConvDb, liveConvDb, peekConvDb } from "../core/convdb.ts";
 import { convPaths, isConvId, isGroupConv, type ConvId } from "../core/convpaths.ts";
 import { messagesSince } from "../core/messages.ts";
@@ -202,21 +203,31 @@ export function listCards(conv: ConvId, f: Filter = {}): Card[] {
 }
 
 /** The topics in use with how many live cards each holds (those the learner sees, when given), by name. Cards with no topic are counted under ''. */
-export function topicsIn(conv: ConvId, learner?: string | null): TopicCount[] {
+export const topicsIn = (conv: ConvId, learner?: string | null): TopicCount[] => topicsOf(listCards(conv, { learner, limit: LIMITS.cards }));
+
+/** The same from cards already read, so a caller that has them reads once. */
+function topicsOf(cards: readonly { topic: string }[]): TopicCount[] {
   const n = new Map<string, number>();
-  for (const c of listCards(conv, { learner, limit: LIMITS.cards })) n.set(c.topic, (n.get(c.topic) ?? 0) + 1);
+  for (const c of cards) n.set(c.topic, (n.get(c.topic) ?? 0) + 1);
   return [...n].map(([topic, count]) => ({ topic, n: count })).sort((a, b) => a.topic.localeCompare(b.topic));
 }
 
 /** The names of the people in a GROUP as the chat log knows them: members write lines that start "Name (a member): ". Facts the code already keeps (core/messages.ts); no roster of its own. A private chat has none. */
+const namesSeen = new Map<ConvId, { stamp: string; names: string[] }>(); // (the page asks on every load: the log is read again only when it changed)
 function memberNames(conv: ConvId): string[] {
   if (!isGroupConv(conv)) return [];
+  const file = convPaths(conv).messages;
+  const st = statSync(file, { throwIfNoEntry: false });
+  const stamp = st ? `${st.mtimeMs}:${st.size}` : "";
+  const seen = namesSeen.get(conv);
+  if (seen?.stamp === stamp) return seen.names;
   const names = new Set<string>();
   for (const m of messagesSince(undefined, convPaths(conv).messages)) {
     if (m.kind !== "member") continue;
     const name = (/^([^:\n]{1,40}):\s/.exec(m.text)?.[1] ?? "").replace(/\s*\((?:the owner|a member)\)$/, "").trim();
     if (name && name !== "a member") names.add(name);
   }
+  namesSeen.set(conv, { stamp, names: [...names] });
   return [...names];
 }
 
@@ -279,14 +290,15 @@ export function reviewCard(conv: ConvId, card: number, learner: string | null | 
   });
 }
 
-/** The learner's numbers: chat and page reviews both count. */
-export function statsOf(conv: ConvId, learner: string | null | undefined, now: number, zone: string): Stats {
+/** The learner's numbers: chat and page reviews both count. `states`: the learner's cards when the caller has read them. */
+export function statsOf(conv: ConvId, learner: string | null | undefined, now: number, zone: string, states?: readonly CardState[]): Stats {
   const db = readDb(conv);
   const me = who(learner);
   if (!db) return { dayStreak: 0, total: 0, wellKnown: 0, rightStreak: 0, today: 0 };
-  const states = cardStates(conv, me, now, zone);
+  states ??= cardStates(conv, me, now, zone);
   const today = todayIn(now, zone);
-  const days = new Set(db.all<{ at: number }>("SELECT at FROM card_reviews WHERE learner = ? ORDER BY at DESC LIMIT 20000", me).map((r) => localOf(r.at, zone).date));
+  // The days with a review, from the first and last review of each 12-hour slice: a local day is at least 23 hours, so a slice touches at most two, and these two name them.
+  const days = new Set(db.all<{ a: number; b: number }>("SELECT MIN(at) AS a, MAX(at) AS b FROM card_reviews WHERE learner = ? GROUP BY at / 43200000 ORDER BY a DESC LIMIT 1000", me).flatMap((r) => [localOf(r.a, zone).date, localOf(r.b, zone).date]));
   let day = days.has(today) ? today : addDays(today, -1);
   let dayStreak = 0;
   while (days.has(day)) {
@@ -308,8 +320,9 @@ export function statsOf(conv: ConvId, learner: string | null | undefined, now: n
 }
 
 /** Everything the practice page shows one learner: the topics (with the counts of the cards they see), the cards with their box and due day, and the numbers. */
-export function learnerState(conv: ConvId, learner: string | null | undefined, now: number, zone: string): { topics: TopicCount[]; cards: CardState[]; stats: Stats; learners: string[] } {
-  return { topics: topicsIn(conv, learner), cards: cardStates(conv, learner, now, zone), stats: statsOf(conv, learner, now, zone), learners: learnersOf(conv) };
+export function learnerState(conv: ConvId, learner: string | null | undefined, now: number, zone: string): { topics: TopicCount[]; cards: CardState[]; stats: Stats } {
+  const cards = cardStates(conv, learner, now, zone);
+  return { topics: topicsOf(cards), cards, stats: statsOf(conv, learner, now, zone, cards) };
 }
 
 // ---- the practice page's link ----

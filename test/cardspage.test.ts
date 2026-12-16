@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -120,6 +120,8 @@ test("state: a private chat has no picker; a group asks who, from its members an
     assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front).sort()], ["Robin", ["y", "z"]], "a learner sees the shared cards and their own");
     j = await (await get(t2, "?learner=Ana")).json();
     assert.deepEqual([j.learner, j.cards.map((x: { front: string }) => x.front)], ["Ana", ["y"]], "a member with no cards yet");
+    say(c2, "Kim (a member)");
+    assert.ok((await (await get(t2)).json()).learners.includes("Kim"), "a new line in the log is seen on the next load (the names are kept only while the log is unchanged)");
     j = await (await get(t2, "?learner=Dana&new=1")).json();
     assert.equal(j.learner, "Dana", "someone else, typed");
     assert.equal((await get(t2, `?learner=${"x".repeat(41)}&new=1`)).status, 400, "40 characters at most");
@@ -298,4 +300,9 @@ test("methods: HEAD answers without a body, other methods are 405, a stale link 
   } finally {
     s.close();
   }
+});
+
+test("page: one <style> and one <script>, the two the CSP pins by hash (a second block would be blocked)", () => {
+  const html = readFileSync(new URL("../src/modules/cards/page.html", import.meta.url), "utf8");
+  assert.deepEqual([html.match(/<style\b/g)?.length, html.match(/<script\b/g)?.length, /\sstyle="|\son[a-z]+="/.test(html)], [1, 1, false]);
 });

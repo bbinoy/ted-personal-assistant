@@ -94,15 +94,15 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
     const group = isGroupConv(conv);
     const learner = resolveLearner(group, pickableIn(conv), b.learner, b.new === true);
     if (learner === undefined || (group && learner === null)) return plain(req, res, 400); // (a group: the page must say who answered, and never as someone else)
-    if (!cardStates(conv, learner, t, zone).some((c) => c.id === b.card)) return plain(req, res, 404); // (not a live card this learner sees: another's personal card, an archived or a missing one)
     try {
       reviewCard(conv, b.card as number, learner, b.right, "web", t, zone);
     } catch (e) {
-      if (e instanceof CardError) return plain(req, res, 404);
+      if (e instanceof CardError) return plain(req, res, 404); // (not a live card this learner sees: another's personal card, an archived or a missing one)
       throw e;
     }
     emitRecord("cards", "review", "chat", { conversation: conv, via: "web", n: 1 }); // ids and counts only: no card text, no name
-    json(req, res, 200, { card: ordered(cardStates(conv, learner, t, zone)).find((c) => c.id === b.card), stats: statsOf(conv, learner, t, zone) });
+    const states = cardStates(conv, learner, t, zone);
+    json(req, res, 200, { card: ordered(states).find((c) => c.id === b.card), stats: statsOf(conv, learner, t, zone, states) });
   }
 
   return limitServer(createServer(SERVER_OPTIONS, (req, res) => {
