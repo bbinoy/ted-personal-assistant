@@ -209,7 +209,7 @@ export function topicsIn(conv: ConvId, learner?: string | null): TopicCount[] {
 }
 
 /** The names of the people in a GROUP as the chat log knows them: members write lines that start "Name (a member): ". Facts the code already keeps (core/messages.ts); no roster of its own. A private chat has none. */
-export function memberNames(conv: ConvId): string[] {
+function memberNames(conv: ConvId): string[] {
   if (!isGroupConv(conv)) return [];
   const names = new Set<string>();
   for (const m of messagesSince(undefined, convPaths(conv).messages)) {
