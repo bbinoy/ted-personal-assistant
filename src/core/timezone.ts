@@ -60,11 +60,19 @@ const formatFor = (zone: string): Intl.DateTimeFormat => {
   return f;
 };
 
-// The wall clock at `now` in `zone` (default: the process's).
+// The wall clock at `now` in `zone` (default: the process's). Remembered by zone and minute: the routine planner asks for the same few minutes thousands of times
+// (routines.ts slotsAround), and Intl's formatToParts is the slow part.
+const clocks = new Map<string, Clock>();
 export function clockIn(now: Date, zone: string = systemZone()): Clock {
+  const key = `${zone} ${Math.floor(now.getTime() / 60_000)}`;
+  const known = clocks.get(key);
+  if (known) return { ...known };
   const p: Record<string, number> = {};
   for (const part of formatFor(zone).formatToParts(now)) if (part.type !== "literal") p[part.type] = Number(part.value);
-  return { year: p.year!, month: p.month!, day: p.day!, hour: p.hour!, minute: p.minute!, weekday: new Date(Date.UTC(p.year!, p.month! - 1, p.day!)).getUTCDay() };
+  const c = { year: p.year!, month: p.month!, day: p.day!, hour: p.hour!, minute: p.minute!, weekday: new Date(Date.UTC(p.year!, p.month! - 1, p.day!)).getUTCDay() };
+  if (clocks.size >= 10_000) clocks.clear();
+  clocks.set(key, c);
+  return { ...c };
 }
 
 export const pad = (n: number, width = 2): string => String(n).padStart(width, "0");

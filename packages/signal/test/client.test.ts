@@ -11,7 +11,7 @@ const ME = "+10000000000";
 const PEER = { number: "+10000000001", aci: "11111111-2222-3333-4444-555555555555" };
 const wrap = (envelope: object) => ({ jsonrpc: "2.0", method: "receive", params: { envelope } });
 const until = async (f: () => boolean) => {
-  for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 5));
+  for (const end = Date.now() + 10_000; !f() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5)); // (a wall-clock limit: a busy machine's slow start is no failure)
   assert.ok(f(), "timed out waiting");
 };
 
