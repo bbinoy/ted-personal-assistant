@@ -136,3 +136,32 @@ test("a run is called off when the Mac sleeps (the signal it took), like a timeo
   await assert.rejects(running, RunSlept);
   assert.ok(aborted, "the query is aborted too");
 });
+
+test("idle: a run with no progress is cut early; a busy one runs on; a pause holds it; a nested run of the same scope keeps its parent alive", async () => {
+  // stuck: nothing for 60 ms, the ceiling is far off
+  await assert.rejects(withCeiling(60_000, () => never(), undefined, undefined, 60), (e: unknown) => e instanceof RunTimeout && e.idle && /without progress/.test(e.message));
+  // busy: progress every 20 ms for 200 ms
+  assert.equal(await withCeiling(60_000, async (c) => {
+    for (let i = 0; i < 10; i++) (await sleep(20), c.touch());
+    return "done";
+  }, undefined, undefined, 60), "done");
+  // an approval wait longer than the idle time
+  assert.equal(await withCeiling(60_000, async (c) => (await pausing(c, () => sleep(150))(), "ok"), undefined, undefined, 60), "ok");
+  // a browse run working inside the parent's tool call (same scope): the parent stays alive, also while the nested run waits for an approval
+  assert.equal(await withCeiling(60_000, () => withCeiling(60_000, async (inner) => {
+    for (let i = 0; i < 6; i++) (await sleep(20), inner.touch());
+    await pausing(inner, () => sleep(150))();
+    return "parent";
+  }, "scope-a", undefined, 60), "scope-a", undefined, 60), "parent");
+  // a run in another scope does not
+  await assert.rejects(withCeiling(60_000, () => withCeiling(60_000, async (inner) => {
+    for (let i = 0; i < 10; i++) (await sleep(20), inner.touch());
+    return never();
+  }, "scope-b", undefined, 1_000), "scope-c", undefined, 60), (e: unknown) => e instanceof RunTimeout && e.idle);
+});
+
+test("settings: RUN_IDLE_MINUTES is 5 by default and validated", () => {
+  assert.equal((loadSettings({}) as unknown as Record<string, unknown>).runIdleMinutes, 5);
+  assert.equal((loadSettings({ RUN_IDLE_MINUTES: "3" }) as unknown as Record<string, unknown>).runIdleMinutes, 3);
+  assert.throws(() => loadSettings({ RUN_IDLE_MINUTES: "0" }), /RUN_IDLE_MINUTES/);
+});

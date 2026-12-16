@@ -295,7 +295,8 @@ function writtenAfterTools(before: string, content: unknown): string {
 
 // The stream yields many message types (system, assistant, tool use...).
 // The one we want is the single "result" message that ends the turn.
-export async function consume(stream: AsyncIterable<SDKMessage>, opts: RunOptions, previousCost: number): Promise<AgentReply> {
+// `progress`: told of every message (ceiling.ts touch: a run whose stream goes quiet for RUN_IDLE_MINUTES is cut).
+export async function consume(stream: AsyncIterable<SDKMessage>, opts: RunOptions, previousCost: number, progress?: () => void): Promise<AgentReply> {
   const payer = payerOf(opts);
   let lastError: string | undefined;
   let first = false;
@@ -303,6 +304,7 @@ export async function consume(stream: AsyncIterable<SDKMessage>, opts: RunOption
   let lastContext: number | undefined; // the last model call of the main loop shows how big the context is
   let written = ""; // the text the main loop wrote since its last tool call (what a chat turn's result is)
   for await (const message of stream) {
+    progress?.();
     observe(payer, message);
     opts.watch?.see(message);
     if (message.type === "system" && message.subtype === "init" && runCapabilities(opts.kind).has("login")) { // only the owner's run has connectors: its tool list says nothing about them
@@ -355,15 +357,15 @@ export async function consume(stream: AsyncIterable<SDKMessage>, opts: RunOption
 
 // The one place every run passes: chat, groups, wake-ups, brief, heartbeat run, the mail handler. On the ceiling the query is aborted, the
 // timeout is logged and audited, and the rejection takes the usual error path (a chat turn that timed out or was cut by a sleep is replayed once, replay.ts; the queue moves on).
-// A chat run (the owner's chat and groups alike) and a background run have their own limits (settings.ts).
+// Every run has the same two limits (settings.ts): the total time, and the time with no progress at all (a stuck run is cut early, a busy one is not).
 export async function underCeiling<T>(kind: RunKind, run: (c: Ceiling) => Promise<T>, minutes?: number, scope?: string): Promise<T> {
   const source = auditSource(kind);
   try {
-    return await withCeiling((minutes ?? settings.runMaxMinutesChat) * 60_000, run, scope, kind.attended ? sleepSignal() : undefined); // (an attended run is called off when the Mac sleeps; a look is, by wake.ts)
+    return await withCeiling((minutes ?? settings.runMaxMinutesChat) * 60_000, run, scope, kind.attended ? sleepSignal() : undefined, settings.runIdleMinutes * 60_000); // (an attended run is called off when the Mac sleeps; a look is, by wake.ts)
   } catch (e) {
     if (e instanceof RunTimeout) {
-      console.error(`run: timed out after ${e.minutes} minutes (${source}); raise RUN_MAX_MINUTES_CHAT in .env to allow longer`);
-      emitRecord("run", "timeout", source, { minutes: e.minutes });
+      console.error(e.idle ? `run: no progress for ${e.minutes} minutes, stopped (${source}); RUN_IDLE_MINUTES in .env sets how long` : `run: timed out after ${e.minutes} minutes (${source}); raise RUN_MAX_MINUTES_CHAT in .env to allow longer`);
+      emitRecord("run", "timeout", source, { minutes: e.minutes, ...(e.idle ? { idle: true } : {}) });
     } else if (e instanceof RunSlept) console.error(`run: stopped, the Mac slept (${source})`);
     throw e;
   }
@@ -390,7 +392,7 @@ export async function runAgent(prompt: Parameters<typeof query>[0]["prompt"], ap
       if (wait.signal.aborted) off();
       wait.signal.addEventListener("abort", off, { once: true });
       const gate = afterConnectors(prompt, opts.kind);
-      return consume(gate.bind((io.query ?? query)({ prompt: gate.prompt, options: { ...buildOptions(pausing(c, ((...a: Parameters<Approve>) => parked(() => approve(...a))) as Approve), opts, resume, c.signal, run), abortController: c.controller } })), opts, previousCost).finally(() => wait.signal.removeEventListener("abort", off));
+      return consume(gate.bind((io.query ?? query)({ prompt: gate.prompt, options: { ...buildOptions(pausing(c, ((...a: Parameters<Approve>) => parked(() => approve(...a))) as Approve), opts, resume, c.signal, run), abortController: c.controller } })), opts, previousCost, c.touch).finally(() => wait.signal.removeEventListener("abort", off));
     }, opts.maxMinutes, opts.stopScope ?? opts.sessionConv);
   }, wait.signal).finally(() => (forget(), endRun(run), opts.signal?.removeEventListener("abort", callOff))).catch((e) => {
     if (opts.sessionConv && !opts.freshSession) forgetUnresumable(opts.sessionConv, e, auditSource(opts.kind));

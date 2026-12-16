@@ -188,6 +188,8 @@ export function loadSettings(env: Env) {
 
     // The longest one model run may take on the wall clock (src/run/ceiling.ts), so a hung turn cannot block its conversation until a restart. The same for every run of a conversation, a look included.
     runMaxMinutesChat: num(env, "RUN_MAX_MINUTES_CHAT", 40, 1, 1440),
+    // A run whose stream shows nothing for this long (no model output, no tool call or result, also in a browse run it started) is stuck, not busy: it is cut then, and a chat turn is replayed once (replay.ts).
+    runIdleMinutes: num(env, "RUN_IDLE_MINUTES", 5, 1, 1440),
 
     // The browser sub-task (src/modules/browse/browse.ts): a separate run that opens pages, reads them and fills forms for the owner's chat, background
     // jobs and groups. Pages are untrusted; the run holds no mail, calendar or notes. A commit step (book, buy, send...) asks the owner,
