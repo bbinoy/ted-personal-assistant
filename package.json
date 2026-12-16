@@ -10,6 +10,7 @@
     "check:unused": "npm ci --prefix tools/knip --no-audit --no-fund --silent && node tools/knip/node_modules/knip/bin/knip.js -c tools/knip/knip.jsonc",
     "gates": "node scripts/gates.ts",
     "gates:quick": "node scripts/gates.ts --quick",
+    "gates:full": "node scripts/gates.ts --full",
     "test":"HARNESS_DATA_DIR=$(mktemp -d) node --conditions=workspace-source --import ./test/setup.ts --test --test-concurrency=$(node -p 'os.availableParallelism()*2') test/*.test.ts packages/*/test/*.test.ts",
     "report": "node --conditions=workspace-source --env-file-if-exists=.env src/cli.ts report",
     "restore": "node --conditions=workspace-source --env-file-if-exists=.env src/cli.ts restore",
