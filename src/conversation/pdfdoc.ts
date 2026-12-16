@@ -1,4 +1,3 @@
-import { PDFDocument } from "pdf-lib";
 import { fence } from "../core/fence.ts";
 import { oneLine } from "../core/sanitize.ts";
 
@@ -117,6 +116,7 @@ export function searchPdf(f: PdfFacts, query: string, max = MAX_SEARCH_HITS): st
 
 // A PDF holding only these pages (1-based, inclusive).
 export async function pagesOf(bytes: Buffer, from: number, to: number): Promise<Buffer> {
+  const { PDFDocument } = await import("pdf-lib"); // (loaded when a PDF is cut: most runs and every test that only imports this never need it)
   const src = await PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata: false });
   const out = await PDFDocument.create();
   const copied = await out.copyPages(src, Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i));

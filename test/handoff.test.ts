@@ -500,6 +500,13 @@ test("a continuation that runs on a warm process built earlier is still untruste
   const spare = buildOptions(approve, { conversation: key, kind: OWNER_CHAT, systemPrompt: "x", sessionConv, maxTurns: 3, maxBudgetUsd: 1 }, "S-warm");
   // the continuation turn marks the session as agent.ts runTurn does, then the spare serves it
   sessionTaint(sessionConv, "S-warm").mark();
-  await spare.canUseTool!(SEND, { messageId: 5001, confirm: true }, opts);
+  const s = settings as { autoApprove: string };
+  const was = s.autoApprove;
+  s.autoApprove = "off"; // (buildOptions takes no fake judge: with the judge off the call goes straight to the person, which is what is checked here)
+  try {
+    await spare.canUseTool!(SEND, { messageId: 5001, confirm: true }, opts);
+  } finally {
+    s.autoApprove = was;
+  }
   assert.deepEqual(asked, [true], "untrusted: the recipient floor is on and the person is asked");
 });

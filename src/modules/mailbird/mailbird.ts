@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { Agent, fetch as undiciFetch } from "undici";
 import { LIMITS } from "../../core/sanitize.ts";
 
 // Direct MCP client for Mailbird's local server: no model call, no mcp-remote.
@@ -42,6 +41,7 @@ const CALL_MS = 60_000;
 async function openSession(): Promise<Session> {
   const { url, headerName, headerValue } = connectionDetails();
   // Mailbird's cert is self-signed. Verification is off for this one loopback connection only.
+  const { Agent, fetch: undiciFetch } = await import("undici"); // (loaded on first use, not by everything that imports the tool list)
   const dispatcher = new Agent({ connect: { rejectUnauthorized: false } });
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { headers: { [headerName]: headerValue } },

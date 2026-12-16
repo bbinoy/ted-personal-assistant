@@ -127,6 +127,7 @@ export async function startFakeBao(mount = "ted"): Promise<FakeBao> {
     send(405, { errors: [] });
   });
   server.unref(); // a test that forgets to close it does not keep the test process alive
+  server.on("connection", (socket) => socket.unref()); // (nor do its open keep-alive connections)
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   f.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return f;

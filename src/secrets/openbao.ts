@@ -1,4 +1,4 @@
-import { Agent, fetch as undiciFetch } from "undici";
+import type { Agent } from "undici";
 
 // A small client for OpenBao's HTTP API (KV version 2), over fetch: no SDK. The secrets of the app live in OpenBao, not on disk.
 // - Fails closed: any error (not reachable, sealed, refused, a timeout, an answer we do not understand) is a BaoError with a plain
@@ -65,8 +65,12 @@ export class OpenBao {
     this.o = { ...o, addr: u.origin, timeoutMs: o.timeoutMs ?? 5000, cacheMs: o.cacheMs ?? 0 };
     if (o.fetcher) this.fetcher = o.fetcher;
     else {
-      const dispatcher = new Agent({ connect: o.caPem ? { ca: o.caPem } : {} });
-      this.fetcher = (url, init) => undiciFetch(url, { ...init, dispatcher }) as unknown as ReturnType<Fetcher>;
+      let dispatcher: Agent | undefined;
+      this.fetcher = async (url, init) => { // (undici is loaded on the first call, not by everything that imports the store)
+        const undici = await import("undici");
+        dispatcher ??= new undici.Agent({ connect: o.caPem ? { ca: o.caPem } : {} });
+        return undici.fetch(url, { ...init, dispatcher }) as unknown as ReturnType<Fetcher>;
+      };
     }
   }
 
