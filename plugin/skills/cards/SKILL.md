@@ -20,11 +20,19 @@ One deck per conversation, kept by the `cards` tool (never in notes or tasks). A
 
 ## A drill in chat
 
-- `due` gives the cards to ask now (most overdue first, then new ones); in a group pass the asker's name as `learner`. Ask a few at a time, one card per message. Words go both ways, now one side, now the other; for other facts ask the side that makes a real question.
-- Mark by meaning, not exact words: a right idea with a typo is right. Tell them the answer after a wrong one, kindly and briefly.
-- When they say they do not know yet or hint they are stuck, nudge without quoting the answer.
-- Record the result with `review` only once someone has answered (right or wrong); an unanswered card records nothing, and a pause is fine.
-- Finish with one line on how it went; no lecture.
+Someone says "quiz me", "practise my German", or a routine asks for a drill:
+
+1. Call `due` with `learner` (in a group, the person being drilled, by their name as in the chat; in a private chat leave it out) and `topic` if they named one. It returns the cards up next, most overdue first, then new ones, each with its id.
+2. Ask one card per message. Words go both ways, now one side, now the other; for other facts ask the side that makes a real question.
+3. When they answer, mark it by meaning, not exact words (a right idea with a typo is right), and call `review` with that card's id and `right: true` or `false`, for that same `learner`. One call per answer, or several answers in one call. After a wrong one, give the answer kindly and briefly.
+4. "I don't know" or "skip" is a wrong answer; a hint that they are stuck gets a nudge, never the answer. An unanswered card records nothing, and a pause is fine: pick up where you were when they write again.
+5. Go on to the next card from the same `due` list; call `due` again only when it runs out or they want more. Finish with one line on how it went; no lecture.
+
+The review tells you the new box and due day; there is no need to repeat it. A drill in chat and the practice page share the same progress.
+
+## Carrying over progress
+
+Only when moving cards in from progress kept elsewhere (an old note, another app): `edit` with `learner` and `progress` (id, box 1 to 5, and the day last practised if known) puts each card in its box without an answer. Never use it to mark answers or to skip the work of a drill.
 
 ## The practice page
 

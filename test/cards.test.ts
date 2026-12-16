@@ -188,9 +188,18 @@ test("the cards tool: add and list show the topics in use, a drill is due then r
   r = await call({ action: "due", learner: "Sam" });
   assert.match(r.text, /Today is 2026-05-12 \(Europe\/Berlin\)\. 2 cards to drill now/);
   assert.match(r.text, /#1 \[box 0, new\] \(Capitals\): capital of Peru => Lima/);
+  r = await call({ action: "due", learner: "Sam", topic: "Spanish" });
+  assert.match(r.text, /1 card to drill now/, "due keeps to the topic asked for");
+  assert.doesNotMatch(r.text, /Capitals/);
   r = await call({ action: "review", learner: "Sam", reviews: [{ id: 1, right: true }, { id: 2, right: false }] });
   assert.equal(r.text, "#1 right: box 1, due 2026-05-13\n#2 wrong: box 1, due 2026-05-13");
   assert.equal(S.dueCards(conv, "Sam", NOON, ZONE).length, 0);
+  r = await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 4, last: "2026-05-01" }, { id: 2, box: 0 }] });
+  assert.match(r.text, /^#1 box 4, due 2026-05-15\n#2 new\n0 cards changed\./, "carried over: due 14 days after the day last practised; box 0 is new again");
+  assert.equal(S.statsOf(conv, "Sam", NOON, ZONE).today, 2, "placing a card is not an answer");
+  r = await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 2, last: "2026-06-01" }] });
+  assert.equal(r.error, true, "a last day in the future is refused");
+  await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 1 }] });
   r = await call({ action: "edit", rename_topic: { from: "Spanish", to: "Languages" }, edits: [{ id: 1, archived: true }] });
   assert.match(r.text, /^1 card changed, 1 moved to "Languages"\. Topics in use: Languages \(1\)\.$/);
   r = await call({ action: "review", learner: "Robin", reviews: [{ id: 2, right: true }] });
