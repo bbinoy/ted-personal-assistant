@@ -5,7 +5,7 @@
 // `npm run gates:quick -- <test files...>` (agents iterating): typecheck + lint + the given test files + the cross-cutting tests that assert
 // fixtures, prompts, run options, folder boundaries and the policy/approval tables. Same lock, same runner. Full `npm run gates` is the pre-push gate.
 import { spawn } from "node:child_process";
-import { setPriority } from "node:os";
+import { availableParallelism, setPriority } from "node:os";
 import { acquire } from "./gates-lock.ts";
 import { alreadyPassed, cleanTree, recordPassed } from "./gates-passed.ts";
 
@@ -18,7 +18,8 @@ const alwaysRun = [
   "boundaries", "docs-layout", "policy", "approvals", "approvalsafety", "approvalflow", "isolationboundary",
 ].map((n) => `test/${n}.test.ts`);
 const testFiles = [...new Set([...process.argv.slice(3), ...alwaysRun])];
-const testCmd = ["node", "--conditions=workspace-source", "--import", "./test/setup.ts", "--test", ...testFiles];
+// Twice as many test files at once as there are cores (as `npm test`): many wait on a child, a socket or a timer, and the default (one less than the cores) leaves the CPU idle.
+const testCmd = ["node", "--conditions=workspace-source", "--import", "./test/setup.ts", "--test", `--test-concurrency=${availableParallelism() * 2}`, ...testFiles];
 
 const all: { name: string; cmd: string[]; nice: boolean }[] = [
   { name: "typecheck", cmd: ["npx", "tsc", "--noEmit", "--noUnusedLocals"], nice: true },
