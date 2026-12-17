@@ -71,6 +71,16 @@ export const containerRunner: Runner = (args, o = {}) =>
     child.stdin.end(o.input);
   });
 
+// The container service does not come back after a reboot on a setup that is not registered with launchd: when its status fails it is started once, here, before a box or the sweep needs it. Fixed arguments; the kernel is never downloaded (that would prompt), so a machine without one fails as before. Returns whether the service is up.
+export async function ensureService(run: Runner = containerRunner): Promise<boolean> {
+  const up = async () => (await run(["system", "status"], { timeoutMs: 15_000 })).code === 0;
+  if (await up()) return true;
+  const r = await run(["system", "start", "--disable-kernel-install"], { timeoutMs: 60_000 });
+  const ok = r.code === 0 && (await up());
+  console.log(`shell: the container service was not running; started it: ${ok ? "ok" : `failed (exit ${r.code})`}`);
+  return ok;
+}
+
 export interface Executed {
   code: number; // the command's exit code (124: killed at the time limit)
   stdout: string;
@@ -97,6 +107,7 @@ export class Box {
 
   // Starts the VM and checks what must hold before anything runs in it: the work folders exist and the only network interface is loopback. Throws (and leaves no box) otherwise.
   async start(): Promise<void> {
+    await ensureService(this.run); // (if it stays down, the run below fails with the CLI's own error)
     const r = await this.run(
       ["run", "-d", "--rm", "--name", this.name, "--network", "none", "--no-dns", "--memory", "1g", "--cpus", "2", "--read-only", "--tmpfs", WORK, "-e", `HOME=${WORK}`, "-e", `MPLCONFIGDIR=${WORK}/.mpl`, TOOLBOX_IMAGE, "sleep", String(BOX_LIFETIME_SECONDS)],
       { timeoutMs: 120_000 },
@@ -193,7 +204,7 @@ export async function toolboxCheck(line: DoctorLine, on: boolean, run: Runner = 
   const what = "workbench (sandboxed shell)";
   const status = await run(["system", "status"], { timeoutMs: 15_000 });
   if (status.code === null) return line(false, what, "the `container` CLI is not installed (Apple silicon, macOS 26: https://github.com/apple/container); until then the shell tool tells the user it is not available");
-  if (status.code !== 0) return line(false, what, "the container service is not running: `container system start` (under launchd it starts at login)");
+  if (status.code !== 0) return line(false, what, "the container service is not running; it is started automatically when a workbench run needs it, so this means that start failed (try `container system start` by hand)");
   const image = await run(["image", "inspect", TOOLBOX_IMAGE], { timeoutMs: 15_000 });
   if (image.code !== 0) return line(false, what, `image ${TOOLBOX_IMAGE} is missing: npm run toolbox:build`);
   const box = new Box(run);
