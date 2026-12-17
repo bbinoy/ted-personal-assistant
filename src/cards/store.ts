@@ -250,12 +250,12 @@ export function dueCards(conv: ConvId, learner: string | null | undefined, now: 
   return drillOrder(cardStates(conv, learner, now, zone).filter((c) => t === undefined || c.topic === t), n);
 }
 
-/** The same from cards already read (`cardStates`), so a caller that has them reads once. */
-export function drillOrder(states: readonly CardState[], n?: number): CardState[] {
-  const all = states.filter((c) => c.isDue);
-  const old = all.filter((c) => c.due !== undefined).sort((a, b) => (a.due! < b.due! ? -1 : a.due! > b.due! ? 1 : a.box - b.box || a.id - b.id));
-  const fresh = all.filter((c) => c.due === undefined).sort((a, b) => a.created - b.created || a.id - b.id);
-  return [...old, ...fresh].slice(0, n ?? LIMITS.list);
+/** The same from cards already read (`cardStates`), so a caller that has them reads once. Cards of the same due day and box, and the new cards, come in a fresh random order each time, so the same ones do not always come first. */
+export function drillOrder(states: readonly CardState[], n?: number, random: () => number = Math.random): CardState[] {
+  const all = states.filter((c) => c.isDue).map((c) => ({ c, r: random() }));
+  const old = all.filter((x) => x.c.due !== undefined).sort((a, b) => (a.c.due! < b.c.due! ? -1 : a.c.due! > b.c.due! ? 1 : a.c.box - b.c.box || a.r - b.r));
+  const fresh = all.filter((x) => x.c.due === undefined).sort((a, b) => a.r - b.r);
+  return [...old, ...fresh].slice(0, n ?? LIMITS.list).map((x) => x.c);
 }
 
 export interface Review {
