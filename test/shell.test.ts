@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Box, BOX_PREFIX, OUT_CUT, sweepBoxes, toolboxCheck, TOOLBOX_IMAGE, type Ran, type Runner } from "../src/modules/shell/box.ts";
+import { Box, BOX_PREFIX, ensureService, OUT_CUT, sweepBoxes, toolboxCheck, TOOLBOX_IMAGE, type Ran, type Runner } from "../src/modules/shell/box.ts";
 import { runNow, stopBox } from "../src/modules/shell/shelltool.ts";
 import { delegationHook, expertSetup } from "../src/run/delegation.ts";
 import { adoptFile, listHeld, loadFile } from "../src/modules/send/shots.ts";
@@ -60,7 +60,7 @@ test("a box starts with no network, no DNS, a read-only root, a tmpfs work folde
   const vm = fakeVm();
   const box = new Box(vm.runner);
   await box.start();
-  const run = vm.calls[0]!.join(" ");
+  const run = vm.calls.find((c) => c[0] === "run")!.join(" ");
   assert.match(run, /^run -d --rm --name ted-box-[0-9a-f]{12} --network none --no-dns --memory 1g --cpus 2 --read-only --tmpfs \/work /);
   assert.ok(run.endsWith(`${TOOLBOX_IMAGE} sleep 900`));
   assert.ok(!/--volume|--mount|-v /.test(run), "nothing of the host is mounted");
@@ -217,4 +217,29 @@ test("doctor: off, no CLI, no service, no image, a box that has a network, and a
   await toolboxCheck(line, true, good.runner);
   assert.equal(lines.at(-1)![0], true);
   assert.ok(good.calls.some((c) => c[0] === "stop"), "the check's own box is stopped");
+});
+
+test("the container service is started once when it is down, never when it is up, and never in a loop", async () => {
+  const mk = (statuses: number[], startCode = 0) => {
+    const vm = fakeVm();
+    const calls: string[] = [];
+    const runner: Runner = async (a, o) => {
+      if (a[0] === "system") {
+        calls.push(a[1]!);
+        if (a[1] === "start") return text("", startCode);
+        return text("", statuses.shift() ?? 0);
+      }
+      return vm.runner(a, o);
+    };
+    return { runner, calls };
+  };
+  const up = mk([0]);
+  await new Box(up.runner).start();
+  assert.deepEqual(up.calls, ["status"]);
+  const down = mk([1, 0]);
+  await new Box(down.runner).start();
+  assert.deepEqual(down.calls, ["status", "start", "status"]);
+  const broken = mk([1, 1], 1);
+  assert.equal(await ensureService(broken.runner), false);
+  assert.deepEqual(broken.calls, ["status", "start"]);
 });
