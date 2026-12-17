@@ -95,7 +95,7 @@ test("review: the day is the local day: 23:30 in Berlin is already tomorrow in U
   assert.throws(() => S.reviewCard(c, 404, "", true, "chat", NOON, ZONE), /no live card/);
 });
 
-test("due: overdue first (the most overdue, then the lower box), then new cards oldest first; not-yet-due and archived cards are left out", () => {
+test("due: overdue first (the most overdue, then the lower box), then new cards; not-yet-due and archived cards are left out", () => {
   const c = fresh();
   const cards = S.addCards(c, ["a", "b", "c", "d", "e", "f"].map((front, i) => ({ front, back: front.toUpperCase() })), NOON).added;
   const set = (id: number, box: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, '', ?, ?, 1)", id, box, due);
@@ -109,11 +109,27 @@ test("due: overdue first (the most overdue, then the lower box), then new cards 
   assert.deepEqual(S.dueCards(c, "", NOON + 2 * DAY, ZONE).map((x) => x.front), ["a", "c", "b", "d", "e"], "two days later d is due too");
 });
 
+test("due: cards of the same due day and box, and new cards, are shuffled each time; the buckets keep their order", () => {
+  const c = fresh();
+  const cards = S.addCards(c, ["p", "q", "r", "s", "t", "u", "v"].map((front) => ({ front, back: front })), NOON).added;
+  const set = (id: number, box: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, '', ?, ?, 1)", id, box, due);
+  for (const i of [0, 1, 2]) set(cards[i]!.id, 1, "2026-05-11"); // p q r: one bucket
+  set(cards[3]!.id, 2, "2026-05-11"); // s: same day, a higher box
+  set(cards[4]!.id, 1, "2026-05-10"); // t: the most overdue (u, v are new)
+  const states = S.cardStates(c, "", NOON, ZONE);
+  const seq = (...xs: number[]) => () => xs.shift() ?? 0;
+  const order = (r: () => number) => S.drillOrder(states, undefined, r).map((x) => x.front).join("");
+  assert.equal(order(seq(0.1, 0.2, 0.3, 0, 0, 0.1, 0.2)), "tpqrsuv");
+  assert.equal(order(seq(0.3, 0.2, 0.1, 0, 0, 0.2, 0.1)), "trqpsvu", "ties reversed, the buckets in place");
+  const firsts = new Set(Array.from({ length: 40 }, () => S.drillOrder(states)[1]!.front));
+  assert.ok(firsts.size > 1, "with the real random, the first of p q r changes");
+});
+
 test("learners: a personal card is seen and answered by its person only, a shared card by everyone with their own box", () => {
   const c = fresh();
   const [shared, sams, robins] = S.addCards(c, [{ front: "hola", back: "hello" }, { front: "gracias", back: "thanks", learner: "Sam" }, { front: "adios", back: "goodbye", learner: "Robin" }], NOON).added;
-  assert.deepEqual(S.dueCards(c, "Sam", NOON, ZONE).map((x) => x.front), ["hola", "gracias"]);
-  assert.deepEqual(S.dueCards(c, "Robin", NOON, ZONE).map((x) => x.front), ["hola", "adios"]);
+  assert.deepEqual(S.dueCards(c, "Sam", NOON, ZONE).map((x) => x.front).sort(), ["gracias", "hola"], "(new cards come shuffled)");
+  assert.deepEqual(S.dueCards(c, "Robin", NOON, ZONE).map((x) => x.front).sort(), ["adios", "hola"]);
   assert.deepEqual(S.dueCards(c, "", NOON, ZONE).map((x) => x.front), ["hola"], "an unnamed learner sees the shared ones only");
   assert.throws(() => S.reviewCard(c, sams!.id, "Robin", true, "chat", NOON, ZONE), /Sam's own card/);
   S.reviewCard(c, shared!.id, "Sam", true, "chat", NOON, ZONE);
