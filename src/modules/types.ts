@@ -170,6 +170,7 @@ export interface MailTools {
 export interface MailSlot extends MailTools {
   // How the daily brief reaches the owner with this provider's tools, as a sentence for the heartbeat instruction (the daily-brief skill's delivery step).
   brief: { how: () => string; tool: () => string | undefined }; // how the daily brief reaches the owner (the provider's own words; BRIEF_EMAIL decides whether it is also mailed); `tool`: the tool whose success is the email going out, when the email is required (code checks it: heartbeat/facts.ts)
+  folders?: () => string; // a fact block with the account and folder ids the provider's tools need, "" when unknown (never waits); handed to every run with mail
   chat: { skill: string; name: string; find: string; send: string; edit: string }; // the chat prompt (capabilities.md): the mail skill it names, and the provider's words for the one draft-and-send sentence (how to find a draft, send it, edit it)
 }
 
