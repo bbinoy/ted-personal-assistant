@@ -58,7 +58,8 @@ test("a title is escaped and nothing is loaded from outside", () => {
   const html = tasksPage(OWNER_KEY, NOW, ZONE);
   assert.ok(!html.includes("<script>"));
   assert.ok(html.includes("&#60;script&#62;"));
-  assert.ok(!/(src|href)=/.test(html.replace(' href="/favicon.svg"', "").replace(' href="/done"', ""))); // (the page's own icon and the link to the other page are the only links)
+  const own = [' href="/favicon.svg"', ' href="/done"', ' href="/tasks.webmanifest"', ' href="/icon-192.png"'];
+  assert.ok(!/(src|href)=/.test(own.reduce((h, x) => h.replace(x, ""), html))); // (the page's own icon, its app manifest and the link to the other page are the only links)
   assert.ok(html.includes('<link rel="icon" href="/favicon.svg" type="image/svg+xml">'));
   assert.ok(!html.includes('name="token"')); // (no token, no buttons)
 });
@@ -125,6 +126,72 @@ test("routes, methods and headers", async () => {
   } finally {
     server.close();
   }
+});
+
+test("app: the page installs as an app, and its service worker keeps the last copy for when the computer is off", async () => {
+  const html = tasksPage(OWNER_KEY, NOW, ZONE, "t", "n0nce0n0nce0n0nce0");
+  assert.ok(html.includes('<link rel="manifest" href="/tasks.webmanifest">'));
+  assert.ok(html.includes(`data-at="${NOW}"`));
+  assert.ok(html.includes('navigator.serviceWorker.register("/sw.js")'));
+  const server = tasksPageServer(() => "<p>page</p>");
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const page = await fetch(`${base}/tasks`);
+    assert.match(page.headers.get("content-security-policy")!, /manifest-src 'self'/);
+    const m = await fetch(`${base}/tasks.webmanifest`);
+    assert.match(m.headers.get("content-type")!, /^application\/manifest\+json/);
+    const man = await m.json();
+    assert.equal(man.start_url, "/tasks");
+    assert.equal(man.display, "standalone");
+    for (const i of man.icons) {
+      const r = await fetch(`${base}${i.src}`);
+      assert.equal(r.status, 200, i.src);
+      assert.equal(r.headers.get("content-type"), "image/png");
+      assert.deepEqual([...new Uint8Array(await r.arrayBuffer()).slice(1, 4)], [0x50, 0x4e, 0x47]); // "PNG"
+    }
+    const sw = await fetch(`${base}/sw.js`);
+    assert.equal(sw.status, 200);
+    assert.match(sw.headers.get("content-type")!, /^text\/javascript/);
+    assert.equal(sw.headers.get("content-security-policy"), "default-src 'none'; connect-src 'self'");
+    const src = await sw.text();
+    new Function(src); // (parses)
+    assert.match(src, /r\.method!=="GET"/); // (a POST is never answered from the cache)
+  } finally {
+    server.close();
+  }
+});
+
+test("the service worker answers from the network, keeps the copy, and falls back to it when the network fails", async () => {
+  const server = tasksPageServer(() => "<p>page</p>");
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const src = await (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/sw.js`)).text();
+  server.close();
+  const store = new Map<string, Response>();
+  const on: Record<string, (e: unknown) => void> = {};
+  let up = true;
+  const cache = { put: async (k: string, r: Response) => void store.set(k, r), match: async (k: string) => store.get(k)?.clone() };
+  const env = {
+    self: { addEventListener: (t: string, f: (e: unknown) => void) => (on[t] = f), skipWaiting: () => {} },
+    clients: { claim: async () => {} },
+    location: { origin: "https://ted.example.ts.net" },
+    caches: { open: async () => cache, match: cache.match },
+    // (a Response from fetch() has type "basic" in a browser; Node's is "default", so mark it the way the browser would)
+    fetch: async () => (up ? Object.defineProperty(new Response("fresh", { status: 200 }), "type", { value: "basic" }) : Promise.reject(new TypeError("offline"))),
+  };
+  new Function(...Object.keys(env), src)(...Object.values(env));
+  const get = async (path: string, method = "GET"): Promise<string | undefined> => {
+    let answer: Promise<Response> | undefined;
+    on.fetch!({ request: { method, url: `https://ted.example.ts.net${path}` }, respondWith: (p: Promise<Response>) => (answer = p), waitUntil: () => {} });
+    return answer && (await answer).text();
+  };
+  assert.equal(await get("/tasks"), "fresh");
+  await new Promise((ok) => setTimeout(ok, 0));
+  assert.ok(store.has("/tasks"));
+  up = false;
+  assert.equal(await get("/tasks"), "fresh"); // (the kept copy)
+  assert.equal(await get("/tasks/1/done", "POST"), undefined); // (not handled: goes to the network)
+  assert.equal(await get("/elsewhere"), undefined);
 });
 
 // The tick-off: POST /tasks/<id>/done.

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { OWNER_KEY } from "../core/ownerkey.ts";
 import { systemZone } from "../core/timezone.ts";
@@ -89,9 +90,12 @@ const block = (title: string, items: readonly Item[], now: number, zone: string,
 
 /**
  * The one inline script (allowed by the response's CSP nonce, nothing else may run): a tick-off posts in the background and the row fades out; a date button posts in the background and the row's date text and buttons take the server's answer (without script the forms post and the server redirects back); a pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage); Cmd+K or Ctrl+K (again: closes) or the + button by the heading opens a small search over the rows on the page (arrows, Enter jumps to the row, Escape closes) and Enter with no match adds the typed text as a task through POST /tasks/add (a date or time in the text, "tomorrow at 3pm", "bis Freitag", "12 dec", is read by parseQuick, whose own source is inlined here for the live "Enter to add: Fix bike · due tomorrow (Wed 9 Dec)" hint; the server reads the raw text again); a double click on an open row's title edits it in place (Enter or leaving the field saves through POST /tasks/<id>/edit, Escape cancels); a pin button posts normally (the row changes section, so the page reloads from the redirect) after saving the page state,
- * and the page reloads itself every minute (not while a post is in flight or just after a date button, so a reshuffle does not jump). Both reloads keep which sections are open and where it was scrolled (sessionStorage; if that is unavailable it simply reloads).
+ * and the page reloads itself every minute. It registers the service worker (SW below), so an installed app still opens the last copy when the computer is off; a copy older than the reloads says so in the header line.
+ * The page reloads itself every minute (not while a post is in flight or just after a date button, so a reshuffle does not jump). Both reloads keep which sections are open and where it was scrolled (sessionStorage; if that is unavailable it simply reloads).
  */
 const SCRIPT = String.raw`(()=>{
+try{navigator.serviceWorker.register("/sw.js")}catch(e){}
+const H=document.querySelector(".h[data-at]");if(H&&Date.now()-H.dataset.at>150000)H.append(" · offline copy of "+new Date(+H.dataset.at).toLocaleDateString([],{weekday:"short",day:"numeric",month:"short"}));
 const S=sessionStorage,K="tasks-page",k=(d)=>d.querySelector("summary").textContent.replace(/ \(\d+\)$/,"");
 const save=()=>{try{const o={};document.querySelectorAll("details").forEach((d)=>{o[k(d)]=d.open});S.setItem(K,JSON.stringify({o,y:scrollY}))}catch(e){}};
 try{const v=JSON.parse(S.getItem(K)||"null");S.removeItem(K);if(v){document.querySelectorAll("details").forEach((d)=>{if(k(d) in v.o)d.open=v.o[k(d)]});scrollTo(0,v.y)}}catch(e){}
@@ -159,7 +163,7 @@ export function tasksPage(key: string, now: number, zone: string, token?: string
   const done = listItems(key, { status: "done", limit: 200 }, now, zone).filter((i) => (i.doneAt ?? 0) >= now - WEEK * DAY);
   const c = counts(key, now, zone);
   const g = groupOpen(open, now, zone);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><noscript><meta http-equiv="refresh" content="60"></noscript><title>Tasks</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><noscript><meta http-equiv="refresh" content="60"></noscript><title>Tasks</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="manifest" href="/tasks.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="theme-color" content="#2e7d6b"><style>
 ${BASE_CSS}
 .h{color:#777;margin-bottom:1rem}summary{font-weight:600;margin:.8rem 0 .3rem}ul{list-style:none;padding:0;margin:0}
 li{display:flex;gap:.6rem;align-items:center;padding:.45rem 0 .45rem .5rem;border-top:1px solid #8884;border-left:4px solid transparent}
@@ -175,7 +179,7 @@ button.pill[aria-pressed=true]{background:var(--pc,#2e7d6b);border-color:var(--p
 .m{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.2rem}.tag{font-size:.72rem;line-height:1;padding:.2rem .45rem;border:1px solid;border-radius:.6rem;cursor:pointer;white-space:nowrap}.pill .n{opacity:.7}
 .gone{opacity:0;transition:opacity .3s}.err{display:block;color:var(--red);font-size:.85rem}.d{float:right;margin-left:.5rem;white-space:nowrap}.m:empty{display:none}
 .steps{float:right;clear:right;display:flex;gap:.3rem;margin:.15rem 0 0 .5rem}.steps form{display:flex;gap:.3rem}.steps button{min-width:2.4rem;min-height:2.2rem;border-radius:.6rem;font-size:1.2rem;line-height:1;padding:0;border-color:#8884;color:#777}.steps button:disabled{opacity:.3;cursor:default;background:transparent;border-color:#8884}.steps .pin button{font-size:1rem;filter:grayscale(1);opacity:.7}.steps .pin button:disabled{opacity:.3}.steps .pin button[aria-pressed=true]{background:#2e7d6b;border-color:#2e7d6b;filter:none;opacity:1}
-</style></head><body><h1>Tasks${nonce && token ? ` <button type="button" id="plus" title="Find or add a task (Cmd+K)" aria-label="Find or add a task"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>` : ""}</h1>${navLink("/done")}<div class="h">${open.length} open${c.overdue ? `, ${c.overdue} overdue` : ""} · updated ${esc(localOf(now, zone).time)}</div>
+</style></head><body><h1>Tasks${nonce && token ? ` <button type="button" id="plus" title="Find or add a task (Cmd+K)" aria-label="Find or add a task"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>` : ""}</h1>${navLink("/done")}<div class="h" data-at="${now}">${open.length} open${c.overdue ? `, ${c.overdue} overdue` : ""} · updated ${esc(localOf(now, zone).time)}</div>
 ${nonce ? pillBar([...open, ...done]) : ""}${BUCKETS.map((b) => block(b, g[b], now, zone, b === "Today" || b === FOCUS, token)).join("")}${open.length ? "" : "<p>Nothing open.</p>"}
 ${block("Done in the last 7 days", done, now, zone, false)}${nonce && token ? `<div id="cmdk" data-token="${esc(token)}" data-today="${todayIn(now, zone)}" hidden><div><input type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" autocomplete="off"><ul></ul></div></div>` : ""}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
 }
@@ -183,8 +187,39 @@ ${block("Done in the last 7 days", done, now, zone, false)}${nonce && token ? `<
 /** The tab icon: a tick in a rounded square, mid-tone colours that read on light and dark tabs. Served by the page itself; nothing is loaded from outside. */
 const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2e7d6b"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
+/** Installable as an app (Android's "Install app", iOS "Add to Home Screen"): it opens the task page; the icons are the favicon rendered to PNG (a maskable one too). */
+const ICONS: Record<string, Buffer> = Object.fromEntries(["icon-192", "icon-512", "icon-maskable"].map((n) => [`/${n}.png`, readFileSync(new URL(`./${n}.png`, import.meta.url))]));
+const MANIFEST = JSON.stringify({
+  id: "/tasks",
+  start_url: "/tasks",
+  scope: "/",
+  name: "Tasks",
+  short_name: "Tasks",
+  display: "standalone",
+  background_color: "#2e7d6b",
+  theme_color: "#2e7d6b",
+  icons: [
+    { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    { src: "/icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+  ],
+});
+
+/**
+ * The service worker, so the page opens when the computer is off or out of reach: each GET of a page (/tasks, /done) or its icon and manifest goes to the network first and its answer is kept in the browser's cache on the
+ * device; when the network fails, or has not answered in 4 seconds, the last kept copy is shown (and the network answer, if it comes, still replaces it). Nothing else is touched: every POST goes to the network and fails
+ * offline, so nothing is queued and nothing can act on a stale page. The copy stays on the device only, like the page itself.
+ */
+const SW = String.raw`const C="tasks-v1",KEEP=["/tasks","/done","/favicon.svg","/tasks.webmanifest","/icon-192.png","/icon-512.png","/icon-maskable.png"];
+self.addEventListener("install",()=>self.skipWaiting());
+self.addEventListener("activate",(e)=>e.waitUntil(clients.claim()));
+self.addEventListener("fetch",(e)=>{const r=e.request,u=new URL(r.url);if(r.method!=="GET"||u.origin!==location.origin||!KEEP.includes(u.pathname))return;
+const net=caches.open(C).then((c)=>fetch(r).then((res)=>{if(res.ok&&res.type==="basic")return c.put(u.pathname,res.clone()).then(()=>res,()=>res);return res}));
+e.waitUntil(net.catch(()=>{}));
+e.respondWith(caches.match(u.pathname).then((old)=>old?Promise.race([net,new Promise((ok)=>setTimeout(()=>ok(old),4000))]).then((res)=>res.ok?res:old,()=>old):net))});`;
+
 /** default-src 'none' stays. The one script runs only with this response's nonce (no 'unsafe-inline' for scripts, nothing external) and may fetch only from the page's own origin; a response without a nonce runs no script. */
-const csp = (nonce?: string): string => `default-src 'none'; ${nonce ? `script-src 'nonce-${nonce}'; connect-src 'self'; ` : ""}img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+const csp = (nonce?: string): string => `default-src 'none'; ${nonce ? `script-src 'nonce-${nonce}'; connect-src 'self'; worker-src 'self'; ` : ""}img-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 
 const HEADERS = {
   "content-security-policy": csp(),
@@ -273,7 +308,7 @@ export interface DonePage {
 }
 
 /**
- * GET /tasks (the page), GET /done (what was done, when `done` is given), GET /healthz, HEAD likewise, and the actions POST /tasks/<id>/done, POST /tasks/<id>/move (dir=earlier|later; a JSON answer when asked for, else a redirect), POST /tasks/add (title=...; adds a task, a redirect), POST /tasks/<id>/edit (title=...; renames an open task; JSON when asked for, else a redirect), POST /tasks/<id>/focus (on=1 pins to focus today, on=0 unpins; always a redirect) and POST /done/<at>/undo; any other path is 404, any other method 405.
+ * GET /tasks (the page), GET /done (what was done, when `done` is given), GET /healthz, the app's GET /tasks.webmanifest, /sw.js and icons, HEAD likewise, and the actions POST /tasks/<id>/done, POST /tasks/<id>/move (dir=earlier|later; a JSON answer when asked for, else a redirect), POST /tasks/add (title=...; adds a task, a redirect), POST /tasks/<id>/edit (title=...; renames an open task; JSON when asked for, else a redirect), POST /tasks/<id>/focus (on=1 pins to focus today, on=0 unpins; always a redirect) and POST /done/<at>/undo; any other path is 404, any other method 405.
  * `read` renders the page for this process's CSRF token; `tick` completes one of the owner's open tasks and says whether it did; `move` moves one's date and answers with the date to show (undefined: not an open task of the owner's); `focus` pins or unpins one (false: not an open task of the owner's).
  * A POST needs the right Host, an Origin equal to the page's own, a form content type, a tiny body and the token; every CSRF failure gets the same 403.
  */
@@ -340,6 +375,13 @@ export function tasksPageServer(read: (token: string, nonce: string) => string =
     if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "method not allowed", { allow: "GET, HEAD, POST" });
     if (path === "/favicon.svg" || path === "/favicon.ico") return send(200, "image/svg+xml", FAVICON, { "cache-control": "public, max-age=86400" }); // (browsers ask for the .ico unasked)
     if (path === "/healthz") return send(200, "text/plain", "ok");
+    if (path === "/tasks.webmanifest") return send(200, "application/manifest+json", MANIFEST);
+    if (path === "/sw.js") return send(200, "text/javascript", SW, { "content-security-policy": "default-src 'none'; connect-src 'self'" }); // (the worker's own CSP: it fetches only this origin)
+    const icon = ICONS[path];
+    if (icon) {
+      res.writeHead(200, { ...HEADERS, "content-type": "image/png", "cache-control": "public, max-age=86400" });
+      return res.end(req.method === "HEAD" ? undefined : icon);
+    }
     if (path !== "/tasks" && !(done && path === "/done")) return send(404, "text/plain", "not found");
     try {
       const nonce = randomBytes(16).toString("base64"); // per response
