@@ -43,12 +43,13 @@ const repliedPrompt = (tool: string, input: Record<string, unknown>, reply: stri
 
 // A question answered in words: those words are now the person's newest message, so the judge of the re-proposed call reads them (they are context, never a yes). Whoever may answer in a
 // conversation is its person, so the label follows the conversation, also when a look asked: the owner's chat is the owner's, a group or a friend's chat is a member's, never the owner's.
+// The question is what they answer (assistantSaid), but never `repliedTo`: an address only our question named is still not one of theirs (autojudge.ts recipientsOutside).
 const EARLIER = 2; // as many as a turn keeps beside its newest message (turnscope.ts)
 const cut = (t: string, max: number): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t); // the mark must survive what the judge is shown (judgecontext.ts)
-function heard(asked: RunProvenance | undefined, conv: string, reply: string, question: string): RunProvenance {
-  const before = asked?.kind === "owner" || asked?.kind === "member" ? [...(asked.earlier ?? []), asked.message].slice(-EARLIER) : [];
-  const shown = cut(question, LIMITS.quote);
-  return { kind: kindOfKey(conv) === "owner" ? "owner" : "member", message: cut(reply, LIMITS.logLine), ...(before.length ? { earlier: before } : {}), assistantSaid: shown, repliedTo: shown };
+export function heard(asked: RunProvenance | undefined, conv: string, reply: string, question: string): RunProvenance {
+  const own = asked?.kind === "owner" || asked?.kind === "member" ? asked : undefined;
+  const before = own ? [...(own.earlier ?? []), own.message].slice(-EARLIER) : [];
+  return { kind: kindOfKey(conv) === "owner" ? "owner" : "member", message: cut(reply, LIMITS.logLine), ...(before.length ? { earlier: before } : {}), assistantSaid: cut(question, LIMITS.quote), ...(own?.repliedTo ? { repliedTo: own.repliedTo } : {}), noYes: true };
 }
 
 /** What the hand-off needs to know about a question that was just sent (or, after a restart, is being brought back). */

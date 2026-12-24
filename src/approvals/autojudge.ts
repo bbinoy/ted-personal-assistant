@@ -105,6 +105,7 @@ export function notifyNote(tool: string, input: Record<string, unknown>): string
   return (floor?.judgeNote?.[actionOf(tool)]?.(input) ?? "") + del;
 }
 
+// `noYes`: the message answered a question of ours and was not taken as a yes or a no to it (handoff.ts heard).
 // PROVENANCE: whose words or which text led to the call. Written by code (the code that starts the run says it: RunOptions.provenance), never by the model and never
 // from mail or a page; the one kind that is not the owner's or a person's own words is labelled so (`derived`).
 //   owner    the owner's own chat: their message that led here, the ones before it, and what the assistant last told them (context for a short "yes"). A reaction is
@@ -116,8 +117,8 @@ export function notifyNote(tool: string, input: Record<string, unknown>): string
 //            the same person: the trigger lowers nothing (the code floors and untrusted_input_in_run are the defence). By "assistant": only a browse run with no parent
 //            provenance, whose one text is what the assistant told its worker: no person's request is on record
 export type RunProvenance =
-  | { kind: "owner"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string }
-  | { kind: "member"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string }
+  | { kind: "owner"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string; noYes?: true }
+  | { kind: "member"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string; noYes?: true }
   | { kind: "standing"; task: string }
   | { kind: "derived"; by: "gate"; of: "owner" | "member"; text: string }
   | { kind: "derived"; by: "assistant"; text: string };

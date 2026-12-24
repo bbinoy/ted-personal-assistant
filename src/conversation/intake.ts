@@ -197,7 +197,7 @@ export function createIntake(deps: PipelineDeps, queue: Queue, delivery: Deliver
   // A private chat's turn: the burst's messages as one prompt, one run.
   async function privateTurn(conv: Conversation, all: Entry[], _go: Go, b: Batch<Entry>): Promise<void> {
     // A continuation (approved call, reply to re-propose from) is no message: it has no sender to answer, quote or react to, and its code-written text never becomes the person's words
-    // for the judge (it is passed on as `continuation`, whose provenance is the asking turn's). Any real messages that arrived with it are the turn as usual.
+    // for the judge (it is passed on as `continuation`, with the asking turn's provenance, or that plus a reply in words: handoff.ts heard). Any real messages that arrived with it are the turn as usual.
     const cont = all.filter((x) => x.continuation);
     const ms = all.filter((x) => !x.continuation);
     const last = ms[ms.length - 1];
