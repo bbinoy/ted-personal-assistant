@@ -12,6 +12,10 @@ import { convDb } from "../src/core/convdb.ts";
 import { convIdOfKey, groupConvId } from "../src/core/convpaths.ts";
 import { buildOptions } from "../src/run/agentrun.ts";
 import { callKey } from "../src/core/callkey.ts";
+import { recipientsOutside } from "../src/approvals/autojudge.ts";
+import { judgeContext } from "../src/approvals/judgecontext.ts";
+import { whyOf } from "../src/approvals/journalrender.ts";
+import { LIMITS } from "../src/core/sanitize.ts";
 import { scopeOf } from "../src/approvals/turnscope.ts";
 import { setDraftReader } from "../src/modules/mailbird/module.ts";
 import { createPipeline, group, owner, tenant, type Incoming } from "../src/conversation/conversation.ts";
@@ -42,7 +46,7 @@ setContinuation((scope, prompt, provenance) => void continued.push({ scope, prom
 let ts = 9000;
 const send = async (text: string) => (sent.push({ text, ts: ++ts }), ts);
 const compose = (async (q: { details: string }) => ({ text: `Shall I? ${q.details.split("\n")[0]}`, ms: 0 })) as never;
-const approverOf = (scope: string, over: { request?: typeof approvals.request } = {}) => makeApprove(send, { scope, source: scope === "owner" ? "chat" : "group", mayPay: scope === "owner", compose, ...over });
+const approverOf = (scope: string, over: { request?: typeof approvals.request; compose?: never } = {}) => makeApprove(send, { scope, source: scope === "owner" ? "chat" : "group", mayPay: scope === "owner", compose, ...over });
 const canOf = (scope = "owner", approve: Approve = approverOf(scope), run = OWNER_CHAT, guard?: CallGuard) => makeCanUseTool(approve, run, undefined, noJudge as never, guard, undefined, false, { provenance: scopeOf(scope).read, conversation: scope });
 let n = 0;
 const event = (extra: Record<string, unknown> = {}) => ({ summary: `Dentist ${++n}`, startTime: "2026-10-20T10:00:00", endTime: "2026-10-20T11:00:00", ...extra });
@@ -347,6 +351,71 @@ test("the judge's provenance in a continuation is the asking turn's, never the c
   assert.equal((scope.read() as { message: string }).message, "a later message", "a real message replaces it");
   assert.doesNotMatch(JSON.stringify(scope.read()), /evil@example\.com|approved_call/, "nothing of the arguments stays for later turns");
   convDb("owner").run("UPDATE pending_actions SET status = 'used' WHERE status = 'granted'");
+});
+
+// Ask in `scope` with the given asking provenance (or a message said), answer with the words or a yes, and return what the continuation carries.
+async function answered(scope: string, asking: unknown, reply: string, approve = approverOf(scope)): Promise<{ provenance: any; question: string }> {
+  const turn = scopeOf(scope);
+  turn.carry(asking as never);
+  await canOf(scope, approve)(CAL, event(), opts);
+  turn.end();
+  const question = sent.at(-1)!.text;
+  await answer(reply, () => {}, undefined, reply === "yes" ? never : reading("other"), { scope });
+  await tick();
+  convDb(convIdOfKey(scope)).run("UPDATE pending_actions SET status = 'used' WHERE status = 'granted'");
+  return { provenance: continued.at(-1)!.provenance, question };
+}
+
+test("a reply in words reaches the judge as the newest message, after what was asked before", async () => {
+  const first = await answered("owner", { kind: "owner", message: "find the florist in my contacts" }, "no, put the order in a draft to them");
+  assert.deepEqual(first.provenance, { kind: "owner", message: "no, put the order in a draft to them", earlier: ["find the florist in my contacts"], assistantSaid: first.question, noYes: true });
+  // replies chain, and only the newest few messages are kept
+  const second = await answered("owner", first.provenance, "shorter please");
+  assert.deepEqual([second.provenance.message, second.provenance.earlier], ["shorter please", ["find the florist in my contacts", "no, put the order in a draft to them"]]);
+  const third = await answered("owner", second.provenance, "and in French");
+  assert.deepEqual(third.provenance.earlier, ["no, put the order in a draft to them", "shorter please"]);
+  // a yes adds nothing
+  assert.deepEqual((await answered("owner", third.provenance, "yes")).provenance, third.provenance);
+  // an over-long reply is cut, and says so within what the judge is shown
+  const long = (await answered("owner", null, "a".repeat(5000))).provenance.message as string;
+  assert.equal(long, `${"a".repeat(LIMITS.logLine - 1)}…`);
+});
+
+test("a member's reply stays a member's and keeps the request; in the owner's chat a reply to a background question is the owner's", async () => {
+  const member = await answered("group-handoff-a", { kind: "member", message: "@ted find florist@example.com" }, "no, draft the order to them");
+  assert.deepEqual(member.provenance, { kind: "member", message: "no, draft the order to them", earlier: ["@ted find florist@example.com"], assistantSaid: member.question, noYes: true });
+  assert.deepEqual(recipientsOutside({ action: "send", to: ["florist@example.com"], cc: [], bcc: [] }, {}, member.provenance as never), [], "the request's address is still the member's words");
+  const look = { kind: "standing", task: "Background check." };
+  for (const [scope, kind] of [["owner", "owner"], ["group-handoff-a", "member"]] as const) {
+    const r = await answered(scope, look, "yes but on Friday");
+    assert.deepEqual(r.provenance, { kind, message: "yes but on Friday", assistantSaid: r.question, noYes: true });
+    assert.equal((await answered(scope, null, "make it Friday")).provenance.kind, kind, "also when the asking turn had none");
+  }
+});
+
+test("an address only our question named is not one the person named", async () => {
+  const address = "unknown.sender@example.org";
+  const compose = (async () => ({ text: `Shall I send this to ${address}?`, ms: 0 })) as never;
+  const view = { action: "send" as const, to: [address], cc: [], bcc: [] };
+  const friend = T.addTenant({ aci: "00000000-0000-4000-8000-0000000000ef", name: "Noor" })!;
+  for (const scope of ["owner", `tenant:${friend.id}`]) {
+    const r = await answered(scope, { kind: "standing", task: "Background check." }, "who is that?", approverOf(scope, { compose }));
+    assert.deepEqual(recipientsOutside(view, {}, r.provenance), [address]);
+    const again = await answered(scope, r.provenance, "not sure yet", approverOf(scope, { compose }));
+    assert.deepEqual(recipientsOutside(view, {}, again.provenance), [address], "nor after a second reply");
+  }
+  // what the asking turn's person had in front of them stays theirs
+  const shown = await answered("owner", { kind: "owner", message: "send it", repliedTo: `Draft to ${address}` }, "in a minute, who else is on it?");
+  assert.equal(shown.provenance.repliedTo, `Draft to ${address}`);
+});
+
+test("the judge is told a reply was no yes, and the journal gives it no other message's time", () => {
+  const p = { kind: "owner", message: "who is that?", noYes: true, source: "chat" } as const;
+  assert.match(judgeContext({ details: "x", provenance: p }), /asked for a yes; the message below was not taken as a yes or a no/);
+  assert.doesNotMatch(judgeContext({ details: "x", provenance: { kind: "owner", message: "hi", source: "chat" } }), /asked for a yes/);
+  scopeOf("owner").say("an older message");
+  assert.equal(whyOf({ conv: "owner", provenance: p, step: "allow", input: {} }).text, "your message");
+  scopeOf("owner").end();
 });
 
 test("a continuation marks the session untrusted, also on a session that was clean (after a rotation)", async () => {

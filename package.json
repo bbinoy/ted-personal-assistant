@@ -55,7 +55,7 @@
     "@ted-assistant/messenger": "*",
     "@ted-assistant/signal": "*",
     "@ted-assistant/speech": "*",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.4.299",
     "undici": "^8.11.2",

@@ -193,8 +193,8 @@ function whyOfUnsafe(o: WhyInput): Why {
     const reason = ownReasonOf(o.input);
     return { text: `you said yes to: ${clip(o.granted, 140)}`, ...(reason ? { reason } : {}), asked: true };
   }
-  const at = scopeOf(o.conv).lastSaidAt();
   const p = o.provenance;
+  const at = p && "noYes" in p ? undefined : scopeOf(o.conv).lastSaidAt(); // (a reply to a question is not the turn's message: its time is not known here)
   const base =
     p?.kind === "owner" ? `your message${at ? ` at ${hhmm(o.conv, at)}` : ""}`
     : p?.kind === "member" ? (isTenantKey(o.conv) ? `your message${at ? ` at ${hhmm(o.conv, at)}` : ""}` : `a message in this group${at ? ` at ${hhmm(o.conv, at)}` : ""}`)
