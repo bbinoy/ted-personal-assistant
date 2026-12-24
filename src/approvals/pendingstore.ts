@@ -66,10 +66,10 @@ export function takeGrant(scope: string, tool: string, input: Record<string, unk
   return r && d.run("UPDATE pending_actions SET status = 'used' WHERE id = ? AND status = 'granted'", r.id).changes === 1 ? fromRow(r) : undefined;
 }
 
-/** Is exactly this call (same description) already asked and waiting? Then the model repeating it asks nothing new. */
-export function isAsked(scope: string, tool: string, input: Record<string, unknown>, hash: string, now: number): boolean {
+/** Is exactly this call (same description) already asked and waiting, at or after `since` (the arrival of the person's message that leads this turn)? Then the model repeating it asks nothing new. */
+export function isAsked(scope: string, tool: string, input: Record<string, unknown>, hash: string, now: number, since = 0): boolean {
   const d = peekConvDb(convIdOfKey(scope));
-  return !!d && d.num("SELECT COUNT(*) FROM pending_actions WHERE conv = ? AND call_key = ? AND render_hash = ? AND status = 'pending' AND expires_at > ?", scope, callKey(tool, input), hash, now) > 0;
+  return !!d && d.num("SELECT COUNT(*) FROM pending_actions WHERE conv = ? AND call_key = ? AND render_hash = ? AND status = 'pending' AND expires_at > ? AND asked_at >= ?", scope, callKey(tool, input), hash, now, since) > 0;
 }
 
 /** A yes has not been used yet: a look does not start meanwhile (queue.ts busy). A question still waiting does not hold anything back: it may wait a day. */

@@ -306,6 +306,11 @@ export interface Handoff {
   decided: (d: Decision) => void;
 }
 
+// Close the open questions of a conversation about this action (declined.ts sameCall): a newer question replaces them, or the call has run without one, so a later yes must not run it again.
+export function supersedeSame(scope: string, call: { tool: string; input: Record<string, unknown> }): void {
+  for (const o of open.values()) if (o.scope === scope && !o.done && !o.typedYes && o.call.tool === call.tool && sameCall(call.tool, o.call.input, call.input)) o.resolve({ approved: false, superseded: true });
+}
+
 // Ask in `opts.scope`, the conversation that triggered the action, and nowhere else. Resolves "not approved" on no, timeout, or an aborted turn.
 // Several may be open at once.
 // It waits APPROVAL_TIMEOUT_MINUTES (or `minutes`: a stranger's registration). A question nobody answers lapses SILENTLY: no line in the chat, one line in that conversation's journal.
@@ -349,7 +354,7 @@ export function request(
     signal?.addEventListener("abort", onAbort);
     console.log(`approval requested: ${named}`);
     // At most one open question per conversation for one action: a newer question about the same call closes the older one (declined.ts sameCall).
-    for (const o of open.values()) if (o.scope === opts.scope && !o.done && !o.typedYes && !opts.typedYes && o.call.tool === call.tool && sameCall(call.tool, o.call.input, call.input)) o.resolve({ approved: false, superseded: true });
+    if (!opts.typedYes) supersedeSame(opts.scope, call);
     openChat++;
     if (!opts.resumed) prepareJudge(); // warm the judge while the owner reads the question (a restart does it once for all it brings back)
     // The message is the model's question, as written: no header, no footer. A 👍 / 👎 or a reply on it answers it (open is keyed by its timestamp).

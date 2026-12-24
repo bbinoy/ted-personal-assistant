@@ -510,3 +510,150 @@ test("a continuation that runs on a warm process built earlier is still untruste
   }
   assert.deepEqual(asked, [true], "untrusted: the recipient floor is on and the person is asked");
 });
+
+// ---- asking again after the person has spoken ----
+
+// A private chat whose turns do what the app's do (main.ts): say the message to the judge's scope, make the call, end. The judge is the test's.
+function chat(decision: () => Verdict["decision"], input: Record<string, unknown>, onTurn?: (text: string) => Promise<void>) {
+  const results: { behavior: string; message?: string }[] = [];
+  const can = makeCanUseTool(approverOf("owner"), OWNER_CHAT, undefined, (async () => ({ decision: decision(), reason: "test" })) as never, undefined, undefined, false, { provenance: scopeOf("owner").read, conversation: "owner" });
+  const call = async () => (await can(SEND, input, opts)) as { behavior: string; message?: string };
+  const messenger = { name: "fake", summary: "fake", self: "+10000000001", capabilities: { ...FULL_CAPABILITIES, typing: false }, react: async () => {}, typing: async () => {}, markRead: async () => {}, send: async () => ++ts };
+  const pipeline = createPipeline({
+    messenger, out: createOutbound(messenger as never, () => {}), record: () => {},
+    run: async (_conv, _prompt, own) => {
+      scopeOf("owner").say(own);
+      try {
+        await onTurn?.(own);
+        results.push(await call());
+      } finally {
+        scopeOf("owner").end();
+      }
+      return { text: "ok" };
+    },
+    picture: async () => assert.fail("no picture"), document: async () => assert.fail("no document"), transcript: async () => "",
+    speech: { ready: () => false, synth: async () => "", foreign: async () => undefined },
+    approvals: { answer: async () => ({ outcome: "none" as const }), answerReaction: () => "ignored" },
+    vouch: async () => true, isOwner: () => true, wait: async () => {},
+  });
+  const say = (text: string) => pipeline.handleIncoming(owner(), msg(text, ++ts));
+  return { results, call, say, pipeline };
+}
+const later = () => new Promise<void>((r) => setTimeout(r, 5));
+const rowsOf = (input: Record<string, unknown>) => rows("owner").filter((r) => r.call_key === callKey(SEND, input)).map((r) => r.status);
+const draft = () => {
+  setDraftReader(async () => ({ to: ["jessica@example.com"], cc: [], bcc: [], subject: "s", body: "see you at ten", hasAttachments: false }) as never);
+  return { messageId: 5000 + ++n, confirm: true };
+};
+
+test("a new message after the question, judged allow: the call runs once, the old question and its row are closed, a later thumbs-up does nothing", async () => {
+  let verdict: Verdict["decision"] = "ask";
+  const input = draft();
+  const c = chat(() => verdict, input);
+  await c.say("send it to Jessica");
+  const q = sent.at(-1)!.ts;
+  assert.match(c.results[0]!.message ?? "", HANDED);
+  assert.match((await c.call()).message ?? "", /already asked/, "outside a turn of a new message it stays blocked");
+  await later();
+  verdict = "auto";
+  const s0 = sent.length;
+  const c0 = continued.length;
+  await c.say("I approve the email");
+  assert.equal(c.results[1]!.behavior, "allow");
+  assert.deepEqual(rowsOf(input), ["superseded"]);
+  assert.equal(approvals.openCount("owner"), 0);
+  assert.equal(answerReaction("👍", q), "ignored");
+  await tick();
+  assert.deepEqual([continued.length, sent.length], [c0, s0], "no continuation and no new question");
+  assert.equal((await c.call()).behavior, "deny", "not run twice");
+});
+
+test("a new message after the question, judged ask: one new question, the old one superseded, a yes on the new one grants", async () => {
+  const input = draft();
+  const c = chat(() => "ask", input);
+  await c.say("send it to Jessica");
+  const old = sent.at(-1)!.ts;
+  await later();
+  const s0 = sent.length;
+  await c.say("retry");
+  assert.match(c.results[1]!.message ?? "", HANDED);
+  assert.equal(sent.length, s0 + 1, "one new question");
+  assert.deepEqual(rowsOf(input), ["superseded", "pending"]);
+  assert.equal(approvals.openCount("owner"), 1);
+  assert.equal(answerReaction("👍", old), "ignored");
+  assert.equal(answerReaction("👍", sent.at(-1)!.ts), "approved");
+  await tick();
+  assert.deepEqual(rowsOf(input), ["superseded", "granted"]);
+  assert.equal((await c.call()).behavior, "allow");
+});
+
+test("asking again stays refused for a repeat in the asking turn, a background look, and a message that arrived before the question", async () => {
+  const input = draft();
+  let release = () => {};
+  let allow = false;
+  const c = chat(() => (allow ? "auto" : "ask"), input, async (own) => {
+    if (own !== "send it to Jessica") return;
+    await new Promise<void>((r) => (release = r)); // the next message arrives while this turn still runs, before the question
+    await later();
+  });
+  const first = c.say("send it to Jessica");
+  await tick();
+  const second = c.say("and add milk to the list");
+  await tick();
+  release();
+  await Promise.all([first, second]);
+  const s0 = sent.length;
+  allow = true;
+  assert.match(c.results[0]!.message ?? "", HANDED);
+  assert.match(c.results[1]!.message ?? "", /already asked/, "that message came before the question");
+  // the same turn that asked: its message leads it, and came before the question
+  scopeOf("owner").ledBy(Date.now() - 60_000);
+  assert.match((await c.call()).message ?? "", /already asked/);
+  // a look never counts a message of the person's, whatever the scope holds
+  scopeOf("owner").ledBy(Date.now() + 1000);
+  const look = makeCanUseTool(approverOf("owner"), OWNER_LOOK, undefined, (async () => ({ decision: "auto", reason: "test" })) as never, undefined, undefined, false, { provenance: standing("the look"), conversation: "owner" });
+  assert.match(((await look(SEND, input, opts)) as { message: string }).message, /already asked/);
+  scopeOf("owner").end();
+  assert.equal(sent.length, s0);
+  assert.deepEqual(rowsOf(input), ["pending"]);
+  answerReaction("👎", sent.at(-1)!.ts);
+});
+
+test("a reaction does not unlock it, nor a replayed message first logged before the question; one logged after does", async () => {
+  let verdict: Verdict["decision"] = "ask";
+  const input = draft();
+  const c = chat(() => verdict, input);
+  const before = new Date(Date.now() - 60_000).toISOString();
+  await c.say("send it to Jessica");
+  await later();
+  const after = new Date().toISOString();
+  verdict = "auto";
+  await c.pipeline.handleIncoming(owner(), { type: "reaction", r: { from: "+10000000000", emoji: "😀", targetTimestamp: 1, isRemove: false } as never });
+  await c.pipeline.replay(owner(), [{ ts: 41, at: before, kind: "owner", text: "hello" }]);
+  assert.deepEqual(c.results.slice(1).map((r) => r.behavior), ["deny", "deny"]);
+  await c.pipeline.replay(owner(), [{ ts: 42, at: after, kind: "owner", text: "send" }]);
+  assert.equal(c.results.at(-1)!.behavior, "allow");
+  assert.deepEqual(rowsOf(input), ["superseded"]);
+});
+
+test("a group: a member's new addressed message unlocks it, unaddressed talk the gate picks up does not", async () => {
+  const conv = group("g-asked-again");
+  const input = draft();
+  let verdict: Verdict["decision"] = "ask";
+  const results: string[] = [];
+  const can = makeCanUseTool(approverOf(conv.key), OWNER_CHAT, undefined, (async () => ({ decision: verdict, reason: "test" })) as never, undefined, undefined, false, { provenance: scopeOf(conv.key).read, conversation: conv.key });
+  const { pipeline } = rig2(false, {
+    gate: async () => ({ act: true, delaySeconds: 0, nextCheckMinutes: 30, instructions: "answer them" }),
+    context: () => ({ lines: ["Mara (a member): send it"] }), recent: () => [], warm: () => {},
+    run: async () => (results.push(((await can(SEND, input, opts)) as { behavior: string }).behavior), "done"),
+  });
+  const say = (text: string, addressedToMe: boolean) => pipeline.handleIncoming(conv, { type: "message", m: { from: "+10000000002", text, timestamp: ++ts, direct: false, addressedToMe } });
+  await say("Ted, send it", true);
+  await later();
+  verdict = "auto";
+  await say("I wonder if that went out", false);
+  await say("Ted, send", true);
+  assert.deepEqual(results, ["deny", "deny", "allow"]);
+  closeAll();
+  await tick();
+});

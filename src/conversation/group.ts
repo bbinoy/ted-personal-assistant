@@ -16,7 +16,7 @@ import { groupContext, setSponsor, sponsorOf } from "./groupstore.ts";
 import { isPaused } from "../core/pause.ts";
 import { MAX_PICTURES, PICTURE_NOTE, type Picture } from "../run/image.ts";
 import { documentNote, takeDocuments, type Document } from "./document.ts";
-import { type Batch, type Conversation, type Entry, type PipelineDeps } from "./conversationmodel.ts";
+import { heardAt, type Batch, type Conversation, type Entry, type PipelineDeps } from "./conversationmodel.ts";
 import type { Delivery } from "./delivery.ts";
 import type { Queue } from "./queue.ts";
 import { quoteNote } from "./quote.ts";
@@ -147,7 +147,7 @@ const realRunner: Runner = async (build, { conv, firstOutput, apiKey }) => {
 // A direct address that could not be answered (paused, over budget) is dropped after this long.
 const STICKY_MS = 30 * 60_000;
 
-type Asked = { line: string; said: string; quote: Quote; incoming?: Quote; voice: boolean; picture?: Picture; document?: Document; at: number; edit?: { before?: string } };
+type Asked = { line: string; said: string; quote: Quote; incoming?: Quote; voice: boolean; picture?: Picture; document?: Document; at: number; heard?: number; edit?: { before?: string } };
 // What decide() hands the turn: the address it answers, and the gate's hint when there was none.
 export interface Go {
   asked?: Asked;
@@ -195,7 +195,7 @@ export function createGroupAnswering(deps: Pick<PipelineDeps, "group" | "record"
     // The message that addressed us goes to the model whole (a long message too); the 600-character line is for the log and the gate's view.
     const asked = e.reaction ? e.line + reactionJournal(e.reaction.journal) : e.said;
     const said = e.reaction ? e.said : asked; // (what the member said, for the approval judge: a reaction is not the text of the message it is on)
-    st.addressed = { line: asked, said, quote: { text: e.line.slice(0, LIMITS.preview), author: e.author ?? "", timestamp: e.timestamp }, incoming: e.quote, voice: !!e.voice, picture: e.picture, document: e.document, at: now.getTime(), edit: e.edit };
+    st.addressed = { line: asked, said, quote: { text: e.line.slice(0, LIMITS.preview), author: e.author ?? "", timestamp: e.timestamp }, incoming: e.quote, voice: !!e.voice, picture: e.picture, document: e.document, at: now.getTime(), heard: heardAt(e), edit: e.edit };
   }
 
   // Messages their author took back or replaced while they waited: an address of them is forgotten; a deleted one no longer counts, and the gate is not paid for it.
@@ -292,6 +292,7 @@ export function createGroupAnswering(deps: Pick<PipelineDeps, "group" | "record"
     // The approval judge's provenance for this turn (turnscope.ts): the message that ADDRESSED us (not the newest of the burst), a reaction as "<name> reacted <emoji>"; a turn the gate decided
     // on its own has the gate's task, which is not anybody's words.
     const scope = scopeOf(conv.key);
+    scope.ledBy(live?.heard);
     if (live) scope.say(live.said);
     else if (go.hint) scope.derive("gate", go.hint);
     else if (cont.length) scope.carry(cont[0]!.continuation?.provenance ?? null); // (what led to the asking turn, never the prompt or the arguments)

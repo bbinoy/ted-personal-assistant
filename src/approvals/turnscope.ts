@@ -21,6 +21,7 @@ export class TurnScope {
   readonly member: boolean; // a group or a tenant: not the owner's chat
   #recent: { text: string; at: number; reactedOn?: number }[] = []; // reactedOn: for a reaction, when the message it was on was sent (0: not in the log any more)
   #wroteAt = 0; // the person's newest message of any kind (an answer to a question included), when it arrived
+  #ledAt: number | undefined; // when the message that leads this turn arrived on this machine (not when it was sent)
   #said = "";
   #repliedTo = ""; // the assistant message as it stood when the person's message arrived: the one they answer. Unlike #said, a message the run sends mid-turn never changes it (the recipient floor reads this)
   #carried: RunProvenance | null | undefined; // a continuation turn (handoff.ts): the provenance of the turn that asked, restored; nobody's new words
@@ -41,6 +42,14 @@ export class TurnScope {
     if (assistantSaid !== undefined) this.#said = cut(assistantSaid);
     this.#repliedTo = this.#said;
   }
+
+  // A message of the person's leads the turn that is starting: when it arrived here. undefined: none does (a reaction, a continuation, a gate's turn). A question asked before
+  // then no longer blocks asking about the same call again (permissions.ts).
+  ledBy(at: number | undefined): void {
+    this.#ledAt = at;
+  }
+
+  ledAt = (): number | undefined => this.#ledAt;
 
   // The person wrote something (a message that answered an open question too): the pipeline says so on arrival.
   wrote(at = Date.now()): void {
@@ -66,6 +75,7 @@ export class TurnScope {
   end(): void {
     this.#derived = undefined;
     this.#carried = undefined;
+    this.#ledAt = undefined;
     if (this.member) this.#recent = [];
   }
 

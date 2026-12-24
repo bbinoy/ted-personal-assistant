@@ -4,7 +4,7 @@ import { auditSource, type RunKind } from "../core/runkind.ts";
 import { emit, type Why } from "../core/events.ts";
 import { isJudgeable, judgeAction, mayAutoApprove, mayFix, notifyNote, provenanceFor, recipientsOutside, type CarriedApproval, type Provenance, type RunProvenance, type Verdict } from "./autojudge.ts";
 import type { Taint } from "../run/chatsession.ts";
-import type { Decision } from "./approvals.ts";
+import { supersedeSame, type Decision } from "./approvals.ts";
 import { objectLines, UNNAMED } from "./describe.ts";
 import { clearDeclined, declinedAgo, declinedLine, declinedMinutes, noteDeclined } from "./declined.ts";
 import { describeCall } from "./format.ts";
@@ -22,6 +22,7 @@ import { callKey } from "../core/callkey.ts";
 import { OWNER, settings } from "../core/settings.ts";
 import { journalable, whyOf } from "./journalrender.ts";
 import { isAsked, renderHash, takeGrant } from "./pendingstore.ts";
+import { scopeOf } from "./turnscope.ts";
 import { OPEN_TOOL } from "../modules/files/module.ts";
 import { heldPath } from "../modules/send/shots.ts";
 
@@ -300,7 +301,8 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
         if (readsUntrusted(tool, undefined, conversation)) markUntrusted();
         return { behavior: "allow", updatedInput: granted.input };
       }
-      if (isAsked(conversation, tool, input, shownHash, Date.now())) {
+      // A message of the person's that came after the question may be about it (an unquoted "send" answers only the newest message): the call is judged again, with those words.
+      if (isAsked(conversation, tool, input, shownHash, Date.now(), run.attended ? scopeOf(conversation).ledAt() : undefined)) {
         log(tool, "deny-already-asked", source);
         return { behavior: "deny", message: ALREADY_ASKED };
       }
@@ -352,6 +354,7 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
            !journalable(tool, input) ? undefined : { call: { input, ...(g?.input ? { final: g.input } : {}) }, why: whyOf({ conv: conversation, step: "auto-approved", notes: setup.notesSeen?.(), input, provenance, judge: judged.reason }) }); // silent on purpose: logged, never announced (npm run report shows them)
         if (g?.carried) log(tool, "covered-by-approval", source, { approval: g.carried.id, approvedAt: new Date(g.carried.at).toISOString(), host: g.carried.host, approvedStep: g.carried.step, approvedControl: g.carried.label });
         if (onceOnly) remember(memo);
+        if (!g) supersedeSame(conversation, { tool, input }); // a question still open about it is moot: its later yes must not run it twice
         if (readsUntrusted(tool, undefined, conversation)) markUntrusted();
         g?.allowed?.("judge");
         return { behavior: "allow", updatedInput: g?.input ?? input };

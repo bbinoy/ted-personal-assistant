@@ -1,5 +1,5 @@
 import { allows } from "../policy/capabilities.ts";
-import { cleanIncoming, type Batch, type Conversation, type Entry, type Held, type Incoming, type PipelineDeps } from "./conversationmodel.ts";
+import { cleanIncoming, heardAt, type Batch, type Conversation, type Entry, type Held, type Incoming, type PipelineDeps } from "./conversationmodel.ts";
 import { findMessage, revisionsOf, type Extra, type Kind, type Sent } from "../core/messages.ts";
 import { editNote, DELETED_LINE, isAuthor, sameText } from "./edit.ts";
 import { MAX_PICTURES, PICTURE_NOTE } from "../run/image.ts";
@@ -209,7 +209,7 @@ export function createIntake(deps: PipelineDeps, queue: Queue, delivery: Deliver
     const said = late.length ? replayPrompt(late.map((x) => ({ at: x.late!.at, text: x.text })), late.some((x) => x.late!.acted), late[0]!.late!.why) : ms.length ? ownerPrompt(ms) : "";
     const shown = [said, ...cont.map((x) => x.text)].filter(Boolean).join("\n\n");
     await runTurn(conv, {
-      run: (hooks) => deps.run(conv, shown, ms.map((x) => x.text).join("\n"), ms.flatMap((x) => x.picture ?? []).slice(-MAX_PICTURES), hooks, takeDocuments(ms.map((x) => x.document)), undefined, undefined, ms[0]?.timestamp, cont[0]?.continuation),
+      run: (hooks) => (scopeOf(conv.key).ledBy(last && heardAt(last)), deps.run(conv, shown, ms.map((x) => x.text).join("\n"), ms.flatMap((x) => x.picture ?? []).slice(-MAX_PICTURES), hooks, takeDocuments(ms.map((x) => x.document)), undefined, undefined, ms[0]?.timestamp, cont[0]?.continuation)),
       ...(last ? { target: { author: last.from, timestamp: last.timestamp }, threadUnder: { text: last.text.slice(0, LIMITS.preview), author: last.from, timestamp: last.timestamp } } : {}),
       hadQuote: ms.some((x) => x.quote),
       voiceIn: ms.some((x) => x.voice),
