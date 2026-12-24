@@ -16,7 +16,7 @@ One deck per conversation, kept by the `cards` tool (never in notes or tasks). A
 
 ## Tidying
 
-"Tidy up my topics", rename, merge or split: one `edit` call. `rename_topic` moves a whole topic (into a new or an existing one), `edits` moves single cards by id. Archive a card instead of deleting it (`archived: true`); `archived: false` brings it back.
+"Tidy up my topics", rename, merge or split: one `edit` call. `rename_topic` moves a whole topic (into a new or an existing one), `edits` moves single cards by id. To delete or remove cards, archive them (`archive: true` in `edits`, several in one call): they leave the deck, the drills and the page, and `archive: false` brings one back. Say they are removed; there is no other kind of delete.
 
 ## A drill in chat
 

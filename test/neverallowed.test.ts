@@ -59,6 +59,13 @@ test("never allowed: a row's action in NEVER_ACTIONS decides, for every source a
   }
 });
 
+test("the cards tool's own archive and list of archived cards run in every chat: a card set aside is not a page to the bin", () => {
+  for (const run of [OWNER_CHAT, OWNER_LOOK, FRIEND_CHAT, GROUP_CHAT]) {
+    assert.equal(classify("mcp__cards__cards", { action: "edit", edits: [{ id: 3, archive: true }] }, run), "allow");
+    assert.equal(classify("mcp__cards__cards", { action: "list", include_archived: true }, run), "allow");
+  }
+});
+
 test("never allowed: a tool no module lists is denied by a name that says trash, delete, purge, erase, destroy, spam, junk or block, at word boundaries", () => {
   for (const t of ["mcp__x__trash_thing", "mcp__x__delete", "mcp__x__purge-all", "mcp__x__erase_data", "mcp__x__destroy_it", "mcp__x__mark_spam", "mcp__x__junk_mail", "mcp__x__block_sender", "mcp__x__set_blocked", "mcp__x__notion-delete-page", "mcp__x__do_trash"]) {
     assert.ok(nameIsNever(t), t);

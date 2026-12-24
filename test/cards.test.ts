@@ -228,7 +228,7 @@ test("the cards tool: add and list show the topics in use, a drill is due then r
   r = await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 2, last: "2026-06-01" }] });
   assert.equal(r.error, true, "a last day in the future is refused");
   await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 1 }] });
-  r = await call({ action: "edit", rename_topic: { from: "Spanish", to: "Languages" }, edits: [{ id: 1, archived: true }] });
+  r = await call({ action: "edit", rename_topic: { from: "Spanish", to: "Languages" }, edits: [{ id: 1, archive: true }] });
   assert.match(r.text, /^1 card changed, 1 moved to "Languages"\. Topics in use: Languages \(1\)\.$/);
   r = await call({ action: "review", learner: "Robin", reviews: [{ id: 2, right: true }] });
   assert.equal(r.error, true);
