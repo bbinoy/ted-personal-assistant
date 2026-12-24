@@ -63,7 +63,7 @@ const mentions = (text: string, a: string): boolean => {
 // have seen the exact address, and whether their reply approves it is the judge's call). Only that one message, never older ones. An address that is exactly one of the person's own mail accounts (`own`: what the mail provider itself reports, MailTools.ownAddresses) is known like a note from before the run. A word that merely appears in an address, or an address that only ends with a typed one, proves nothing (whole-address match). A reply whose recipients the call does not name itself goes to
 // the thread's own people. A standing task or a wake-up has no words of a person's: everybody named is outside.
 export function recipientsOutside(view: Pick<MailView, "action" | "to" | "cc" | "bcc">, input: Record<string, unknown>, p: RunProvenance | undefined, known: readonly Candidate[] = [], own: readonly string[] = []): string[] {
-  const text = (p?.kind === "owner" ? [p.message, ...(p.earlier ?? [])] : p?.kind === "member" ? [p.message] : []).join("\n");
+  const text = (p?.kind === "owner" || p?.kind === "member" ? [p.message, ...(p.earlier ?? [])] : []).join("\n");
   const shown = p?.kind === "owner" || p?.kind === "member" ? p.repliedTo ?? "" : "";
   const words = `${text}\n${shown}`.toLowerCase();
   const byName = addressesNamedIn(text, known);
@@ -117,7 +117,7 @@ export function notifyNote(tool: string, input: Record<string, unknown>): string
 //            provenance, whose one text is what the assistant told its worker: no person's request is on record
 export type RunProvenance =
   | { kind: "owner"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string }
-  | { kind: "member"; message: string; assistantSaid?: string; repliedTo?: string }
+  | { kind: "member"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string }
   | { kind: "standing"; task: string }
   | { kind: "derived"; by: "gate"; of: "owner" | "member"; text: string }
   | { kind: "derived"; by: "assistant"; text: string };

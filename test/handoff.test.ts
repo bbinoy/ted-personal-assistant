@@ -12,6 +12,8 @@ import { convDb } from "../src/core/convdb.ts";
 import { convIdOfKey, groupConvId } from "../src/core/convpaths.ts";
 import { buildOptions } from "../src/run/agentrun.ts";
 import { callKey } from "../src/core/callkey.ts";
+import { recipientsOutside } from "../src/approvals/autojudge.ts";
+import { LIMITS } from "../src/core/sanitize.ts";
 import { scopeOf } from "../src/approvals/turnscope.ts";
 import { setDraftReader } from "../src/modules/mailbird/module.ts";
 import { createPipeline, group, owner, tenant, type Incoming } from "../src/conversation/conversation.ts";
@@ -347,6 +349,46 @@ test("the judge's provenance in a continuation is the asking turn's, never the c
   assert.equal((scope.read() as { message: string }).message, "a later message", "a real message replaces it");
   assert.doesNotMatch(JSON.stringify(scope.read()), /evil@example\.com|approved_call/, "nothing of the arguments stays for later turns");
   convDb("owner").run("UPDATE pending_actions SET status = 'used' WHERE status = 'granted'");
+});
+
+// Ask in `scope` with the given asking provenance (or a message said), answer with the words or a yes, and return what the continuation carries.
+async function answered(scope: string, asking: unknown, reply: string): Promise<{ provenance: any; question: string }> {
+  const turn = scopeOf(scope);
+  turn.carry(asking as never);
+  await canOf(scope)(CAL, event(), opts);
+  turn.end();
+  const question = sent.at(-1)!.text;
+  await answer(reply, () => {}, undefined, reply === "yes" ? never : reading("other"), { scope });
+  await tick();
+  convDb(convIdOfKey(scope)).run("UPDATE pending_actions SET status = 'used' WHERE status = 'granted'");
+  return { provenance: continued.at(-1)!.provenance, question };
+}
+
+test("a reply in words reaches the judge as the newest message, after what was asked before", async () => {
+  const first = await answered("owner", { kind: "owner", message: "find the florist in my contacts" }, "no, put the order in a draft to them");
+  assert.deepEqual(first.provenance, { kind: "owner", message: "no, put the order in a draft to them", earlier: ["find the florist in my contacts"], assistantSaid: first.question, repliedTo: first.question });
+  // replies chain, and only the newest few messages are kept
+  const second = await answered("owner", first.provenance, "shorter please");
+  assert.deepEqual([second.provenance.message, second.provenance.earlier], ["shorter please", ["find the florist in my contacts", "no, put the order in a draft to them"]]);
+  const third = await answered("owner", second.provenance, "and in French");
+  assert.deepEqual(third.provenance.earlier, ["no, put the order in a draft to them", "shorter please"]);
+  // a yes adds nothing
+  assert.deepEqual((await answered("owner", third.provenance, "yes")).provenance, third.provenance);
+  // an over-long reply is cut, and says so within what the judge is shown
+  const long = (await answered("owner", null, "a".repeat(5000))).provenance.message as string;
+  assert.equal(long, `${"a".repeat(LIMITS.logLine - 1)}…`);
+});
+
+test("a member's reply stays a member's and keeps the request; in the owner's chat a reply to a background question is the owner's", async () => {
+  const member = await answered("group-handoff-a", { kind: "member", message: "@ted find florist@example.com" }, "no, draft the order to them");
+  assert.deepEqual(member.provenance, { kind: "member", message: "no, draft the order to them", earlier: ["@ted find florist@example.com"], assistantSaid: member.question, repliedTo: member.question });
+  assert.deepEqual(recipientsOutside({ action: "send", to: ["florist@example.com"], cc: [], bcc: [] }, {}, member.provenance as never), [], "the request's address is still the member's words");
+  const look = { kind: "standing", task: "Background check." };
+  for (const [scope, kind] of [["owner", "owner"], ["group-handoff-a", "member"]] as const) {
+    const r = await answered(scope, look, "yes but on Friday");
+    assert.deepEqual(r.provenance, { kind, message: "yes but on Friday", assistantSaid: r.question, repliedTo: r.question });
+    assert.equal((await answered(scope, null, "make it Friday")).provenance.kind, kind, "also when the asking turn had none");
+  }
 });
 
 test("a continuation marks the session untrusted, also on a session that was clean (after a rotation)", async () => {

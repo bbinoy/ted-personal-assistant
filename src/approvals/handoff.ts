@@ -7,6 +7,7 @@ import { dataRoot, isConvId, layout } from "../core/convpaths.ts";
 import { callKey } from "../core/callkey.ts";
 import { fence } from "../core/fence.ts";
 import { LIMITS } from "../core/sanitize.ts";
+import { kindOfKey } from "../core/ownerkey.ts";
 import { formatWait, noteLapsed, request, type Decision, type Handoff } from "./approvals.ts";
 import { clearDeclined, noteDeclined } from "./declined.ts";
 import { argsForAudit } from "./auditargs.ts";
@@ -21,14 +22,14 @@ import { prepareJudge } from "./approvaljudge.ts";
 // question ends in is handled here, in code, whenever it comes:
 //   yes (any path: the phrase, the judge's reading, a reaction, a quoted reply, an approved edit)   a single-use grant for exactly this call, and a CONTINUATION turn in the same conversation, through
 //        the usual intake (so it merges with what is waiting). Its prompt is code-written data: what was approved, fenced. The run calls the tool again; permissions.ts consumes the grant.
-//   a reply that is neither yes nor no ("yes but 16:00")   no grant; a continuation turn carries the words so the run re-proposes
+//   a reply that is neither yes nor no ("yes but 16:00")   no grant; a continuation turn carries the words so the run re-proposes (and the judge reads them: heard)
 //   no, or silence   no grant, nothing said: the next run of the conversation is told as a fact (lapsed_approvals, heartbeat/facts.ts)
 // Payments and the browse guard's steps never come here (permissions.ts): they keep the blocking ask. The grant is the only thing a yes leaves; an approval is the chat's own answer (approvals.ts
 // scopes it), so no text a run, a mail or another conversation relays can create one. This module cannot import the conversation pipeline: main.ts hands the continuation in (setContinuation).
 
 const GRANT_MINUTES = 5; // a yes only has to last until its continuation runs; one that no run has used by then is void
 let proceed: (scope: string, prompt: string, provenance?: RunProvenance) => void = () => {};
-/** main.ts (wiring.ts): how a continuation turn enters the conversation `scope`. `provenance`: what led to the turn that asked (the judge reads that, never the prompt below). */
+/** main.ts (wiring.ts): how a continuation turn enters the conversation `scope`. `provenance`: what led to the turn that asked (the judge reads that, with the person's reply in words added, never the prompt below). */
 export const setContinuation = (fn: typeof proceed): void => void (proceed = fn);
 
 const callBlock = (tool: string, input: Record<string, unknown>) => fence("approved_call", JSON.stringify({ tool, input }, null, 2));
@@ -39,6 +40,16 @@ const stalePrompt = (tool: string, input: Record<string, unknown>) =>
   `The person you asked said yes to this call:\n${callBlock(tool, input)}\nBut it has changed since the question was sent (the object it names is gone or different, or the draft changed), so it was NOT run. Tell them so in one short line, and propose it again only if it still makes sense.`;
 const repliedPrompt = (tool: string, input: Record<string, unknown>, reply: string, failure?: string) =>
   `You asked the person to approve this call:\n${callBlock(tool, input)}\nThey did NOT approve it${failure ? ` (${failure})` : ""}. Nothing was executed. Their reply:\n${fence("their_reply", reply)}\nMake a new proposal now (call the tool again with the arguments changed as that reply asks; a fresh question is asked) if you still want to act, otherwise answer them. Do not repeat the original unchanged.`;
+
+// A question answered in words: those words are now the person's newest message, so the judge of the re-proposed call reads them (they are context, never a yes). Whoever may answer in a
+// conversation is its person, so the label follows the conversation, also when a look asked: the owner's chat is the owner's, a group or a friend's chat is a member's, never the owner's.
+const EARLIER = 2; // as many as a turn keeps beside its newest message (turnscope.ts)
+const cut = (t: string, max: number): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t); // the mark must survive what the judge is shown (judgecontext.ts)
+function heard(asked: RunProvenance | undefined, conv: string, reply: string, question: string): RunProvenance {
+  const before = asked?.kind === "owner" || asked?.kind === "member" ? [...(asked.earlier ?? []), asked.message].slice(-EARLIER) : [];
+  const shown = cut(question, LIMITS.quote);
+  return { kind: kindOfKey(conv) === "owner" ? "owner" : "member", message: cut(reply, LIMITS.logLine), ...(before.length ? { earlier: before } : {}), assistantSaid: shown, repliedTo: shown };
+}
 
 /** What the hand-off needs to know about a question that was just sent (or, after a restart, is being brought back). */
 type Asked = Omit<Pending, "id" | "status" | "qTs" | "askedAt" | "expiresAt" | "callKey"> & { id?: string; askedAt?: number };
@@ -65,7 +76,7 @@ export function handoffFor(a: Asked, minutes: number): Handoff {
       row("ask-feedback", { handoff: true });
       row("approval-outcome", { approved: false, modified: false, argsEqual: true, feedback: d.feedback.slice(0, LIMITS.line) });
       closePending(a.conv, id, "declined", { feedback: d.feedback });
-      return proceed(a.conv, repliedPrompt(a.tool, a.input, d.feedback, d.failure), a.provenance as RunProvenance | undefined);
+      return proceed(a.conv, repliedPrompt(a.tool, a.input, d.feedback, d.failure), heard(a.provenance as RunProvenance | undefined, a.conv, d.feedback, a.question));
     }
     row(d.expired ? "ask-expired" : "ask-declined", { handoff: true });
     row("approval-outcome", { approved: false, modified: false, argsEqual: true });
