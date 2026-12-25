@@ -278,7 +278,7 @@ test("a routine note is done when its expert came back with a result and the loo
   delegateNote(lx);
   lx.done({ ended: false, said: false });
   assert.equal(readRecord(c.convId, "x")?.status, "failed");
-  assert.match(F.factsFor(c, at("2026-10-22T06:20:00Z"), false).routines, /the earlier attempt died/);
+  assert.match(F.factsFor(c, at("2026-10-22T06:20:00Z"), false).routines, /the earlier attempt died: whatever it had already sent is in the chat log/);
   const d = groupWith("every day at 08:00", "Do y", "routines/y.md");
   F.factsFor(d, at("2026-10-22T05:00:00Z"), false).done({ ended: true, said: false });
   for (const m of [5, 15]) {

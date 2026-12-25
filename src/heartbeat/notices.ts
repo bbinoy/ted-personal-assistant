@@ -53,7 +53,7 @@ export const resetHeld = (conv: Pick<Conversation, "convId">): void => void conv
 function hold(conv: Conversation, text: string, at: number, why = "quiet"): void {
   const db = convDb(conv.convId);
   db.tx(() => {
-    if (db.num("SELECT COUNT(*) FROM held_posts WHERE text = ?", text) > 0) return;
+    db.run("DELETE FROM held_posts WHERE text = ?", text); // (said again: one row, and a new one, so the end of a look that was handed the old one does not delete it)
     db.run("INSERT INTO held_posts (text, why, at) VALUES (?, ?, ?)", text, why, at);
     db.run("DELETE FROM held_posts WHERE seq NOT IN (SELECT seq FROM held_posts ORDER BY seq DESC LIMIT ?)", MAX_HELD);
   });

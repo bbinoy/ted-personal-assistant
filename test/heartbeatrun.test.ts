@@ -873,12 +873,12 @@ test("routines: delivered when the expert's result came back; delegating twice i
   assert.equal(done.rec.attempts, 1, "the same routine handed on twice in one look is one attempt");
 });
 
-test("routines: an expert that sent its message and then failed leaves it delivered: the retry must not send it again", async () => {
+test("routines: an expert that sent something and then failed is retried, and the retry is told to look in the chat log for what already went out", async () => {
   const err = console.error;
   console.error = () => {};
   try {
     const sent = await eveningLook({ agents: ["expert-evening-wrap"], sends: 1, timeout: true }, 19);
-    assert.equal(sent.rec.status, "delivered");
+    assert.equal(sent.rec.status, "failed", "code cannot tell whether what went out was the routine's: the retry decides from the log");
     assert.equal(sent.rec.attempts, 1);
     const nothing = await eveningLook({ agents: ["expert-evening-wrap"], timeout: true }, 20);
     assert.equal(nothing.rec.status, "failed", "nothing reached the person: the retry runs it");

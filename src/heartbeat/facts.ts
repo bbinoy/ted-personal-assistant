@@ -215,7 +215,6 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
         if (end.ended) held.done(); // (a failed or called-off run leaves the held posts for the next one)
         const due = routines?.due?.routine.name;
         if (due && !end.ended) finished.delete(due); // (a routine's message is the look's answer: a look that failed or was called off leaves it for the retry)
-        for (const n of started) if (sends > 0 && !finished.has(n)) finished.add(n); // an expert that sent its message and then failed: the person has it, a retry would send it again
         const owing = routines?.due && emailed(routines.due.routine) && started.has(routines.due.routine.name) && !selfMailed ? routines.due.routine.name : undefined;
         if (owing) (finished.delete(owing), markOwed(conv.convId, owing, "email", end.said || (end.sends ?? 0) > 0)); // (the chat may have gone out already: the retry owes only the email)
         if (due && finished.has(due) && sends === 0 && !owing) {
