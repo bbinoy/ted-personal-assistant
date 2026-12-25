@@ -166,7 +166,7 @@ test("a run parked on an approval gives its place to others meanwhile and takes 
     let answer!: () => void;
     const approve = () => new Promise<{ approved: boolean }>((r) => (answer = () => r({ approved: true })));
     const q = ((p: { options: { canUseTool: (t: string, i: object, o: object) => Promise<unknown> } }) => (async function* () {
-      await p.options.canUseTool("mcp__browser__browser_navigate", {}, { signal: new AbortController().signal });
+      await p.options.canUseTool("mcp__browser__browser_type", {}, { signal: new AbortController().signal });
       yield okResult;
     })()) as never;
     const look = runAgent("p", approve as never, { ...base, kind: BROWSE_RUN, gate: "dream" } as never, { query: q });
