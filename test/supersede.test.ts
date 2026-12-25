@@ -60,18 +60,16 @@ test("a reply that supersedes is not a decline: the same action can be proposed 
   await again;
 });
 
-test("a newer question about the same call closes the older one; a different call, though it shares a subject and a day, stays open", async () => {
+test("a newer question about the same action closes the older one; different actions stay open together", async () => {
   let ts = 72_000;
   const send = async () => ++ts;
   const a = request(send, "Create A", { tool: CREATE, input: { summary: "A", startTime: "2026-10-21T09:00:00" } });
   const b = request(send, "Create B", { tool: CREATE, input: { summary: "B", startTime: "2026-10-21T09:00:00" } });
   await settle();
-  const a2 = request(send, "Create A again", { tool: CREATE, input: { summary: "A", startTime: "2026-10-21T09:00:00" } });
-  assert.deepEqual(await a, { approved: false, superseded: true }, "the same call");
+  const a2 = request(send, "Create A again", { tool: CREATE, input: { summary: "A", startTime: "2026-10-21T10:00:00" } });
+  assert.deepEqual(await a, { approved: false, superseded: true }, "same title, same day: the same action");
   await settle();
-  const a3 = request(send, "Create A later", { tool: CREATE, input: { summary: "A", startTime: "2026-10-21T10:00:00" } });
-  await settle();
-  const r = await answer("no to all", () => {}, undefined, judging({ target: "multi", outcome: "multi", answers: [{ target: "A1", outcome: "decline" }, { target: "A2", outcome: "decline" }, { target: "A3", outcome: "decline" }] }));
+  const r = await answer("no to all", () => {}, undefined, judging({ target: "multi", outcome: "multi", answers: [{ target: "A1", outcome: "decline" }, { target: "A2", outcome: "decline" }] }));
   assert.equal(r.outcome, "declined");
-  assert.deepEqual([(await b).approved, (await a2).approved, (await a3).approved], [false, false, false], "all three were open together");
+  assert.deepEqual([(await b).approved, (await a2).approved], [false, false]);
 });
