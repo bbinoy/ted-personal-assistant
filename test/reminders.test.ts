@@ -236,8 +236,16 @@ test("the look: a reminder is told only when the look really sent; words it only
     await hb.look(c, st, new Date(NOW));
     const state = liveConvDb(owner().convId)!.get<{ state: string }>("SELECT state FROM reminders WHERE item_id = ?", it.id)?.state;
     assert.deepEqual(sent, send ? ["Time to ring the vet."] : []);
-    assert.equal(state === "sent", send, `reminder state ${state} after a look that ${send ? "sent" : "only wrote words"}`);
+    assert.equal(state, send ? "sent" : "claimed", `reminder state after a look that ${send ? "sent" : "only wrote words"}: still handed to the next look`);
     assert.deepEqual(heldPosts(c).map((h) => [h.why, h.text]), send ? [] : [["unsent", "The owner needs to ring the vet."]]);
+    if (!send) {
+      // a later look is handed the reminder and the words, and tells it
+      const later = createHeartbeatLook({ pipeline: pipeline as never, run: (async (k: { key: string }) => (await sendNow(k.key, { text: "Time to ring the vet." }), { text: "[[silent]]", structured: { nextCheckMinutes: 30 } })) as never, may: () => LOGIN, why: () => "x", notesChangedAt: () => 0 });
+      await later.look(c, st, new Date(NOW + 5 * MIN));
+      assert.deepEqual(sent, ["Time to ring the vet."]);
+      assert.equal(liveConvDb(owner().convId)!.get<{ state: string }>("SELECT state FROM reminders WHERE item_id = ?", it.id)?.state, "sent");
+      assert.deepEqual(heldPosts(c), []);
+    }
   }
 });
 

@@ -125,6 +125,7 @@ interface End {
   held?: boolean;
   abandoned?: boolean;
   sends?: number;
+  unsent?: boolean; // the look wrote words it did not send and kept them for the next look: the reminders it was handed stay claimed for it
   acted?: number; // tool calls of the run that were not reads
 }
 
@@ -132,6 +133,7 @@ export interface Facts {
   blocks: string[]; // the claimed facts, delivered once (in the prompt, fenced where they quote anything)
   status: string[]; // information that is not claimed: own posts, what was added to the list, failing looks (a chat session is told only when these change)
   routines: string; // a look: the routines section of its instruction (what to delegate or do now); a chat turn: "" (it only sees their status)
+  handedUnsent: boolean; // the blocks hold words a look wrote and never sent (a look handed them passes none on)
   untrusted: boolean; // a block carries a mail's words (a task made from mail): acting on it is judged like acting on the mail
   onDelegate(agent: string): void; // the run handed a task to its expert
   onTool(tool: string, input: unknown, response?: unknown): void; // a tool of the run succeeded
@@ -191,6 +193,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
     blocks,
     status,
     routines: routines?.text ?? "",
+    handedUnsent: held.held.some(isUnsent),
     untrusted: tasks.fromMail,
     onDelegate: () => {
       if (routines?.due) start(routines.due.routine.name); // (any expert: the general one, or a heavy skill's)
@@ -214,7 +217,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
         if (owing) (finished.delete(owing), markOwed(conv.convId, owing, "email", end.said || (end.sends ?? 0) > 0)); // (the chat may have gone out already: the retry owes only the email)
         settleRoutines(conv.convId, started, finished, { calledOff: abandoned, sends }, Date.now());
         if (routines?.told.length && end.ended && !abandoned) markTold(conv.convId, routines.told);
-        if (handed.length && (attended ? end.said : !abandoned)) afterLook(conv, handed, { posted: end.said, held: !!end.held }, Date.now(), zone);
+        if (handed.length && (attended ? end.said : !abandoned && !end.unsent)) afterLook(conv, handed, { posted: end.said, held: !!end.held }, Date.now(), zone);
         if (prepping.length && (attended ? end.said : !abandoned)) afterPrep(conv, prepping, end.said, t); // (a look a message overtook leaves them claimed: the next run is handed them)
         if (lapsed && end.ended && !abandoned) {
           for (const l of lapsedNow) told(convDb(conv.convId), lapsedKey(l), { once: true });

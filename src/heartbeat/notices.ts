@@ -74,12 +74,9 @@ export function submitPost(conv: Conversation, text: string, urgent: boolean, no
 }
 
 // Words a look wrote as its final text and did not send (look.ts): nobody saw them. Kept like a held post, for the conversation's next look, which is due at once (heldWaiting) and is told they were
-// never sent. At most one handover every UNSENT_EVERY_MS: a look that keeps writing notes instead of sending dies out there, however it words them. Returns whether they were kept.
-const UNSENT_EVERY_MS = 6 * 3_600_000;
-export function keepUnsent(conv: Conversation, text: string, now: Date): boolean {
-  if (!told(convDb(conv.convId), "unsent", { everyMs: UNSENT_EVERY_MS }, now.getTime())) return false;
+// never sent. The caller (look.ts) keeps none from a look that was itself handed such words, so a chain ends after one step.
+export function keepUnsent(conv: Conversation, text: string, now: Date): void {
   save(conv, [...heldPosts(conv), { text, at: now.getTime(), why: UNSENT }]);
-  return true;
 }
 
 // Deliver a notice-kind message in the conversation, the way the heartbeat does (look.ts): in its queue, logged as a notice, not a chat turn.

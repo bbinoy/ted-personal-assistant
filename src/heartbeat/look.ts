@@ -230,11 +230,13 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     let outcome: HeartbeatRow["outcome"] = reply ? "silent" : interrupted ? "failed" : calledOff ? "preempted" : timedOut ? "timeout" : "failed";
     if (timedOut) console.error(`heartbeat: the ${conv.kind} run timed out:`, (failure as Error).message);
     else if (interrupted) console.error(`heartbeat: the ${conv.kind} run was stopped: the Mac slept`);
+    let kept = false; // its unsent words are kept for the next look
     const unsent = reply && sent === 0 && !held && spoke(reply.text) ? wordsOf(reply.text) : ""; // words it wrote and did not send: nobody saw them
     if (unsent) {
-      const kept = keepUnsent(conv, unsent, now); // (once in a while: a look that keeps writing instead of sending does not make a loop)
+      kept = !facts.handedUnsent; // (a look that was handed unsent words and writes again passes none on: the chain ends after one step)
+      if (kept) keepUnsent(conv, unsent, now);
       emitRecord("wake", "unsent", auditSource({ who: conv.kind, attended: false }), { chars: unsent.length, kept }); // (counts only, so we can see how often a look writes instead of sending)
-      console.log(`${conv.kind} look wrote words and sent nothing (${unsent.length} chars); ${kept ? "handed to the next look" : "dropped: it handed over such words a moment ago"}`);
+      console.log(`${conv.kind} look wrote words and sent nothing (${unsent.length} chars); ${kept ? "handed to the next look" : "dropped: it was handed such words already"}`);
     }
     if (reply) triage.record(answer?.triage ?? [], Date.now());
     if (reply) for (const t of answer?.triage ?? []) if (t.decision === "keep") emit({ type: "triage", conv: conv.key, what: `Kept “${t.subject || t.id}”${t.from ? ` from ${t.from}` : ""}`, why: t.reason || "no reason given", source: auditSource({ who: conv.kind, attended: false }) }); // only a decision with no tool call: an archive, task or draft is journaled by its own call (journalsink "done")
@@ -245,7 +247,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     if (outcome !== "preempted" && !interrupted) await noteLook(pipeline, conv, failed, failure, now); // (a sleep is neutral)
     if (sent > 0 && outcome === "silent") outcome = "posted"; // it spoke with the send tool
     // What the look was handed is settled by facts.ts: held posts when it ended posted or silent, reminders and learned changes when it posted or held, a prep when it posted, a routine when its expert came back (a look a message overtook settles none of the last two).
-    facts.done({ ended: outcome === "posted" || outcome === "silent", said: outcome === "posted", held, abandoned: outcome === "preempted" || interrupted || isApiRefusal(failure), sends: sent, acted });
+    facts.done({ unsent: kept, ended: outcome === "posted" || outcome === "silent", said: outcome === "posted", held, abandoned: outcome === "preempted" || interrupted || isApiRefusal(failure), sends: sent, acted });
     // What the look DID is in the conversation's journal, one line per action as it happened (core/events.ts); the look itself is one audit row and one metrics row, told once.
     const unjournaled = steps > 0 && journaled() === journaledBefore ? steps : 0; // acted, yet no line of its own (browser steps): one short line, so the gate's "you acted without posting" survives
     console.log(`${conv.kind} look ${outcome} ($${(reply?.costUsd ?? 0).toFixed(4)}, ${toolCalls} tool call(s), ${delegations} delegation(s))`); // the cost line a chat turn has ("replied"), for doctor and the heartbeat report

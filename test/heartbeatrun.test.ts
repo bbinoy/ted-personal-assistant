@@ -31,7 +31,7 @@ const DAY = new Date(2026, 9, 14, 14, 0, 0); // a Wednesday, 14:00 local
 const NIGHT = new Date(2026, 9, 14, 23, 30, 0);
 const min = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
 const row = (at: Date, over: Partial<HeartbeatRow> = {}): HeartbeatRow => ({ at: at.toISOString(), kind: "owner", night: false, message: false, nextCheckMinutes: 30, costUsd: 0.01, toolCalls: 0, archived: 0, delegations: 0, outcome: "silent", ...over });
-const reset = () => (instanceDb().run("DELETE FROM looks"), resetHeld(owner()), liveConvDb(owner().convId)?.run("DELETE FROM told WHERE key = 'unsent'")); // (the rows, what quiet hours held, the mark of unsent words)
+const reset = () => (instanceDb().run("DELETE FROM looks"), resetHeld(owner())); // (the rows, what quiet hours held, the mark of unsent words)
 
 interface Answer { triage?: unknown[]; judged?: [string, string, string]; hold?: Promise<unknown>; hang?: boolean; timeout?: boolean; urgent?: boolean; told?: string[]; // urgent: its sends say so; told: what send answered each
    sends?: number; sentTexts?: string[]; message?: string; nextCheckMinutes?: number; throws?: boolean; calls?: string[]; delegates?: number; agents?: string[]; results?: Record<string, string>; mailed?: boolean; during?: () => void }
@@ -246,7 +246,7 @@ test("a look's held send keeps the words for the morning look", async () => {
   assert.deepEqual(r.seen.posted, []);
 });
 
-test("words a look wrote and did not send go to its next look once, as a fact; a look that writes them again does not pass them on again", async () => {
+test("words a look wrote and did not send go to its next look once, as a fact; a look handed them passes none on, any other look does", async () => {
   liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
   const NOTE = "Mara moved the dentist to Friday, so the owner needs to hear about it.";
   let answer: Answer = { message: NOTE };
@@ -273,15 +273,12 @@ test("words a look wrote and did not send go to its next look once, as a fact; a
   assert.equal(seen.runs.length, 2, "the next look came at the next tick, not an hour later");
   assert.equal(seen.prompts[1]!.split(`Written by your last check but never sent, so nobody has seen it (written 14:00 today, 0 h ago): "${NOTE}"`).length - 1, 1, "told once");
   assert.deepEqual(heldPosts(conv), [], "handed over");
+  assert.deepEqual(heldPosts(conv), [], "the look that was handed it and wrote again does not hand it on: the chain ends after one step");
+  const OTHER = "Eve cancelled the venue, so the owner needs to hear about it.";
+  answer = { message: OTHER };
   assert.equal(await w.look(conv, min(DAY, 70)), "silent");
-  assert.deepEqual(heldPosts(conv), [], "the looks that wrote it again do not hand it on again: a repeated note dies out");
-  assert.equal(await w.look(conv, min(DAY, 130)), "silent");
-  assert.deepEqual(heldPosts(conv), [], "not within the next hours either");
-  const later = min(DAY, 400);
-  at(later);
-  assert.equal(await w.look(conv, later), "silent");
-  assert.equal(heldPosts(conv).length, 1, "a day later it may again: a real new loss is not lost for good");
-  assert.equal(unsentRows() - before, 5, "every one is audited, kept or dropped");
+  assert.deepEqual(heldPosts(conv).map((h) => h.text), [OTHER], "a look that was not handed unsent words hands its own over: a second, different loss is not lost");
+  assert.equal(unsentRows() - before, 3, "every one is audited");
 });
 
 test("a look that sends what it was handed as unsent words settles it; the words reach the person", async () => {
