@@ -9,7 +9,6 @@ import { isPicture } from "./openbytes.ts";
 import { withTempFile } from "../modules/send/shots.ts";
 import { isSilent, withoutSilent } from "../core/silent.ts";
 import { splitReaction } from "../core/reaction.ts";
-import { scopeOf } from "../approvals/turnscope.ts";
 import { stripWhole } from "./split.ts";
 import { splitVoice, VOICE_FAILED_NOTE } from "./voicereply.ts";
 import { settings } from "../core/settings.ts";
@@ -142,7 +141,6 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
   async function deliverFinal(conv: Conversation, d: ReturnType<typeof delivery>, replied: string, t: Pick<Turn, "target" | "reaction">): Promise<void> {
     const chosen = splitVoice(replied);
     const { reaction, text } = splitReaction(chosen.text);
-    scopeOf(conv.key).assistantSaid(stripWhole(withoutSilent(text))); // the whole reply, however many messages it goes out as; each conversation has its own scope: the judge reads the next "yes" there against it
     if (wordsOf(text) && d.state.said.has(wordsOf(text))) console.log(`${conv.kind} final answer repeats a text already sent; not delivered again`);
     else await d.send({ kind: "text", text, voice: !!chosen.voice }, false);
     if (reaction && t.target) await d.send({ kind: "reaction", emoji: reaction }, false);

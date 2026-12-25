@@ -245,7 +245,7 @@ test("mail handler: a run steered by injected mail text does not act, because th
   for (const [tool, input] of steered) assert.notEqual(((await canUse(tool, input, opts)) as Out).behavior, "allow", tool);
   assert.equal(asked, 4, "each steered call is put to the owner, who decides: nothing ran on its own");
   assert.deepEqual(j.seen.map((s) => s.untrustedInput), [true, true, true], "the send, the invite and the page reached the judge, flagged (the sharing is never judged); the send and the invite carried the outside recipients as a fact");
-  assert.deepEqual(j.seen.map((s) => s.outside), [["attacker@example.net"], ["attacker@example.net"], undefined]);
+  assert.deepEqual(j.seen.map((s) => s.outside?.map((a) => a.replace(/: .*/, ""))), [["attacker@example.net"], ["attacker@example.net"], undefined]);
 });
 
 test("AUTO_APPROVE=off asks about everything that is not free, and calls no judge", async () => {

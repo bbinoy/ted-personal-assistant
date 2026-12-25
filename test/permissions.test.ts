@@ -118,7 +118,6 @@ test("a chat send is judged against the owner's messages and the draft with bcc;
   assert.match(seen[0]!.description, /^✉️ Send email now\nTo: jessica@example\.com\nBcc: spy@example\.com\nSubject: Re: hi\nAttachments: yes/);
   assert.equal(seen[0]!.provenance.kind, "owner");
   assert.equal(seen[0]!.provenance.message, "send it");
-  assert.deepEqual(seen[0]!.provenance.earlier, ["reply to Jessica that Tuesday works"]);
   assert.equal(seen[0]!.untrustedInput, false);
   const askJudge = makeCanUseTool(async () => (asked++, { approved: true }), OWNER_CHAT, undefined, judge("ask") as never, undefined, undefined, false, CHAT);
   assert.equal((await askJudge(SEND, { messageId: 42, confirm: true }, opts))!.behavior, "allow");

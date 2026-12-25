@@ -2,6 +2,7 @@ import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sd
 import type { Source } from "../core/audit.ts";
 import { auditSource, type RunKind } from "../core/runkind.ts";
 import { emit, type Why } from "../core/events.ts";
+import { readChat } from "./recentchat.ts";
 import { isJudgeable, judgeAction, mayAutoApprove, mayFix, notifyNote, provenanceFor, recipientsOutside, type CarriedApproval, type Provenance, type RunProvenance, type Verdict } from "./autojudge.ts";
 import type { Taint } from "../run/chatsession.ts";
 import type { Decision } from "./approvals.ts";
@@ -79,6 +80,7 @@ const MAX_FAILED_ASKS = 2;
 const failures = new Map<string, { n: number; at: number }>();
 // The judge's `fix` verdicts (a call held back for wrong arguments) per tool and run: at most this many, then the owner is asked (autojudge.ts).
 const MAX_FIXES = 2;
+const STALE_TRIES = 2; // judge again on the fresh chat this many times when the person wrote meanwhile, then ask
 export { callKey }; // (core/callkey.ts: the journal pairs a decision with its success by the same key)
 // The state above is kept per conversation: the call's key behind the conversation it runs for.
 const scoped = (conversation: string, key: string) => `${conversation}\u0000${key}`;
@@ -325,10 +327,24 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     // untrusted mail or pages. The judge weighs it with the person's standing rules in the notes; it fails toward asking.
     const reached = view && MAIL_OUT.has(entryFor(tool)?.view ?? "") ? view : entryFor(tool)?.action === "calendar-write" ? { action: "send" as const, to: peopleIn(input), cc: [], bcc: [] } : undefined;
     const own = reached && isUntrusted() ? await mailToolsOf(tool)?.ownAddresses?.(conversation).catch(() => []) : undefined; // the person's own mail accounts as the provider reports them; unconfirmed: none
-    const outside = reached && isUntrusted() ? recipientsOutside(reached, input, provenance, knownAtStart, own ?? []) : [];
-    if (outside.length) log(tool, "judge-fact", source, { reason: "recipients-outside", recipients: outside.length });
+    // The judge reads the conversation's own chat as it is when it judges (recentchat.ts). The person's words for the recipient check: the message that started the turn and, in a private chat, what they wrote in that chat.
+    const judgeOnce = async () => {
+      const chat = readChat(conversation);
+      const words = `${provenance?.kind === "owner" || provenance?.kind === "member" ? provenance.message : ""}\n${chat.said}`;
+      const outside = reached && isUntrusted() ? recipientsOutside(reached, input, words, knownAtStart, own ?? []) : [];
+      if (outside.length) log(tool, "judge-fact", source, { reason: "recipients-outside", recipients: outside.length });
+      const v = await judge({ description, provenance: provenance!, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, chat: chat.text, ...(reached && isUntrusted() ? { outside: outside.map((a) => `${a}: ${chat.showed(a)}`) } : {}) });
+      return { v, mark: chat.mark };
+    };
     if (settings.autoApprove !== "off" && provenance && !g?.payment && (g?.kind !== "ask" || g.judge === true) && (g?.judge === true || isJudgeable(tool, input, view))) {
-      judged = await judge({ description, provenance, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, ...(reached && isUntrusted() ? { outside } : {}) });
+      // New words while judging: a person who wrote in this conversation after the chat was read for the judge may have changed their mind ("no wait"), so an auto on the old chat is stale. The
+      // judge reads the fresh chat (STALE_TRIES times), then the person is asked. One rule for a refusal, a correction and any other message; it is no special case.
+      let read = await judgeOnce();
+      for (let n = 0; read.v.decision === "auto" && readChat(conversation).mark !== read.mark; n++) {
+        log(tool, "judge-stale", source, { retry: n + 1 });
+        read = n < STALE_TRIES ? await judgeOnce() : { ...read, v: { decision: "ask", reason: "the person wrote while this was being judged" } };
+      }
+      judged = read.v;
       if (declinedMs !== undefined && judged.decision !== "ask") {
         judgeSaid = judged.decision;
         judged = { decision: "ask", reason: judged.reason };

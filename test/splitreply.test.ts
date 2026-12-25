@@ -12,7 +12,6 @@ const { createOutbound } = await import("../src/conversation/outbound.ts");
 const { createDelivery } = await import("../src/conversation/delivery.ts");
 const { addTenant } = await import("../src/tenants/tenants.ts");
 const { owner, group, tenant } = await import("../src/conversation/conversationmodel.ts");
-const { scopeOf } = await import("../src/approvals/turnscope.ts");
 
 test("split: three paragraphs are three messages", () => {
   assert.deepEqual(splitMessages("First thing to say.\n\nSecond thing to say.\n\n\nThird thing to say."), ["First thing to say.", "Second thing to say.", "Third thing to say."]);
@@ -54,7 +53,7 @@ function rig() {
 const turn = (text: string) => ({ run: async () => ({ text }), announce: true, target: { author: "+2", timestamp: 5 } });
 
 for (const [name, conv] of [["owner", owner()], ["group", group("g1")], ["friend", tenant(addTenant({ aci: "00000000-0000-4000-8000-000000000001", name: "Friend" })!.id)]] as const) {
-  test(`reply: ${name} gets one message per paragraph, in order, and the judge is told the whole reply`, async () => {
+  test(`reply: ${name} gets one message per paragraph, in order,`, async () => {
     const { sent, logged, delivery } = rig();
     const text = "Morning, here is what is on.\n\nTwo meetings today.\n\nLunch is free until two.";
     const r = await delivery.runTurn(conv, turn(text));
@@ -63,17 +62,6 @@ for (const [name, conv] of [["owner", owner()], ["group", group("g1")], ["friend
     assert.deepEqual(logged, sent, "the chat log holds each message that went out");
   });
 }
-
-test("reply: assistantSaid holds the whole reply without the markers", async () => {
-  const { delivery } = rig();
-  const c = owner();
-  const said: string[] = [];
-  const scope = scopeOf(c.key);
-  const orig = scope.assistantSaid.bind(scope);
-  scope.assistantSaid = (t: string) => (said.push(t), orig(t));
-  await delivery.runTurn(c, turn("One paragraph here.\n\n[[whole]]Pass on:\n\nthis text.[[/whole]]"));
-  assert.deepEqual(said, ["One paragraph here.\n\nPass on:\n\nthis text."]);
-});
 
 test("reply: a voice reply is one voice note of the whole text, not split", async () => {
   const { sent, voices, delivery, speak } = rig();

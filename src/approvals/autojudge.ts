@@ -3,7 +3,7 @@ import { fence } from "../core/fence.ts";
 import { judgeContext } from "./judgecontext.ts";
 import { DELETE_CONFIRM } from "../policy/neverallowed.ts";
 import { OWNER } from "../core/settings.ts";
-import { addrs, type MailView } from "../policy/mailview.ts";
+import { addrs, mentions, type MailView } from "../policy/mailview.ts";
 import { occurrenceLine } from "../policy/guests.ts";
 import { actionOf, confirmsDelete, entryFor, moduleOf, neverAllowedTool } from "../policy/toolmanifest.ts";
 import type { Source } from "../core/audit.ts";
@@ -16,7 +16,7 @@ import { addressesNamedIn, type Candidate } from "../modules/people/people.ts";
 // It can only LOOSEN, and only inside the floor that code sets (isJudgeable): a call the floor forbids judging (an address that can carry data out,
 // guests on a calendar event, a send nobody can be named for, sharing, stopping a tenant) always asks, whatever the judge says. It sees the exact
 // arguments rendered by code (format.ts; for a send, the draft as the mail client holds it) and a PROVENANCE block that code writes: whose words or
-// which standing task led to the call (the owner's message with the recent ones, the owner's standing task, a group or tenant member's message), and
+// which standing task led to the call (the owner's message, the owner's standing task, a group or tenant member's message), the conversation's own chat as the log has it, and
 // whether the run has read raw mail or web pages, so that the arguments may be steered by third-party text. It never sees a mail body or a page.
 // Its answer is constrained JSON; anything else, a timeout or an error is "ask". AUTO_APPROVE: auto (the default, the judge decides) or off (it is
 // not called and everything that is not free asks).
@@ -47,29 +47,20 @@ export function isJudgeable(tool: string, input: Record<string, unknown>, view?:
   return veto ? veto(input, view) : true;
 }
 
-// Pure: is this whole address in the text (not as the tail or head of a longer one)?
-const mentions = (text: string, a: string): boolean => {
-  const at = a.toLowerCase();
-  for (let i = text.indexOf(at); i >= 0; i = text.indexOf(at, i + 1)) {
-    if (!/[\p{L}\p{N}._%+@-]/u.test(text[i - 1] ?? " ") && !/[\p{L}\p{N}_@-]/u.test(text[i + at.length] ?? " ")) return true;
-  }
-  return false;
-};
-
 // Pure: the people an outgoing mail or a calendar invite reaches that neither the person's own words nor the thread being answered account for. A run that has read untrusted mail
-// or pages may have had its recipient or guest steered, so permissions.ts hands this list to the judge as a fact (a standing go-ahead in the notes may cover it); it blocks nothing. A person counts as the person's when their words hold
-// the address verbatim, or the address belongs to one of the conversation's known people (its own people notes, `known`) whose first name they said ("invite Mara" covers the
-// Mara of the notes; the judge still sees the whole address), or when it is verbatim in the assistant message they are answering (`repliedTo`, snapshotted when their message arrived so that nothing the run sends mid-turn can change it: the draft Ted showed: they
-// have seen the exact address, and whether their reply approves it is the judge's call). Only that one message, never older ones. An address that is exactly one of the person's own mail accounts (`own`: what the mail provider itself reports, MailTools.ownAddresses) is known like a note from before the run. A word that merely appears in an address, or an address that only ends with a typed one, proves nothing (whole-address match). A reply whose recipients the call does not name itself goes to
-// the thread's own people. A standing task or a wake-up has no words of a person's: everybody named is outside.
-export function recipientsOutside(view: Pick<MailView, "action" | "to" | "cc" | "bcc">, input: Record<string, unknown>, p: RunProvenance | undefined, known: readonly Candidate[] = [], own: readonly string[] = []): string[] {
-  const text = (p?.kind === "owner" || p?.kind === "member" ? [p.message, ...(p.earlier ?? [])] : []).join("\n");
-  const shown = p?.kind === "owner" || p?.kind === "member" ? p.repliedTo ?? "" : "";
-  const words = `${text}\n${shown}`.toLowerCase();
-  const byName = addressesNamedIn(text, known);
+// or pages may have had its recipient or guest steered, so permissions.ts hands this list to the judge as a fact (a standing go-ahead in the notes may cover it); it blocks nothing. A person counts as the
+// person's when `words` (what they wrote: the message that started the turn and, in a private chat, their messages in the chat the judge reads) hold the address verbatim, or the address
+// belongs to one of the conversation's known people (its own people notes, `known`) whose first name they said ("invite Mara" covers the Mara of the notes; the judge still sees the whole
+// address). An address that only OUR message showed them (a draft, an approval question) is listed: readChat's `showed` says next to it when it was shown and whether they wrote since, and the judge
+// decides what their reply meant. An address that is exactly one of the person's own mail accounts (`own`: what the mail provider itself reports, MailTools.ownAddresses) is known like a note from
+// before the run. A word that merely appears in an address, or an address that only ends with a typed one, proves nothing (whole-address match). A reply whose recipients the call does not name
+// itself goes to the thread's own people. A standing task or a wake-up has no words of a person's: everybody named is outside.
+export function recipientsOutside(view: Pick<MailView, "action" | "to" | "cc" | "bcc">, input: Record<string, unknown>, words: string, known: readonly Candidate[] = [], own: readonly string[] = []): string[] {
+  const byName = addressesNamedIn(words, known);
+  const said = words.toLowerCase();
   const named = new Set([input.to, input.cc, input.bcc].flatMap((v) => addrs(v)));
   const mine = new Set(own.map((a) => a.toLowerCase()));
-  return [...view.to, ...view.cc, ...view.bcc].filter((a) => !mine.has(a.toLowerCase()) && !mentions(words, a) && !byName.has(a) && !(view.action === "reply" && !named.has(a)));
+  return [...view.to, ...view.cc, ...view.bcc].filter((a) => !mine.has(a.toLowerCase()) && !mentions(said, a) && !byName.has(a) && !(view.action === "reply" && !named.has(a)));
 }
 
 // Pure: does this mode let a verdict skip the phone?
@@ -105,11 +96,10 @@ export function notifyNote(tool: string, input: Record<string, unknown>): string
   return (floor?.judgeNote?.[actionOf(tool)]?.(input) ?? "") + del;
 }
 
-// `noYes`: the message answered a question of ours and was not taken as a yes or a no to it (handoff.ts heard).
 // PROVENANCE: whose words or which text led to the call. Written by code (the code that starts the run says it: RunOptions.provenance), never by the model and never
-// from mail or a page; the one kind that is not the owner's or a person's own words is labelled so (`derived`).
-//   owner    the owner's own chat: their message that led here, the ones before it, and what the assistant last told them (context for a short "yes"). A reaction is
-//            "<owner> reacted <emoji>" with the reacted-to text as `assistantSaid`, never as their message
+// from mail or a page; the one kind that is not the owner's or a person's own words is labelled so (`derived`). It says what the conversation's log cannot (which message started the turn,
+// or that none did); what was said around it the judge reads from the log (recentchat.ts).
+//   owner    the owner's own chat: the message that started the turn (`at`: when it arrived). A reaction is "<owner> reacted <emoji>", with the message it was on as `reacted`, never as their message
 //   member   a group member's or a tenant's message (not the owner's); anything it asks for happens in that conversation
 //   standing fixed text a job was given by code or by the owner (the mail handler's task, the brief's and the radar's instructions): no message of the owner's led here
 //   derived  by "gate": a scheduled wake-up. A scheduler (a small gate model) selected the task from the conversation's own notes and log; it is the person's standing
@@ -117,8 +107,7 @@ export function notifyNote(tool: string, input: Record<string, unknown>): string
 //            the same person: the trigger lowers nothing (the code floors and untrusted_input_in_run are the defence). By "assistant": only a browse run with no parent
 //            provenance, whose one text is what the assistant told its worker: no person's request is on record
 export type RunProvenance =
-  | { kind: "owner"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string; noYes?: true }
-  | { kind: "member"; message: string; earlier?: readonly string[]; assistantSaid?: string; repliedTo?: string; noYes?: true }
+  | { kind: "owner" | "member"; message: string; at?: number; reacted?: { text: string; at: number } }
   | { kind: "standing"; task: string }
   | { kind: "derived"; by: "gate"; of: "owner" | "member"; text: string }
   | { kind: "derived"; by: "assistant"; text: string };
@@ -139,8 +128,9 @@ export interface JudgeInput {
   provenance: Provenance;
   untrustedInput?: boolean; // the run has read raw mail or web pages (or is the mail handler, or the browse worker): its arguments may be steered by third-party text
   approved?: CarriedApproval; // a browse commit step: the plan the owner approved earlier in this run, offered by code (browseguard.ts)
+  chat?: string; // the conversation's own chat, read when judging (recentchat.ts readChat)
   notes?: string; // the conversation's notes index (judgecontext.ts)
-  outside?: readonly string[]; // recipients the person's words, contacts and accounts do not name (recipientsOutside), when the run read untrusted text
+  outside?: readonly string[]; // recipients the person's words, contacts and accounts do not name (recipientsOutside), each with where the chat showed it, when the run read untrusted text
   now?: number;
 }
 
@@ -152,7 +142,7 @@ function approvedPlan(a: CarriedApproval, now: number): string {
 
 // Pure: the prompt. The provenance and the action are fenced as data.
 export function judgePrompt(i: JudgeInput): string {
-  return judgeContext({ details: i.description, provenance: i.provenance, untrusted: i.untrustedInput, notes: i.notes, outside: i.outside, extra: i.approved ? approvedPlan(i.approved, i.now ?? Date.now()) : "" });
+  return judgeContext({ details: i.description, provenance: i.provenance, untrusted: i.untrustedInput, chat: i.chat, notes: i.notes, outside: i.outside, extra: i.approved ? approvedPlan(i.approved, i.now ?? Date.now()) : "" });
 }
 
 // Pure: whatever came back, as a verdict. Anything but an exact "auto" or "fix" is "ask"; "fix" also needs a reason (the model is told it).

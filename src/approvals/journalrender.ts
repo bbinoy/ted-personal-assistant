@@ -10,7 +10,6 @@ import { zoneOf } from "../tenants/tenants.ts";
 import { callLabel, createdLabel, idsInCall, idsInResult } from "./created.ts";
 import type { RunProvenance } from "./autojudge.ts";
 import { rememberNames, seenName } from "./seennames.ts";
-import { scopeOf } from "./turnscope.ts";
 
 // What the journal says about an action, written by code (core/sinks/journalsink.ts writes the line): WHAT was done (named by the object, not only its id), WHY (first from what code knows:
 // the person's message and when, the approval they answered, the judge's verdict, the run's standing instruction), and how to UNDO it where there is a way. The model's own reason is never
@@ -194,7 +193,7 @@ function whyOfUnsafe(o: WhyInput): Why {
     return { text: `you said yes to: ${clip(o.granted, 140)}`, ...(reason ? { reason } : {}), asked: true };
   }
   const p = o.provenance;
-  const at = p && "noYes" in p ? undefined : scopeOf(o.conv).lastSaidAt(); // (a reply to a question is not the turn's message: its time is not known here)
+  const at = p && "at" in p ? p.at : undefined; // (a reply to a question is not the turn's message: its time is not known here)
   const base =
     p?.kind === "owner" ? `your message${at ? ` at ${hhmm(o.conv, at)}` : ""}`
     : p?.kind === "member" ? (isTenantKey(o.conv) ? `your message${at ? ` at ${hhmm(o.conv, at)}` : ""}` : `a message in this group${at ? ` at ${hhmm(o.conv, at)}` : ""}`)
