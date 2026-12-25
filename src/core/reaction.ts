@@ -2,11 +2,11 @@ import { fence } from "./fence.ts";
 import { OWNER } from "./settings.ts";
 
 // The model may answer with an emoji reaction on the owner's message instead of (or before) a text,
-// for acknowledgements that need no words: thanks, ok, a joke that landed. It writes
-// "[[react: 👍]]" at the very start of its reply. Pure and strict: exactly one emoji, only at the
-// start, so ordinary text can never be mistaken for it.
+// for acknowledgements that need no words: thanks, ok, a joke that landed. Its reply starts with
+// "[[react: 👍]]". A model sometimes thinks aloud first: a marker that starts a later line starts the
+// reply there, and what stands before it is its thinking, not sent. A marker is never sent as text.
 
-const MARK = /^\s*\[\[react:\s*([^\]]{1,16}?)\s*\]\]\s*/;
+const MARK = /\[\[react:\s*([^\]]{1,16}?)\s*\]\]/g;
 
 export const isOneEmoji = (s: string) => {
   const parts = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)];
@@ -15,9 +15,12 @@ export const isOneEmoji = (s: string) => {
 
 // { reaction, text }: the emoji to react with (if any) and what remains to be said.
 export function splitReaction(reply: string): { reaction?: string; text: string } {
-  const m = MARK.exec(reply);
-  if (!m || !isOneEmoji(m[1]!)) return { text: reply };
-  return { reaction: m[1]!, text: reply.slice(m[0].length).trim() };
+  const m = [...reply.matchAll(MARK)].find((x) => isOneEmoji(x[1]!));
+  if (!m) return { text: reply };
+  const before = reply.slice(0, m.index);
+  const after = reply.slice(m.index + m[0].length).trim();
+  const startsLine = /(^|\n)[ \t]*$/.test(before);
+  return { reaction: m[1]!, text: startsLine && after ? after : [before.trim(), after].filter(Boolean).join(" ") };
 }
 
 // What the owner said by reacting, for the approval judge's provenance: the reaction itself, never the text of the message it is on.
