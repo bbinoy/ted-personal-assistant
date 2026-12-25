@@ -35,4 +35,4 @@ If everything is empty, deliver nothing.
 
 ## Delivery
 
-The short chat message is what you deliver, the way your brief says (your final answer, or the send tool in a background check); nothing else leaves.
+The short chat message is what you deliver: in a background check call `send` with it, in a chat it is your final answer. Nothing else leaves.
