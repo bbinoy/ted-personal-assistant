@@ -5,11 +5,11 @@ import { runJudge } from "../src/approvals/approvaljudge.ts";
 import { haikuOptions } from "../src/tenants/haiku.ts";
 import { spentToday } from "../src/core/budget.ts";
 
-// The approval judge, the reply classifier and the question writer run on JUDGE_MODEL (Sonnet 5.5 by default); the other small helpers (the gate...) stay on Haiku.
+// The approval judge, the reply classifier and the question writer run on JUDGE_MODEL (Sonnet 5.6 by default); the other small helpers (the gate...) stay on Haiku.
 (settings as { warm: boolean }).warm = false;
 
 test("JUDGE_MODEL defaults to a pinned Sonnet and is the model of every judge call, answer, write and action alike", async () => {
-  assert.equal(settings.judgeModel, "claude-sonnet-5-5");
+  assert.equal(settings.judgeModel, "claude-sonnet-5-6");
   const seen: { model?: unknown; maxBudgetUsd?: unknown }[] = [];
   const query = (a: { options: { model?: unknown; maxBudgetUsd?: unknown } }) => {
     seen.push(a.options);
