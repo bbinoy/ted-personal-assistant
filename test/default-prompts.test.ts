@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { missingSetup, setupItems } from "../src/modules/index.ts";
-import { chatContext, chatSystem, GATE_DEFAULTS, groupSystem, expertSystem, heartbeatInstruction } from "../src/run/persona.ts";
+import { chatContext, chatSystem, GATE_DEFAULTS, groupSystem, expertSystem, expertInCheck, heartbeatInstruction } from "../src/run/persona.ts";
 import { ownerSkills } from "../src/modules/skills.ts";
 import { settings } from "../src/core/settings.ts";
 
@@ -29,6 +29,7 @@ export function snapshot(): Record<string, unknown> {
       chatContextSetup: portable(chatContext({ missing }) ?? ""),
       checkContextSetup: portable(chatContext({ missing }, false) ?? ""),
       expert: portable(expertSystem("MEMORY", { missing })),
+      checkExpert: expertInCheck(settings.owner),
       heartbeatInstruction: heartbeatInstruction({ now: "Monday 2026-10-12 09:00", timeZone: "Europe/Berlin", who: settings.owner, lastLook: "Your last check was at 08:30.", quietFrom: "22:00", quietTo: "07:00", due: "The time you chose for this check has come.", sources: "the inbox (list it with the mail tools and ask seen_mail which mail is new), the calendar for the next 36 hours, tasks, and your notes" }),
       group: portable(groupSystem()),
       gateGroup: GATE_DEFAULTS.group,

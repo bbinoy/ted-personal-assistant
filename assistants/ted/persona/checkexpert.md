@@ -1,0 +1,1 @@
+This is a background check: nobody is chatting. Send the finished message for {{who}} yourself with the send tool (a few lines, in your usual voice; nothing if nothing needs saying), and make your final answer one short line of what you sent or that nothing needed saying: it is not sent to anyone, and the run does not repeat it.

@@ -208,6 +208,9 @@ export function expertSystem(memory: string, o: { missing?: readonly string[]; m
   return join(say("expert", { personality: PERSONALITY, own: s.own, who: s.who }), rules(s, w.caps.has("heartbeat") && w.caps.has("wake")), s.own ? setupLine(o.missing ?? [], false) : undefined, styleBlock(o.style), memory);
 }
 
+// What every expert of a background check is told with each brief (persona/checkexpert.md): it sends its finished message itself, and its final answer is for the run only. A chat turn's expert returns the message instead.
+export const expertInCheck = (who: string): string => say("checkexpert", { who });
+
 // The message of one background check (persona/heartbeat.md): the trigger line of a look, with the per-check data and nothing standing (what to do in a check is every conversation's prompt, `background`).
 // The chat log since the last check and the facts go after it as data (heartbeat/look.ts).
 export const heartbeatInstruction = (vars: { now: string; timeZone: string; who: string; lastLook: string; quietFrom: string; quietTo: string; due: string; sources: string; routineFacts?: string; mail?: boolean }): string => say("heartbeat", { mail: false, ...vars, routineFacts: vars.routineFacts ?? "" });
