@@ -158,20 +158,21 @@ test("hidden tools: Mailbird tools the skills never use are hidden, the ones the
   assert.ok(!hidden.includes(`${M}get_message`) && !hidden.includes(`${M}archive_conversation`));
 });
 
-test("web: search is free and opening a page is judged in every place (which runs are offered the tools is agentrun.ts)", () => {
+test("web: search is free and so is opening a public page, in every place (which runs are offered the tools is agentrun.ts)", () => {
   assert.equal(classify("WebSearch", { query: "zurich opening hours" }, OWNER_CHAT), "allow");
-  assert.equal(classify("WebFetch", { url: "https://example.com/x", prompt: "hours" }, OWNER_CHAT), "ask");
+  assert.equal(classify("WebFetch", { url: "https://example.com/x", prompt: "hours" }, OWNER_CHAT), "allow");
   assert.equal(classify("WebFetch", { url: "file:///etc/passwd", prompt: "x" }, OWNER_CHAT), "deny"); // the file:// rule still wins
   assert.equal(classify("WebSearch", { query: "weather in zurich" }, OWNER_LOOK), "allow");
-  assert.equal(classify("WebFetch", { url: "https://example.com/x", prompt: "hours" }, OWNER_LOOK), "ask");
+  assert.equal(classify("WebFetch", { url: "https://example.com/x", prompt: "hours" }, OWNER_LOOK), "allow");
   assert.equal(classify("WebFetch", { url: "file:///etc/passwd", prompt: "x" }, OWNER_LOOK), "deny");
   for (const source of ["radar", "handler", "heartbeat"] as const) {
     assert.equal(classify("WebSearch", { query: "x" }, kindOf(source)), "allow", `WebSearch (${source})`);
-    assert.equal(classify("WebFetch", { url: "https://example.com" }, kindOf(source)), "ask", `WebFetch (${source})`);
+    assert.equal(classify("WebFetch", { url: "https://example.com" }, kindOf(source)), "allow", `WebFetch (${source})`);
     assert.equal(classify("WebFetch", { url: "file:///etc/passwd" }, kindOf(source)), "deny", `WebFetch file:// (${source})`);
   }
-  // a group opens a page like everybody: judged, the plain public address only
-  assert.equal(classify("WebFetch", { url: "https://example.com" }, GROUP_CHAT), "ask");
+  // a group opens a page like everybody; an address that is not public is asked
+  assert.equal(classify("WebFetch", { url: "https://example.com" }, GROUP_CHAT), "allow");
+  for (const run of [OWNER_CHAT, OWNER_LOOK, GROUP_CHAT]) assert.equal(classify("WebFetch", { url: "http://192.168.1.4/" }, run), "ask");
 });
 
 test("data folders: chat may read them (never write), and links cannot lead out", async () => {

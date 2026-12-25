@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agreement, isJudgeable, isPlainWebAddress, isPublicWebAddress, judgeAction, judgePrompt, mayAutoApprove, parseVerdict, provenanceFor, type Provenance } from "../src/approvals/autojudge.ts";
+import { agreement, isJudgeable, judgeAction, judgePrompt, mayAutoApprove, parseVerdict, provenanceFor, type Provenance } from "../src/approvals/autojudge.ts";
+import { classify } from "../src/policy/policy.ts";
+import { isPublicWebAddress } from "../src/policy/webaddress.ts";
+import { OWNER_LOOK } from "./runkinds.ts";
 
 const CAL = "mcp__mailbird__";
 const MB = "mcp__mailbird__";
@@ -109,15 +112,17 @@ test("judge report: counts where it agreed with the owner and where it would hav
   assert.deepEqual(a, { total: 5, judgedAuto: 3, autoOwnerApproved: 2, autoOwnerDeclined: 1, judgedAskOwnerApproved: 1 });
 });
 
-test("judge floor: opening a web page is judged in every place, and only for a public address (what it carries is the judge's call)", () => {
-  const fetch = (url: string) => isJudgeable("WebFetch", { url, prompt: "what does it say" });
+test("opening a web page: free in every run for a public address, whatever it carries; any other address is asked, never judged", () => {
+  const fetch = (url: string) => {
+    assert.equal(isJudgeable("WebFetch", { url }), false, "never the judge");
+    return classify("WebFetch", { url, prompt: "what does it say" }, OWNER_LOOK) === "allow";
+  };
   assert.equal(fetch("https://en.wikipedia.org/wiki/Zurich"), true);
   assert.equal(fetch("https://example.com/search?q=opening+hours"), true);
-  // where an address points is code's: a named public host, no login, no port. What it carries (http, a fragment, a long query) is the judge's.
+  // where an address points is code's: a named public host, no login, no port. What it carries (http, a fragment, a long query) is not checked.
   for (const long of ["http://example.com/a", "https://example.com/a#frag", `https://example.com/a?d=${"x".repeat(350)}#f`]) {
     assert.equal(isPublicWebAddress(long), true, long);
     assert.equal(fetch(long), true, long);
-    assert.equal(isPlainWebAddress(long), false, `${long}: the browse fast path keeps the strict check`);
   }
   assert.equal(isPublicWebAddress(`https://example.com/${"a".repeat(2000)}`), false);
   for (const bad of ["https://user:pw@example.com/a", "https://example.com:8443/a", "https://127.0.0.1/a", "https://192.168.1.5/a", "https://localhost/a", "https://printer.local/a", "https://intranet.internal/a", "https://[::1]/a", "not a url", "file:///etc/passwd", "ftp://example.com/a",
@@ -126,12 +131,9 @@ test("judge floor: opening a web page is judged in every place, and only for a p
     // a trailing dot is the same name; private-use suffixes
     "http://localhost./x", "http://nas.local./", "http://metadata.google.internal./", "http://127.0.0.1.nip.io./", "https://router.home.arpa/a", "https://fritz.box/a", "https://nas/a", "https://nas./a"]) {
     assert.equal(isPublicWebAddress(bad), false, bad);
-    assert.equal(isPlainWebAddress(bad), false, bad);
     assert.equal(fetch(bad), false, bad);
   }
-  for (const ok of ["https://example.com/a", "https://en.wikipedia.org/wiki/Tea", "https://docs.github.com/en/actions", "https://news.ycombinator.com/item?id=1"]) assert.equal(isPlainWebAddress(ok), true, ok);
-  assert.equal(isPublicWebAddress("http://example.com./a"), true, "a public name with a trailing dot stays judgeable");
-  assert.equal(isPlainWebAddress(undefined), false);
+  assert.equal(isPublicWebAddress("http://example.com./a"), true, "a public name with a trailing dot stays free");
   assert.equal(isJudgeable("WebFetch", {}), false);
 });
 

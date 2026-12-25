@@ -5,7 +5,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "owner.run.systemPrompt",
-        "sha": "346e8e3e533c9f00"
+        "sha": "744ff69e7da74086"
       },
       "kind": {
         "who": "owner",
@@ -174,7 +174,7 @@
       "preset": "claude_code",
       "append": {
         "key": "owner.system.append",
-        "sha": "346e8e3e533c9f00"
+        "sha": "744ff69e7da74086"
       },
       "snapshot": false
     },
@@ -348,7 +348,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "group.run.systemPrompt",
-        "sha": "1e81441b347f71d1"
+        "sha": "bddc51a28d027c83"
       },
       "kind": {
         "who": "group",
@@ -413,7 +413,7 @@
       "preset": "claude_code",
       "append": {
         "key": "group.system.append",
-        "sha": "1e81441b347f71d1"
+        "sha": "bddc51a28d027c83"
       },
       "snapshot": false
     },
@@ -478,7 +478,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "tenant.run.systemPrompt",
-        "sha": "da092db7e401b182"
+        "sha": "b2906d21fe013aca"
       },
       "tenant": {
         "id": "<bea>",
@@ -549,7 +549,7 @@
       "preset": "claude_code",
       "append": {
         "key": "tenant.system.append",
-        "sha": "da092db7e401b182"
+        "sha": "b2906d21fe013aca"
       },
       "snapshot": false
     },
@@ -617,7 +617,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "ownerLook.run.systemPrompt",
-        "sha": "346e8e3e533c9f00"
+        "sha": "744ff69e7da74086"
       },
       "kind": {
         "who": "owner",
@@ -785,7 +785,7 @@
       "preset": "claude_code",
       "append": {
         "key": "ownerLook.system.append",
-        "sha": "346e8e3e533c9f00"
+        "sha": "744ff69e7da74086"
       },
       "snapshot": false
     },
@@ -958,7 +958,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "groupLook.run.systemPrompt",
-        "sha": "1e81441b347f71d1"
+        "sha": "bddc51a28d027c83"
       },
       "kind": {
         "who": "group",
@@ -1027,7 +1027,7 @@
       "preset": "claude_code",
       "append": {
         "key": "groupLook.system.append",
-        "sha": "1e81441b347f71d1"
+        "sha": "bddc51a28d027c83"
       },
       "snapshot": false
     },
@@ -1092,7 +1092,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "tenantLook.run.systemPrompt",
-        "sha": "da092db7e401b182"
+        "sha": "b2906d21fe013aca"
       },
       "tenant": {
         "id": "<bea>",
@@ -1167,7 +1167,7 @@
       "preset": "claude_code",
       "append": {
         "key": "tenantLook.system.append",
-        "sha": "da092db7e401b182"
+        "sha": "b2906d21fe013aca"
       },
       "snapshot": false
     },

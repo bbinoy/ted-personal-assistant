@@ -171,20 +171,20 @@ test("payment and credential fields, and card numbers (Luhn)", () => {
 
 // ---- the manifest ----
 
-test("manifest rows: browser tools exist only for the browse run; reads run free, pages, typing and dialogs go through the judge", () => {
-  for (const t of ["snapshot", "find", "wait_for", "tabs", "hover", "navigate_back", "click", "press_key"]) assert.equal(access(B + t, BROWSE_RUN), "free", t);
-  for (const t of ["navigate", "type", "fill_form", "select_option", "handle_dialog"]) assert.equal(access(B + t, BROWSE_RUN), "judged", t);
+test("manifest rows: browser tools exist only for the browse run; reads and pages run free, typing and dialogs go through the judge", () => {
+  for (const t of ["snapshot", "find", "wait_for", "tabs", "hover", "navigate", "navigate_back", "click", "press_key"]) assert.equal(access(B + t, BROWSE_RUN), "free", t);
+  for (const t of ["type", "fill_form", "select_option", "handle_dialog"]) assert.equal(access(B + t, BROWSE_RUN), "judged", t);
   for (const run of [OWNER_CHAT, OWNER_LOOK, GROUP_CHAT, GROUP_LOOK]) assert.equal(access(B + "navigate", run), undefined, run.who);
   assert.equal(access("WebSearch", BROWSE_RUN), "free");
-  // the entry tool exists everywhere (the same judged path; it starts a sandboxed run), the browser's own tools only in that run
-  for (const run of [OWNER_CHAT, OWNER_LOOK, GROUP_CHAT, GROUP_LOOK, BROWSE_RUN]) assert.equal(access("mcp__browse__browse", run), "judged", run.who);
+  // the entry tool exists everywhere (free: it starts a sandboxed run), the browser's own tools only in that run
+  for (const run of [OWNER_CHAT, OWNER_LOOK, GROUP_CHAT, GROUP_LOOK, BROWSE_RUN]) assert.equal(access("mcp__browse__browse", run), "free", run.who);
   // the browse run holds no owner tool at all
   for (const t of ["mcp__mailbird__send_message_now", "mcp__claude_ai_Notion__notion-create-pages", "mcp__mailbird__create_calendar_event", "mcp__memory__forget_note", "Read", "Write", "WebFetch"]) assert.notEqual(classify(t, {}, BROWSE_RUN), "allow", t);
   assert.equal(classify("mcp__memory__forget_note", {}, BROWSE_RUN), "deny");
   // other sources get no browser tools
   for (const source of ["chat", "background", "group"] as const) assert.equal(classify(B + "navigate", { url: "https://example.com" }, kindOf(source)), "deny", source);
-  assert.equal(classify("mcp__browse__browse", { task: "x" }, GROUP_CHAT), settings.browse ? "ask" : "deny"); // judged in a group too, with the member's words as provenance
-  assert.equal(classify("mcp__browse__browse", { task: "x" }, OWNER_CHAT), "ask"); // judged like every other tool: the sub-run it starts is sandboxed and guarded step by step
+  assert.equal(classify("mcp__browse__browse", { task: "x" }, GROUP_CHAT), settings.browse ? "allow" : "deny"); // a group too: the steps that commit are judged, with the member's words as provenance
+  assert.equal(classify("mcp__browse__browse", { task: "x" }, OWNER_CHAT), "allow"); // the sub-run it starts is sandboxed and guarded step by step
 });
 
 test("only the listed browser tools exist; evaluate, run_code, uploads and the rest are hidden and denied", async () => {
@@ -198,11 +198,10 @@ test("only the listed browser tools exist; evaluate, run_code, uploads and the r
 
 // ---- the guard ----
 
-test("navigation: a public page goes on to the judge (the owner), private and non-web addresses are denied", async () => {
+test("navigation: a public page just opens, private and non-web addresses are denied", async () => {
   const g = guard();
   const ok = await g.decide(`${B}navigate`, { url: "https://example.com/menu" });
   assert.equal(ok.kind, "defer");
-  assert.match(ok.description!, /example\.com\/menu/);
   for (const url of ["http://127.0.0.1:7583/", "http://localhost/", "file:///etc/hosts", "javascript:alert(1)", "http://169.254.169.254/", "https://10.0.0.2/"]) assert.equal((await g.decide(`${B}navigate`, { url })).kind, "deny", url);
   const rebinding = guard("owner", { resolver: async () => ["127.0.0.1"] });
   assert.equal((await rebinding.decide(`${B}navigate`, { url: "https://evil.example.org/" })).kind, "deny");

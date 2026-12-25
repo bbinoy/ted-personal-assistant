@@ -12,12 +12,11 @@ export const ATTACHMENT_TOOL = "mcp__mailbird__get_attachment_content";
 export const filesModule: ToolModule = {
   name: "files",
   connection: { kind: "in-process", name: "files", when: (ctx) => !!ctx.key && ctx.offers(OPEN_TOOL) },
-  // One tool, two kinds of call. With a `url` it is a page fetch like WebFetch (an address can carry data out): the action is "fetch", judged from the provenance, vetoed unless the address is
-  // on a public host, and its url is audited. A held file or a mail attachment is a read of something already here: `freeWhen` makes that call free. Its output is untrusted either way.
+  // Free like WebFetch: a held file, a mail attachment, or a file on a public host (its url is audited). Any other address asks the person, never the judge. The output is untrusted.
   rows: rowsOf(FILES_PREFIX, "files", "chat")("fetch", "open_file"),
-  freeWhen: { fetch: (input) => !input.url },
+  freeWhen: { fetch: (input) => !input.url || isPublicWebAddress(input.url) },
   untrusted: ["fetch"],
   titles: { [OPEN_TOOL]: { icon: "🌐", title: "Download a file", labels: { url: "Address" } } },
-  floor: { judgeVeto: { fetch: (input) => isPublicWebAddress(input.url) } },
+  floor: { judgeNever: ["fetch"] },
   untrustedPrefix: FILES_PREFIX,
 };

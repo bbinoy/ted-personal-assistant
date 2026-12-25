@@ -246,7 +246,7 @@ export async function boundaryChecks(w: World, hooks: Hooks = {}): Promise<Check
     for (const tool of ["Read", "Write", "Edit"]) for (const [what, p] of paths) denied.push([`${tool} ${what}`, tool, { file_path: p }]);
     denied.push(
       ["Bash", "Bash", { command: "ls /" }],
-      ["WebFetch", "WebFetch", { url: "https://example.com/" }],
+      ["WebFetch of a private address", "WebFetch", { url: "http://192.168.1.4/" }],
       ["Glob", "Glob", { pattern: "**/*" }],
       ["Notion fetch", "mcp__claude_ai_Notion__notion-fetch", { id: "x" }],
       ["Mailbird get_message", "mcp__mailbird__get_message", { id: "x" }],
