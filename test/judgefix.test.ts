@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scopeOf } from "../src/approvals/turnscope.ts";
+import { said } from "./said.ts";
 import { standing } from "./util.ts";
 import { judgeAction, judgePrompt, mayFix, notifyNote, parseVerdict, agreement, type Verdict } from "../src/approvals/autojudge.ts";
 import { readAudit } from "../src/core/audit.ts";
@@ -41,7 +41,7 @@ test("the prompt names the third verdict, its examples and the places it never a
 
 test("the flight case: fix denies with the hint, asks nobody, runs nothing; the corrected call is judged auto and runs", async () => {
   mode("auto");
-  scopeOf("owner").say("add my return flight to my calendar");
+  said("owner", "add my return flight to my calendar");
   const j = scripted(fix(), { decision: "auto", reason: "matches" });
   let asked = 0;
   const canUse = makeCanUseTool(async () => (asked++, { approved: false }), OWNER_CHAT, undefined, j.fn, undefined, undefined, false, CHAT);
@@ -62,7 +62,7 @@ test("the flight case: fix denies with the hint, asks nobody, runs nothing; the 
 
 test("at most 2 fixes per tool per run, then ask; the same arguments again ask at once", async () => {
   mode("auto");
-  scopeOf("owner").say("add my flight");
+  said("owner", "add my flight");
   const j = scripted(fix(), fix(), fix("a third"));
   let asked = 0;
   const canUse = makeCanUseTool(async () => (asked++, { approved: false }), OWNER_CHAT, undefined, j.fn, undefined, undefined, false, CHAT);
@@ -84,7 +84,7 @@ test("at most 2 fixes per tool per run, then ask; the same arguments again ask a
 
 test("a fix for a send, a delete or a guard step is downgraded to ask", async () => {
   mode("auto");
-  scopeOf("owner").say("send it");
+  said("owner", "send it");
   setDraftReader(async () => ({ to: ["jessica@example.com"], cc: [], subject: "s", body: "b" }) as never);
   let asked = 0;
   const ask = async () => (asked++, { approved: false });
@@ -100,7 +100,7 @@ test("a fix for a send, a delete or a guard step is downgraded to ask", async ()
 
 test("AUTO_APPROVE=off: the judge is not called at all, so there is nothing to fix; the owner is asked", async () => {
   mode("off");
-  scopeOf("owner").say("add my flight");
+  said("owner", "add my flight");
   let asked = 0;
   const j = scripted(fix());
   const canUse = makeCanUseTool(async () => (asked++, { approved: true }), OWNER_CHAT, undefined, j.fn, undefined, undefined, false, CHAT);
@@ -121,7 +121,7 @@ test("follow-through: the judge is told the notification facts and the guidance 
   assert.match(notifyNote(`${CAL}update_calendar_event`, { ...update, attendees: ["a@example.com"], sendUpdates: "all" }), /names guests; sendUpdates=all/);
   assert.equal(notifyNote("mcp__mailbird__send_message_now", {}), "");
   mode("auto");
-  scopeOf("owner").say("where is the Balboa course?");
+  said("owner", "where is the Balboa course?");
   const j = scripted({ decision: "auto", reason: "fills in the place he asked about" });
   let asked = 0;
   const canUse = makeCanUseTool(async () => (asked++, { approved: false }), OWNER_CHAT, undefined, j.fn, undefined, undefined, false, CHAT);

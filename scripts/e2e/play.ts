@@ -249,7 +249,6 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
         const text = reply.text.trim();
         if (text && !/^\[\[silent\]\]$/.test(text)) {
           said.push(text);
-          scopeOf(conv.key).assistantSaid(text);
           recordMessage("chat", Date.now(), text, o.now);
         }
       } finally {

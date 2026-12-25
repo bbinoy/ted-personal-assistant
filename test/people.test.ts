@@ -173,11 +173,11 @@ test("people: a send still asks; an address Ted found counts as named when the p
   // The person typed "send it to Sam": Sam is a known person (a people note) with that address, so it is accounted for; "send it" names nobody; an address nobody saved is not Sam's.
   const view = { action: "send", to: ["sam.carter@example.com"], cc: [], bcc: [] } as never;
   const known = knownPeople(notesDir({ "people-sam-carter.md": "Sam Carter. sam.carter@example.com" }));
-  assert.deepEqual(recipientsOutside(view, {}, { kind: "owner", message: "send it to Sam" } as never, known), []);
-  assert.deepEqual(recipientsOutside(view, {}, { kind: "owner", message: "send it to Sam" } as never), ["sam.carter@example.com"], "no known people: asked");
-  assert.deepEqual(recipientsOutside({ ...(view as object), to: ["sam@evil.example"] } as never, {}, { kind: "owner", message: "send it to Sam" } as never, known), ["sam@evil.example"]);
-  assert.deepEqual(recipientsOutside(view, {}, { kind: "owner", message: "send it" } as never, known), ["sam.carter@example.com"]);
-  assert.deepEqual(recipientsOutside(view, {}, { kind: "owner", message: "send it to sam.carter@example.com" } as never), []);
+  assert.deepEqual(recipientsOutside(view, {}, "send it to Sam", known), []);
+  assert.deepEqual(recipientsOutside(view, {}, "send it to Sam"), ["sam.carter@example.com"], "no known people: asked");
+  assert.deepEqual(recipientsOutside({ ...(view as object), to: ["sam@evil.example"] } as never, {}, "send it to Sam", known), ["sam@evil.example"]);
+  assert.deepEqual(recipientsOutside(view, {}, "send it", known), ["sam.carter@example.com"]);
+  assert.deepEqual(recipientsOutside(view, {}, "send it to sam.carter@example.com"), []);
 });
 
 test("drive and docs: visible by default for the owner, hidden again by the setting, policy rows as before", () => {

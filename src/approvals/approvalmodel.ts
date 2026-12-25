@@ -29,7 +29,7 @@ export interface QuestionInput {
   tool: string;
   args: Record<string, unknown>;
   details: string; // the code-rendered text: ground truth for the facts the question must carry; never sent
-  recent: readonly Recent[];
+  chat?: string; // the conversation's own chat, as the action judge read it (recentchat.ts readChat)
   source: Source;
   conversation?: string; // the conversation key: the names its reads gave to addresses in the call (seennames.ts)
   provenance?: Provenance; // whose words led to the call, as the action judge reads it (permissions.ts)
@@ -49,7 +49,7 @@ export async function composeQuestion(q: QuestionInput, io: JudgeIO = {}, run: R
   const started = Date.now();
   const facts = factsOf(q.args, q.details);
   // ONE context for the writer and the check (and the action judge before them): the same facts, so the check can accept what the writer was given
-  const context = judgeContext({ details: q.details, provenance: q.provenance, untrusted: q.untrusted, recent: q.recent, names: q.conversation ? peopleFor(q.conversation, `${JSON.stringify(q.args)}\n${q.details}`) : [] });
+  const context = judgeContext({ details: q.details, provenance: q.provenance, untrusted: q.untrusted, chat: q.chat, names: q.conversation ? peopleFor(q.conversation, `${JSON.stringify(q.args)}\n${q.details}`) : [] });
   let failure: string;
   try {
     let refused: string | undefined; // the judge's reason for a first question it refused: the writer gets ONE more try with it (errors never retry)

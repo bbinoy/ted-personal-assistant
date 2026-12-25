@@ -11,7 +11,6 @@ import { commandReply } from "./ownercommands.ts";
 import { TYPED_YES_NEEDED } from "../modules/browse/paymentrules.ts";
 import { reactionMessage, reactionPrompt } from "../core/reaction.ts";
 import { journalAround } from "../memory/journalread.ts";
-import { scopeOf } from "../approvals/turnscope.ts";
 import { createGroupAnswering, speaker, type Go } from "./group.ts";
 import { replayPrompt, type LateWhy } from "./replay.ts";
 import { forgetCutShort, interruptTurn } from "../run/interrupt.ts";
@@ -294,7 +293,6 @@ export function createIntake(deps: PipelineDeps, queue: Queue, delivery: Deliver
         if (said !== undefined) return void (await out.reply(said, { plain: true, target: conv.target }));
       }
       // 3. approval answer: it skips the queue (the queue is blocked on the very turn that is waiting for it)
-      scopeOf(conv.key).wrote(now()); // (an answer to a question is something written too: a reaction on an older message answers nothing newer)
       if (await approvalAnswer(conv, m, author)) return;
     }
     forgetDeclined(conv.key); // 4. a new message: they may be asking for a declined action again (declined.ts)

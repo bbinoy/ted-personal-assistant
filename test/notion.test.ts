@@ -28,6 +28,7 @@ process.env.GOOGLE_OAUTH_CLIENT_ID = "fake-client-id.example";
 process.env.GOOGLE_OAUTH_CLIENT_SECRET = "fake-client-secret-not-real";
 
 const { settings } = await import("../src/core/settings.ts");
+const { said } = await import("./said.ts");
 const { rememberNames } = await import("../src/approvals/seennames.ts");
 const { startFakeBao } = await import("./fakebao.ts");
 const { readAudit } = await import("../src/core/audit.ts");
@@ -525,7 +526,7 @@ function rig(ctx: ReturnType<typeof T.tenantContext>, verdict: "auto" | "ask" = 
 
 test("notion: reads run free and are shown to the judge as outside text; a page write goes to the judge and, unless it passes, to HER chat; a move, a trashing and anything unlisted are never judged or never offered", async () => {
   const ctx = ctxOf(mara);
-  scopeOf(`tenant:${ctx.id}`).say("add a page for the trip to my Notion");
+  said(`tenant:${ctx.id}`, "add a page for the trip to my Notion");
   let r = rig(ctx);
   assert.equal((await r.run("notion-search", { query: "trip" })).behavior, "allow");
   assert.equal((await r.run("notion-fetch", { id: "p1" })).behavior, "allow");
@@ -565,7 +566,7 @@ test("notion: reads run free and are shown to the judge as outside text; a page 
 
 test("notion: the audit of her calls is wordless: the page content she wrote or read is in no audit row, and no row holds a token", async () => {
   const ctx = ctxOf(mara);
-  scopeOf(`tenant:${ctx.id}`).say("save the secret plan page");
+  said(`tenant:${ctx.id}`, "save the secret plan page");
   const r = rig(ctx, "auto");
   await r.run("notion-create-pages", { pages: [{ title: "ZZ-PRIVATE-TITLE-ZZ", content: "ZZ-PRIVATE-BODY-ZZ" }] });
   const rows = JSON.stringify(readAudit((e) => String(e.tool).startsWith(P)));

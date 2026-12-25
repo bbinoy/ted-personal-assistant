@@ -18,6 +18,7 @@ process.env.GOOGLE_OAUTH_CLIENT_ID = "fake-client-id.example";
 process.env.GOOGLE_OAUTH_CLIENT_SECRET = "fake-client-secret-not-real";
 
 const { settings } = await import("../src/core/settings.ts");
+const { said } = await import("./said.ts");
 const T = await import("../src/tenants/tenants.ts");
 const { rememberNames } = await import("../src/approvals/seennames.ts");
 const { SessionHub } = await import("../src/intake/mcpproxy.ts");
@@ -319,7 +320,7 @@ function rig(ctx: ReturnType<typeof T.tenantContext>, verdict: "auto" | "ask" = 
 
 test("google: reads run free; a send, a draft and a label go to the judge and, unless it passes them, to HER chat; the floor refuses what no verdict may allow", async () => {
   const ctx = friend(["google", "mail", "calendar"]);
-  scopeOf(`tenant:${ctx.id}`).say("write to Carl (carl@example.org) that Thursday works"); // (the address is hers: in a run that has read mail a send to an address nobody wrote always asks, autojudge.ts recipientsOutside)
+  said(`tenant:${ctx.id}`, "write to Carl (carl@example.org) that Thursday works"); // (the address is hers: in a run that has read mail a send to an address nobody wrote always asks, autojudge.ts recipientsOutside)
   // reads
   let r = rig(ctx);
   assert.equal((await r.run("search_gmail_messages", { query: "in:inbox" })).behavior, "allow");
@@ -369,7 +370,7 @@ test("google: reads run free; a send, a draft and a label go to the judge and, u
 
 test("google: a calendar write is judged, guests included; every answer to an invite always asks her; a delete is judged with care", async () => {
   const ctx = friend(["google", "mail", "calendar"]);
-  scopeOf(`tenant:${ctx.id}`).say("put the dentist on Wednesday");
+  said(`tenant:${ctx.id}`, "put the dentist on Wednesday");
   let r = rig(ctx, "auto");
   assert.equal((await r.run("get_events", {})).behavior, "allow");
   assert.equal((await r.run("manage_event", { action: "create", summary: "Dentist", start_time: "2026-10-21T10:00:00", end_time: "2026-10-21T11:00:00" })).behavior, "allow");

@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { makeCanUseTool } from "../src/approvals/permissions.ts";
 import { clearDeclined, declinedAgo, declinedLine, forgetDeclined, noteDeclined, resetDeclined } from "../src/approvals/declined.ts";
-import { judgePrompt, type Verdict } from "../src/approvals/autojudge.ts";
+import { type Verdict } from "../src/approvals/autojudge.ts";
 import { factsOf, validateQuestion } from "../src/approvals/questionfacts.ts";
 import { settings } from "../src/core/settings.ts";
-import { TurnScope } from "../src/approvals/turnscope.ts";
 import { readAudit } from "../src/core/audit.ts";
 import { OWNER_CHAT } from "./runkinds.ts";
 
@@ -50,6 +50,7 @@ test("the question must say how long ago the owner declined it", () => {
 test("a declined create is never auto-approved by the judge: forced ask, audited as redeclined, the question says so", async () => {
   resetDeclined();
   const conv = "owner-incident";
+  said(conv, "add coffee tomorrow");
   const judged: string[] = [];
   const judge = (async (i: { description: string }): Promise<Verdict> => (judged.push(i.description), { decision: "auto", reason: "his thumbs-up answered the proposed 9:00 time" })) as never;
   const asked: string[] = [];
@@ -78,6 +79,7 @@ test("a declined create is never auto-approved by the judge: forced ask, audited
 test("an approved call clears the decline, a reply (feedback) is no decline, silence for the window is one", async () => {
   resetDeclined();
   const conv = "owner-clear";
+  said(conv, "add coffee tomorrow");
   const out = [{ approved: false, feedback: "make it 9" }, { approved: false, expired: true as const }, { approved: false }, { approved: true }];
   const canUse = makeCanUseTool(async () => out.shift()!, OWNER_CHAT, undefined, (async () => ({ decision: "ask", reason: "x" })) as never, undefined, undefined, false, { provenance: () => ({ kind: "owner", message: "m" }), conversation: conv });
   await canUse(CREATE, at10, opts);
@@ -88,34 +90,4 @@ test("an approved call clears the decline, a reply (feedback) is no decline, sil
   assert.notEqual(declinedAgo(conv, CREATE, at10), undefined, "a no");
   assert.equal((await canUse(CREATE, at10, opts))!.behavior, "allow");
   assert.equal(declinedAgo(conv, CREATE, at10), undefined, "a yes");
-});
-
-test("a reaction on a message from before the owner's latest message is marked for the judge", () => {
-  const s = new TurnScope("owner");
-  const t = 10_000_000;
-  s.wrote(t - 40 * 60_000);
-  s.say("Alex reacted 👍", "Shall I put coffee at 9:00?", t - 45 * 60_000); // on a message sent 45 min ago, owner wrote 40 min ago
-  s.wrote(t - 5 * 60_000);
-  s.say("add the coffee");
-  const p = s.read(t) as unknown as { kind: "owner"; message: string; earlier: string[] };
-  assert.equal(p.message, "add the coffee");
-  assert.match(p.earlier[0]!, /^Alex reacted 👍 \[a reaction answers only the message it was on: this one was on a message from 45 min ago, and .* has written since\]$/);
-  const prompt = judgePrompt({ description: "Create event", provenance: { ...p, source: "chat" } });
-  assert.match(prompt, /has written since/);
-  // a reaction on the newest thing the owner wrote is not marked
-  const f = new TurnScope("owner");
-  f.wrote(t - 10 * 60_000);
-  f.say("Alex reacted 👍", "ok?", t - 2 * 60_000);
-  assert.equal((f.read(t) as unknown as { message: string }).message, "Alex reacted 👍");
-});
-
-test("the draft shown in chat is what the judge reads against the owner's plain 'send'", () => {
-  const s = new TurnScope("owner");
-  const draft = "To: pat@example.com\nSubject: Thanks\n\nThanks for the coffee.\n\nSay send to send it.";
-  s.assistantSaid(draft); // (delivery.ts deliverFinal records the final reply this way)
-  s.say("send");
-  const p = s.read() as unknown as { kind: "owner"; message: string; assistantSaid: string };
-  assert.equal(p.message, "send");
-  assert.equal(p.assistantSaid, draft);
-  assert.match(judgePrompt({ description: "send draft 7", provenance: p as never }), /Thanks for the coffee/);
 });

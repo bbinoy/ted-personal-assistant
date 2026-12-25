@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { readFileSync } from "node:fs";
 import { isJudgeable, notifyNote, type JudgeInput, type Verdict } from "../src/approvals/autojudge.ts";
 import { SYSTEM } from "../src/approvals/approvaljudge.ts";
@@ -18,7 +19,9 @@ const UNCLE = { summary: "Visit godmother Rosa", startTime: "2026-10-24T10:00:00
 function chat(verdict: Verdict["decision"]) {
   const judged: JudgeInput[] = [];
   const asked: string[] = [];
-  const can = makeCanUseTool(async (d) => (asked.push(d), { approved: false }), OWNER_CHAT, undefined, async (i) => (judged.push(i), { decision: verdict, reason: "test" }), undefined, undefined, false, { conversation: `own-cal-${Math.random()}`, provenance: () => ({ kind: "owner", message: "put the visit to my godmother Rosa on Saturday in my calendar" }) as never });
+  const conv = `own-cal-${Math.random()}`;
+  said(conv, "put the visit to my godmother Rosa on Saturday in my calendar");
+  const can = makeCanUseTool(async (d) => (asked.push(d), { approved: false }), OWNER_CHAT, undefined, async (i) => (judged.push(i), { decision: verdict, reason: "test" }), undefined, undefined, false, { conversation: conv, provenance: () => ({ kind: "owner", message: "put the visit to my godmother Rosa on Saturday in my calendar" }) as never });
   return { can, judged, asked };
 }
 

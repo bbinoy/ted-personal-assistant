@@ -13,6 +13,15 @@ export interface MailView {
   attachments?: string[]; // what they are called or where they come from (a name, a mailbird:// address), when the call or the mail client says; the approval shows them
 }
 
+// Pure: is this whole address in the (lower-case) text, not as the tail or head of a longer one?
+export const mentions = (text: string, a: string): boolean => {
+  const at = a.toLowerCase();
+  for (let i = text.indexOf(at); i >= 0; i = text.indexOf(at, i + 1)) {
+    if (!/[\p{L}\p{N}._%+@-]/u.test(text[i - 1] ?? " ") && !/[\p{L}\p{N}_@-]/u.test(text[i + at.length] ?? " ")) return true;
+  }
+  return false;
+};
+
 // Pure: recipients as lower-case addresses, from strings or {email|address} objects.
 export function addrs(v: unknown): string[] {
   return (Array.isArray(v) ? v : v ? [v] : [])

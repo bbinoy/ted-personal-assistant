@@ -2,9 +2,10 @@ import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sd
 import type { Source } from "../core/audit.ts";
 import { auditSource, type RunKind } from "../core/runkind.ts";
 import { emit, type Why } from "../core/events.ts";
+import { readChat, wroteSince } from "./recentchat.ts";
 import { isJudgeable, judgeAction, mayAutoApprove, mayFix, notifyNote, provenanceFor, recipientsOutside, type CarriedApproval, type Provenance, type RunProvenance, type Verdict } from "./autojudge.ts";
 import type { Taint } from "../run/chatsession.ts";
-import type { Decision } from "./approvals.ts";
+import { settleAsk, type Decision } from "./approvals.ts";
 import { objectLines, UNNAMED } from "./describe.ts";
 import { clearDeclined, declinedAgo, declinedLine, declinedMinutes, noteDeclined } from "./declined.ts";
 import { describeCall } from "./format.ts";
@@ -17,11 +18,11 @@ import { indexText } from "../memory/notes.ts";
 import { knownPeople } from "../modules/people/people.ts";
 import { peopleIn } from "../policy/guests.ts";
 import { entryFor, mailToolsOf, mailView, readsUntrusted } from "../policy/toolmanifest.ts";
-import { UNSCOPED_KEY } from "../core/ownerkey.ts";
+import { kindOfKey, UNSCOPED_KEY } from "../core/ownerkey.ts";
 import { callKey } from "../core/callkey.ts";
 import { OWNER, settings } from "../core/settings.ts";
 import { journalable, whyOf } from "./journalrender.ts";
-import { isAsked, renderHash, takeGrant } from "./pendingstore.ts";
+import { askedRow, renderHash, takeGrant, type Pending } from "./pendingstore.ts";
 import { OPEN_TOOL } from "../modules/files/module.ts";
 import { heldPath } from "../modules/send/shots.ts";
 
@@ -79,6 +80,7 @@ const MAX_FAILED_ASKS = 2;
 const failures = new Map<string, { n: number; at: number }>();
 // The judge's `fix` verdicts (a call held back for wrong arguments) per tool and run: at most this many, then the owner is asked (autojudge.ts).
 const MAX_FIXES = 2;
+const STALE_TRIES = 2; // judge again on the fresh chat this many times when the person wrote meanwhile, then ask
 export { callKey }; // (core/callkey.ts: the journal pairs a decision with its success by the same key)
 // The state above is kept per conversation: the call's key behind the conversation it runs for.
 const scoped = (conversation: string, key: string) => `${conversation}\u0000${key}`;
@@ -285,6 +287,7 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
       log(tool, "deny-already-done", source);
       return { behavior: "deny", message: "That exact call was already approved and done a moment ago. Do not repeat it; check its result once if you need to be sure it went through." };
     }
+    let reopened: Pending | undefined; // the open question about this very call that the person wrote after (see below)
     const rendered = await renderCall(setup.conversation, tool, input, g);
     if ("unreadable" in rendered) {
       log(tool, "deny-unreadable-draft", source);
@@ -300,10 +303,17 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
         if (readsUntrusted(tool, undefined, conversation)) markUntrusted();
         return { behavior: "allow", updatedInput: granted.input };
       }
-      if (isAsked(conversation, tool, input, shownHash, Date.now())) {
+      // An open question about exactly this call holds a repeat back only while nobody has written since it was asked. A person's turn after that (in a group: the turn of the member whose words
+      // carry it) is judged on the live chat, in which the question is visible; a look never is. If it runs, the old question is closed with it (settleAsk).
+      const open = askedRow(conversation, tool, input, shownHash, Date.now());
+      const p = setup.provenance?.();
+      const newer = open && (p?.kind === "owner" || p?.kind === "member") && (kindOfKey(conversation) === "group" ? (p.at ?? 0) > open.qTs : wroteSince(conversation, open.qTs));
+      if (open && !newer) {
         log(tool, "deny-already-asked", source);
         return { behavior: "deny", message: ALREADY_ASKED };
       }
+      reopened = open;
+      if (open?.untrusted) markUntrusted(); // (the asking run had read mail or pages: the call is still theirs, whatever this session has read)
     }
     let description = rendered.description;
     const view: MailView | undefined = rendered.view;
@@ -325,10 +335,26 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     // untrusted mail or pages. The judge weighs it with the person's standing rules in the notes; it fails toward asking.
     const reached = view && MAIL_OUT.has(entryFor(tool)?.view ?? "") ? view : entryFor(tool)?.action === "calendar-write" ? { action: "send" as const, to: peopleIn(input), cc: [], bcc: [] } : undefined;
     const own = reached && isUntrusted() ? await mailToolsOf(tool)?.ownAddresses?.(conversation).catch(() => []) : undefined; // the person's own mail accounts as the provider reports them; unconfirmed: none
-    const outside = reached && isUntrusted() ? recipientsOutside(reached, input, provenance, knownAtStart, own ?? []) : [];
-    if (outside.length) log(tool, "judge-fact", source, { reason: "recipients-outside", recipients: outside.length });
+    // The judge reads the conversation's own chat as it is when it judges (recentchat.ts). The person's words for the recipient check: the message that started the turn, nothing else; every other
+    // address is listed with the chat's fact about it. With a person's request on record but no line of a person in the log there is nothing to read it against: ask.
+    const judgeOnce = async () => {
+      const chat = readChat(conversation);
+      const words = provenance?.kind === "owner" || provenance?.kind === "member" ? provenance.message : "";
+      const outside = reached && isUntrusted() ? recipientsOutside(reached, input, words, knownAtStart, own ?? []) : [];
+      if (outside.length) log(tool, "judge-fact", source, { reason: "recipients-outside", recipients: outside.length });
+      const blind = (provenance?.kind === "owner" || provenance?.kind === "member") && !chat.people;
+      const v: Verdict = blind ? { decision: "ask", reason: "no message of the person is in the log" } : await judge({ description, provenance: provenance!, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, ...(provenance?.kind === "derived" && provenance.by === "assistant" ? {} : { chat: chat.text }), ...(reached && isUntrusted() ? { outside: outside.map((a) => `${a}: ${chat.showed(a)}`) } : {}) });
+      return { v, mark: chat.mark };
+    };
     if (settings.autoApprove !== "off" && provenance && !g?.payment && (g?.kind !== "ask" || g.judge === true) && (g?.judge === true || isJudgeable(tool, input, view))) {
-      judged = await judge({ description, provenance, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, ...(reached && isUntrusted() ? { outside } : {}) });
+      // New words while judging: a person who wrote in this conversation after the chat was read for the judge may have changed their mind ("no wait"), so an auto on the old chat is stale. The
+      // judge reads the fresh chat (STALE_TRIES times), then the person is asked. One rule for a refusal, a correction and any other message; it is no special case.
+      let read = await judgeOnce();
+      for (let n = 0; read.v.decision === "auto" && readChat(conversation).mark !== read.mark; n++) {
+        log(tool, "judge-stale", source, { retry: n + 1 });
+        read = n < STALE_TRIES ? await judgeOnce() : { ...read, v: { decision: "ask", reason: "the person wrote while this was being judged" } };
+      }
+      judged = read.v;
       if (declinedMs !== undefined && judged.decision !== "ask") {
         judgeSaid = judged.decision;
         judged = { decision: "ask", reason: judged.reason };
@@ -347,6 +373,10 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
         log(tool, "judge-ask", source, { reason: judged.reason, mode: settings.autoApprove, fix: why, ...g?.facts, ...(g?.carried ? { carried: g.carried.id } : {}) });
       } else log(tool, `judge-${judged.decision}`, source, { reason: judged.reason, mode: settings.autoApprove, ...g?.facts, ...(g?.carried ? { carried: g.carried.id } : {}) });
       if (mayAutoApprove(settings.autoApprove, judged)) {
+        if (reopened && !settleAsk(conversation, reopened.id, { tool, input })) {
+          log(tool, "deny-answered-meanwhile", source);
+          return { behavior: "deny", message: "That question was answered while this was being judged. Nothing was run by this call; do not repeat it." };
+        }
         setup.triage?.judged(archivedBy(tool, input) ?? [], "allowed", judged.reason);
         log(tool, "auto-approved", source, { reason: judged.reason, ...publicArgs(tool, input) }, // (a page fetch: its address is in the audit)
            !journalable(tool, input) ? undefined : { call: { input, ...(g?.input ? { final: g.input } : {}) }, why: whyOf({ conv: conversation, step: "auto-approved", notes: setup.notesSeen?.(), input, provenance, judge: judged.reason }) }); // silent on purpose: logged, never announced (npm run report shows them)
