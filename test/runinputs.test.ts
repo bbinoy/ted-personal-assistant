@@ -58,7 +58,7 @@ const ALLOWED: { match: RegExp; by: By; reason: string }[] = [
 ];
 
 // What every run must have, whatever its kind: `feature=value`.
-const REQUIRED = ["block:clock=1", "block:message=1", "expert-brief:clock=1", "system:personality=on", "system:identity=on", "system:capabilities=on", "system:shared=on", "system:background=on", "system:delegate=on", "expert-system:expert=on"];
+const REQUIRED = ["block:clock=1", "block:message=1", "expert-brief:clock=1", "system:personality=on", "system:identity=on", "system:capabilities=on", "system:shared=on", "system:background=on", "system:delegate=on", "expert-system:expert=on", "mcp:send=on"];
 
 // ---- the kinds ------------------------------------------------------------------------------------------------------------------------------------------------
 const rec = T.addTenant({ aci: "00000000-0000-4000-8000-0000000000cc", name: "Bea" })!;

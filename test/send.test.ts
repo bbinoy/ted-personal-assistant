@@ -56,6 +56,16 @@ test("send: every run of a conversation is given the tool server, the browse wor
   assert.equal(classify("mcp__picture__send_picture", { id: "shot1" }, GROUP_CHAT), "deny");
 });
 
+test("send: in a look the copy marker works as in a reply: [[whole]] stays one message, a voice note is the voice argument", async () => {
+  const r = rig({ speech: true });
+  await r.pipeline.sendWhile(owner(), async () => {
+    await sendNow(OWNER_KEY, { text: "Your codes:\n\n[[whole]]AB-12\n\nCD-34[[/whole]]" });
+    await sendNow(OWNER_KEY, { text: "Spoken words here.", voice: true });
+  });
+  assert.equal(r.sent[0]!.text, "Your codes:\nAB-12\n\nCD-34", "the copy marker keeps its blank line: its lead-in and the pasted block are one message, no marker shown");
+  assert.deepEqual(r.spoken, ["Spoken words here."]);
+});
+
 test("send: a look's expert sends through the look's own sink and gate: it counts, and quiet hours hold it", async () => {
   const delivered: string[] = [];
   let counted = 0;

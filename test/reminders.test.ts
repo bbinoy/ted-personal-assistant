@@ -207,6 +207,40 @@ test("the look: a due reminder makes it run now; its prompt carries the reminder
   assert.equal(ledgerEntries(convPaths(c.convId).messages).filter((e) => e.kind === "journal" && e.text.startsWith(`Reminded about task #${it.id} 'Ring the vet'`)).length, 1);
 });
 
+test("the look: a reminder is told only when the look really sent; words it only wrote are handed to the next look and the reminder is not told", async () => {
+  const { createHeartbeatLook } = await import("../src/heartbeat/look.ts");
+  const { sendNow, withSend } = await import("../src/modules/send/send.ts");
+  const { heldPosts } = await import("../src/heartbeat/notices.ts");
+  const { owner } = await import("../src/conversation/conversation.ts");
+  const { LOGIN } = await import("../src/tenants/payer.ts");
+  const { lookState } = await import("../src/conversation/ledger.ts");
+  const { scratchLog } = await import("./scratch.ts");
+  const { liveConvDb } = await import("../src/core/convdb.ts");
+  for (const send of [false, true]) {
+    liveConvDb(owner().convId)?.run("DELETE FROM reminders");
+    liveConvDb(owner().convId)?.run("DELETE FROM held_posts");
+    liveConvDb(owner().convId)?.run("DELETE FROM told WHERE key = 'unsent'");
+    const c = { ...owner(), logFile: scratchLog(`rem-look2-${Math.random().toString(36).slice(2)}.jsonl`) };
+    const it = S.addItem(scope(c.key, NOW - HOUR), { title: `Ring the vet ${send}`, remindAt: NOW - MIN }).item;
+    await T.fireReminders(rig().pipeline, c as never, new Date(NOW), { looks: true });
+    const sent: string[] = [];
+    const pipeline = { enqueue: <X>(_c: unknown, job: () => Promise<X>) => job(), record: () => {}, busy: () => false, sendWhile: (k: { key: string }, r: () => Promise<unknown>, onSend?: (x: unknown) => void) => withSend(k.key, async (x) => (x.kind === "text" && sent.push(x.text), onSend?.(x), "Sent."), r), runTurn: async () => ({ spoke: true }) };
+    const hb = createHeartbeatLook({
+      pipeline: pipeline as never,
+      run: (async (k: { key: string }) => (send && (await sendNow(k.key, { text: "Time to ring the vet." })), { text: "The owner needs to ring the vet.", structured: { nextCheckMinutes: 30 } })) as never,
+      may: () => LOGIN,
+      why: () => "x",
+      notesChangedAt: () => 0,
+    });
+    const st = { ...lookState([]), wake: { looked: new Date(NOW).toISOString(), next: new Date(NOW + HOUR).toISOString() } } as never;
+    await hb.look(c, st, new Date(NOW));
+    const state = liveConvDb(owner().convId)!.get<{ state: string }>("SELECT state FROM reminders WHERE item_id = ?", it.id)?.state;
+    assert.deepEqual(sent, send ? ["Time to ring the vet."] : []);
+    assert.equal(state === "sent", send, `reminder state ${state} after a look that ${send ? "sent" : "only wrote words"}`);
+    assert.deepEqual(heldPosts(c).map((h) => [h.why, h.text]), send ? [] : [["unsent", "The owner needs to ring the vet."]]);
+  }
+});
+
 test("a repeating reminder is claimed, moves to its next time and stays ONE item; a snooze that ran out wakes the item; a due day that is over rolls", async () => {
   const conv = fresh();
   const it = S.addItem(scope(conv.key, NOW - 24 * HOUR), { title: "Stretch", remindAt: NOW - MIN, repeat: "every day" }).item;
