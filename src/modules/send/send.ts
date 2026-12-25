@@ -25,28 +25,32 @@ export type Content =
 // Delivers one piece of content of the running turn; returns what the model is told.
 export type SendSink = (c: Content) => Promise<string>;
 
+// A sink belongs to a RUN, not to a conversation: a chat turn and a background look of one conversation may overlap, and each one's sends must reach its own delivery (the look's counter and quiet-hours gate,
+// the chat turn's quote and threading). The tool says which it is from the run's own kind (attended or not), known when its server is built, before any turn exists.
 const sinks = new Map<string, SendSink>();
+const slot = (key: string, unattended: boolean): string => (unattended ? `${key}\u0000look` : key);
 
 // An unattended run's sink may have a GATE (heartbeat/look.ts): asked with each text before it is delivered, it returns what the model is told when the text is HELD instead (quiet hours:
 // heartbeat/notices.ts), or undefined to let it go. Tied to the run's own sink, so a chat turn of the same conversation (another sink) is never held.
 export type SendGate = (text: string, urgent: boolean) => string | undefined;
 const gates = new WeakMap<SendSink, SendGate>();
 export function gateSink(key: string, gate: SendGate): void {
-  const sink = sinks.get(key);
+  const sink = sinks.get(slot(key, true)); // (only an unattended run is gated)
   if (sink) gates.set(sink, gate);
 }
 
 // Around a conversation's turn: the sink is found by key while it runs (a warm process is built before its turn exists); afterwards the
 // turn's count of new files starts again (its files stay: they belong to the conversation).
-// A run that starts while another is under way (a heartbeat run during a chat turn) takes the sink over and gives it back when it ends.
-export async function withSend<T>(key: string, sink: SendSink | undefined, run: () => Promise<T>, asking?: Asking): Promise<T> {
-  const before = sinks.get(key);
-  if (sink) sinks.set(key, sink);
+// A look (`unattended`) and a chat turn of one conversation keep separate sinks; a run that starts while another of its own kind is under way takes the sink over and gives it back when it ends.
+export async function withSend<T>(key: string, sink: SendSink | undefined, run: () => Promise<T>, asking?: Asking, unattended = false): Promise<T> {
+  const at = slot(key, unattended);
+  const before = sinks.get(at);
+  if (sink) sinks.set(at, sink);
   if (asking) setAsking(key, asking); // who is asking in this turn (the voice tool records the requester)
   try {
     return await run();
   } finally {
-    if (sink && sinks.get(key) === sink) (before ? sinks.set(key, before) : sinks.delete(key));
+    if (sink && sinks.get(at) === sink) (before ? sinks.set(at, before) : sinks.delete(at));
     await stopBox(key); // (the workbench's box, if the turn used one; its output files were already kept as the conversation's)
     endTurn(key);
     if (asking) setAsking(key, undefined);
@@ -63,13 +67,13 @@ export interface SendArgs {
 }
 
 // The tool body, apart from the server so tests can call it. Checks which combination makes sense, then hands the content to the turn's sink.
-export async function sendNow(key: string, a: SendArgs): Promise<string> {
+export async function sendNow(key: string, a: SendArgs, unattended = false): Promise<string> {
   const source = sourceOfKey(key);
   const kinds = [a.text !== undefined, a.file !== undefined, a.react !== undefined].filter(Boolean).length;
   if (kinds !== 1) return "Send exactly one thing per call: text (add voice: true to speak it), a file (id, optional caption), or react (one emoji). Call send again for more.";
   if (a.voice !== undefined && a.text === undefined) return "voice only goes with text.";
   if (a.caption !== undefined && a.file === undefined) return "caption only goes with a file.";
-  const sink = sinks.get(key);
+  const sink = sinks.get(slot(key, unattended));
   if (!sink) return "Nobody to send it to right now.";
   let content: Content;
   if (a.text !== undefined) {
@@ -100,7 +104,7 @@ export async function sendNow(key: string, a: SendArgs): Promise<string> {
   }
 }
 
-export function createSendServer(key: string, checkAgain = false) {
+export function createSendServer(key: string, checkAgain = false, unattended = false) {
   return createSdkMcpServer({
     name: "send",
     version: "1.0.0",
@@ -116,7 +120,7 @@ export function createSendServer(key: string, checkAgain = false) {
           react: z.string().min(1).max(16).optional().describe("One emoji, on the message you are answering."),
           urgent: z.boolean().optional().describe("Only in your own periodic look: true if the text is truly time-critical and cannot wait; otherwise at night or past the day's limit it is held and delivered later. Default false."),
         },
-        async (a) => ({ content: [{ type: "text" as const, text: await sendNow(key, a) }] }),
+        async (a) => ({ content: [{ type: "text" as const, text: await sendNow(key, a, unattended) }] }),
       ),
       ...(checkAgain ? [
         tool(

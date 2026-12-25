@@ -32,6 +32,8 @@ interface Row {
   id: string; conv: string; tool: string; input: string; call_key: string; render_hash: string; label: string; question: string; q_ts: number;
   provenance: string | null; untrusted: number; asked_by: string; asked_at: number; expires_at: number; status: PendingStatus; answer: string | null;
 }
+/** How long a yes lasts: until its continuation runs, which may wait behind a long turn (a run may take 40 minutes). */
+export const GRANT_MS = 60 * 60_000;
 const db = (scope: string) => convDb(convIdOfKey(scope));
 const fromRow = (r: Row): Pending => ({ id: r.id, conv: r.conv, tool: r.tool, input: JSON.parse(r.input), callKey: r.call_key, renderHash: r.render_hash, label: r.label, question: r.question, qTs: r.q_ts, provenance: r.provenance ? JSON.parse(r.provenance) : undefined, untrusted: !!r.untrusted, askedBy: r.asked_by, askedAt: r.asked_at, expiresAt: r.expires_at, status: r.status, ...(r.answer ? { answer: JSON.parse(r.answer) } : {}) });
 
@@ -70,12 +72,6 @@ export function takeGrant(scope: string, tool: string, input: Record<string, unk
 export function askedRow(scope: string, tool: string, input: Record<string, unknown>, hash: string, now: number): Pending | undefined {
   const r = peekConvDb(convIdOfKey(scope))?.get<Row>("SELECT * FROM pending_actions WHERE conv = ? AND call_key = ? AND render_hash = ? AND status = 'pending' AND expires_at > ? ORDER BY asked_at DESC LIMIT 1", scope, callKey(tool, input), hash, now);
   return r && fromRow(r);
-}
-
-/** A yes has not been used yet: a look does not start meanwhile (queue.ts busy). A question still waiting does not hold anything back: it may wait a day. */
-export function inFlight(scope: string, now: number): boolean {
-  const d = peekConvDb(convIdOfKey(scope));
-  return !!d && d.num("SELECT COUNT(*) FROM pending_actions WHERE conv = ? AND status = 'granted' AND expires_at > ?", scope, now) > 0;
 }
 
 /** The rows to bring back after a restart in one conversation's database: every question still waiting, and every yes not yet used. */

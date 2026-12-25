@@ -76,7 +76,7 @@ test("a declined create is never auto-approved by the judge: forced ask, audited
   assert.equal((await canUse(CREATE, { ...at9, description: "y" }, opts))!.behavior, "allow");
 });
 
-test("an approved call clears the decline, a reply (feedback) is no decline, silence for the window is one", async () => {
+test("an approved call clears the decline, a reply (feedback) is no decline, silence for the window is none either", async () => {
   resetDeclined();
   const conv = "owner-clear";
   said(conv, "add coffee tomorrow");
@@ -85,7 +85,7 @@ test("an approved call clears the decline, a reply (feedback) is no decline, sil
   await canUse(CREATE, at10, opts);
   assert.equal(declinedAgo(conv, CREATE, at10), undefined, "feedback");
   await canUse(CREATE, at10, opts);
-  assert.notEqual(declinedAgo(conv, CREATE, at10), undefined, "silence for the whole window counts as a decline");
+  assert.equal(declinedAgo(conv, CREATE, at10), undefined, "silence is no decline: the judge may approve it later");
   await canUse(CREATE, at10, opts);
   assert.notEqual(declinedAgo(conv, CREATE, at10), undefined, "a no");
   assert.equal((await canUse(CREATE, at10, opts))!.behavior, "allow");

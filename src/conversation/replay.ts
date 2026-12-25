@@ -63,7 +63,7 @@ export function replayPrompt(lines: readonly { at: string; text: string }[], act
 
 // A tool call that changed something (the permission check logs "allow" for what needs no approval, and the owner's yes as "ask-approved"; a read does not count).
 const BUILTIN_READS = new Set(["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"]); // (the SDK's own tools that change nothing)
-const DID = new Set(["allow", "auto-approved", "ask-approved", "ask-approved-modified", "granted-run", "covered-by-approval"]);
+const DID = new Set(["allow", "auto-approved", "ask-approved", "granted-run", "covered-by-approval"]);
 
 // Pure: did a run of this source act (not just read) since `sinceMs`? The audit rows carry the source (chat: the owner's; group: a group's; tenant: a friend's), not the conversation, so for a
 // friend this is "anyone's friend run". If so, the replayed turn is told it had acted (it finishes the rest, it does not redo).

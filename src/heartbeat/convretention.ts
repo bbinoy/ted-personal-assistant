@@ -19,7 +19,7 @@ import { stemOf } from "../memory/notes.ts";
 //   meetings        rows whose meeting started more than 3 days ago (tasks/meetings.ts)
 //   reminders       a claimed / retry mark older than a day whose task is no longer open or snoozed (done, dropped); the marks of an open task stay: they are its at-most-once record
 //   lapsed_approvals  rows older than 7 days (a declined or lapsed question no run got to)
-//   pending_actions   rows asked more than 7 days ago (a question lapses in a day and a yes unused in 5 minutes: whatever is left is long over)
+//   pending_actions   rows asked more than 7 days ago (a question lapses in a day and a yes unused in an hour: whatever is left is long over)
 //   card_reviews    review rows older than 2 years (cards, progress and the link stay)
 //   routine_runs    rows of a routine whose page (routines/<name>.md, broken ones too) is gone; one still `started` (not yet stale) stays
 // NEVER touched: the session record, the dream day, /quiet, a friend's bookkeeping, the `told` marks (a once-told mark must outlive everything). A dry run counts and removes nothing.

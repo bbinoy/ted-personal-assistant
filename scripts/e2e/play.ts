@@ -350,7 +350,7 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
           enqueue: <X>(_c: unknown, job: () => Promise<X>) => job(),
           busy: () => false,
           record: () => {},
-          sendWhile: (_c: unknown, run: () => Promise<unknown>) => withSend(conv.key, sink, run as never),
+          sendWhile: (_c: unknown, run: () => Promise<unknown>) => withSend(conv.key, sink, run as never, undefined, true), // (true: a look, as delivery.ts sendWhile)
           runTurn: async (_c: unknown, t: { run: (x: object) => Promise<{ text: string }> }) => {
             const text = withoutSilent((await t.run({})).text);
             return (lookIo.posted.push(text), said.push(text), { spoke: true }); // (a look posts nothing any more: this is what would show it)

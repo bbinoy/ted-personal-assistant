@@ -194,7 +194,7 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
       const told = await d.send(c, false);
       if (d.state.pieces > before) onSend?.(c);
       return told;
-    }, run);
+    }, run, undefined, true);
   }
 
   // One run for one conversation: typing, the model, the reply, or a notice if it failed. Call it inside
