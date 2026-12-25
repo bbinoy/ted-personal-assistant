@@ -249,6 +249,29 @@ test("the look: a reminder is told only when the look really sent; words it only
   }
 });
 
+test("the look: a look handed unsent words that again sends nothing does not carry the reminder on: it is folded, the item stays open and listed", async () => {
+  const { createHeartbeatLook } = await import("../src/heartbeat/look.ts");
+  const { keepUnsent } = await import("../src/heartbeat/notices.ts");
+  const { owner } = await import("../src/conversation/conversation.ts");
+  const { LOGIN } = await import("../src/tenants/payer.ts");
+  const { lookState } = await import("../src/conversation/ledger.ts");
+  const { scratchLog } = await import("./scratch.ts");
+  const { liveConvDb } = await import("../src/core/convdb.ts");
+  liveConvDb(owner().convId)?.run("DELETE FROM reminders");
+  liveConvDb(owner().convId)?.run("DELETE FROM held_posts");
+  const c = { ...owner(), logFile: scratchLog(`rem-look3-${Math.random().toString(36).slice(2)}.jsonl`) };
+  const it = S.addItem(scope(c.key, NOW - HOUR), { title: "Ring the vet again", remindAt: NOW - MIN }).item;
+  await T.fireReminders(rig().pipeline, c as never, new Date(NOW), { looks: true });
+  keepUnsent(c as never, "The owner needs to ring the vet.", new Date(NOW - MIN)); // (an earlier look wrote it and sent nothing)
+  const pipeline = { enqueue: <X>(_c: unknown, job: () => Promise<X>) => job(), record: () => {}, busy: () => false, sendWhile: async (_k: unknown, r: () => Promise<unknown>) => r(), runTurn: async () => ({ spoke: true }) };
+  const hb = createHeartbeatLook({ pipeline: pipeline as never, run: (async () => ({ text: "Still the owner's vet call.", structured: { nextCheckMinutes: 30 } })) as never, may: () => LOGIN, why: () => "x", notesChangedAt: () => 0 });
+  const st = { ...lookState([]), wake: { looked: new Date(NOW).toISOString(), next: new Date(NOW + HOUR).toISOString() } } as never;
+  await hb.look(c, st, new Date(NOW));
+  assert.equal(liveConvDb(owner().convId)!.get<{ state: string }>("SELECT state FROM reminders WHERE item_id = ?", it.id)?.state, "folded");
+  assert.equal(S.getItem(c.key, it.id)!.status, "open", "the item is still open: the brief and the look's due list show it");
+  assert.deepEqual(liveConvDb(owner().convId)!.all("SELECT 1 FROM held_posts"), [], "and no words come round again");
+});
+
 test("a repeating reminder is claimed, moves to its next time and stays ONE item; a snooze that ran out wakes the item; a due day that is over rolls", async () => {
   const conv = fresh();
   const it = S.addItem(scope(conv.key, NOW - 24 * HOUR), { title: "Stretch", remindAt: NOW - MIN, repeat: "every day" }).item;

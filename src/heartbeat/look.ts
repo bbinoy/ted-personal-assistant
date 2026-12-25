@@ -187,7 +187,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
           // the first send is not sent: the run is told so and decides again (the second goes out: the look cannot read the new message, so it is told, not blocked).
           let warned = false;
           gateSink(conv.key, (text, urgent) => {
-            if (!warned && lease?.news() && acted === 0 && sent === 0) return ((warned = true), "Not sent: the person has written in this chat since your check began, and you have not seen it. Send again only if what you were going to say still holds whatever they wrote (it will go out then).");
+            if (!warned && !routineDue && lease?.news() && acted === 0 && sent === 0) return ((warned = true), "Not sent: the person has written in this chat since your check began, and you have not seen it. Send again only if what you were going to say still holds whatever they wrote (it will go out then).");
             if (submitPost(conv, text, urgent, now, routineDue) !== "held") return undefined;
             held = true;
             emit({ type: "notice", state: "held", conv: conv.key, text, source: auditSource({ who: conv.kind, attended: false }) });

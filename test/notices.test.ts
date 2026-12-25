@@ -4,7 +4,7 @@ import { owner } from "../src/conversation/conversationmodel.ts";
 import { clearQuiet, setQuiet } from "../src/conversation/quiet.ts";
 import { settings } from "../src/core/settings.ts";
 import { instanceDb } from "../src/core/instancedb.ts";
-import { noteLook, dropUnreachable, heldPosts, heldWaiting, resetHeld, planFlush, planPost, submitPost, takeHeld } from "../src/heartbeat/notices.ts";
+import { noteLook, dropUnreachable, heldPosts, heldWaiting, keepUnsent, resetHeld, planFlush, planPost, submitPost, takeHeld } from "../src/heartbeat/notices.ts";
 import { heldBlock, HELD_MAX } from "../src/heartbeat/facts.ts";
 import { group, type Conversation } from "../src/conversation/conversation.ts";
 import { systemZone } from "../src/core/timezone.ts";
@@ -217,4 +217,31 @@ test("noteLook: a login that stops every run is told once until a look works aga
   assert.equal(sent.length, 5, "retried");
   await fail(new AuthError("x"));
   assert.equal(sent.length, 5, "and then once");
+});
+
+test("held rows are inserted, never rewritten: a row held or kept while a look runs survives its done, and the rows it was handed do not come back", () => {
+  reset();
+  const c = { ...owner(), logFile: scratchLog(`held-seq-${Math.random().toString(36).slice(2)}.jsonl`) };
+  submitPost(c, "first", false, NIGHT);
+  submitPost(c, "second", false, NIGHT);
+  const taken = takeHeld(c, MORNING);
+  assert.deepEqual(taken.held.map((h) => h.text), ["second", "first"]);
+  keepUnsent(c, "written by the look", MORNING); // (while it runs)
+  taken.done();
+  assert.deepEqual(heldPosts(c).map((h) => h.text), ["written by the look"], "only what was handed is settled; nothing is handed twice");
+  reset();
+  for (let i = 0; i < 40; i++) submitPost(c, `post ${i}`, false, NIGHT);
+  assert.equal(heldPosts(c).length, 30, "the newest MAX_HELD");
+  assert.equal(heldPosts(c).at(-1)!.text, "post 39");
+});
+
+test("unsent rows wait for the end of quiet hours exactly like quiet-held ones, and are due at once after it", () => {
+  reset();
+  const c = { ...owner(), logFile: scratchLog(`held-unsent-${Math.random().toString(36).slice(2)}.jsonl`) };
+  keepUnsent(c, "never sent", NIGHT);
+  assert.equal(heldWaiting(c, NIGHT), false);
+  assert.deepEqual(takeHeld(c, NIGHT).held, []);
+  assert.equal(heldWaiting(c, MORNING), true);
+  assert.equal(takeHeld(c, MORNING).held[0]!.why, "unsent");
+  reset();
 });

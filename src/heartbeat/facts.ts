@@ -4,6 +4,8 @@ import { convDb } from "../core/convdb.ts";
 import { OWNER, settings } from "../core/settings.ts";
 import { zoneOf } from "../tenants/tenants.ts";
 import { told } from "../core/told.ts";
+import { emitRecord } from "../core/events.ts";
+import { auditSource } from "../core/runkind.ts";
 import type { Conversation } from "../conversation/conversation.ts";
 import { fence } from "../core/fence.ts";
 import { dayAt, dayIn, timeIn } from "../core/timezone.ts";
@@ -33,7 +35,7 @@ import { afterPrep, waitingMeetings } from "./preptick.ts";
 // facts for their conversation: held posts, reminders due, meetings to prepare, the welcome, a due routine or routine note, and as information the own posts of the last days,
 // what was added to the list on its own and a long run of failing looks. Whichever run comes first says them; each is delivered AT MOST ONCE:
 //   * the claimed ones (held posts, reminders, meetings, routines) are PENDING while the run that took them is going (`busy`, in memory): another run of the conversation does not get
-//     them. `done` settles them when the run ends: the same rule as before for a look (reminders: posted, or held and not urgent; prep: posted only; held posts and a skipped
+//     them. `done` settles them when the run ends: the same rule as before for a look (reminders: sent or held and not urgent, else folded, or left claimed while the look's unsent words wait for the next look; prep: sent only; held posts and a skipped
 //     routine's mention: the look ended posted or silent), and for a chat turn "said" means the reply carried words (a [[silent]] or reaction-only turn tells nothing and leaves them for the next run).
 //   * a failed or called-off run leaves them for the next one. The claims themselves (a reminder, a meeting, a routine's period) are still written by the ticks and the planner in code.
 // A look's own bookkeeping (when its next look is) is not a fact: it is part of the look's answer.
@@ -194,7 +196,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
     status,
     routines: routines?.text ?? "",
     handedUnsent: held.held.some(isUnsent),
-    untrusted: tasks.fromMail,
+    untrusted: tasks.fromMail || held.held.some(isUnsent), // (words a look wrote and did not send may come from a mail it read: acting on them is judged like acting on the mail)
     onDelegate: () => {
       if (routines?.due) start(routines.due.routine.name); // (any expert: the general one, or a heavy skill's)
     },
@@ -213,8 +215,13 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
         if (end.ended) held.done(); // (a failed or called-off run leaves the held posts for the next one)
         const due = routines?.due?.routine.name;
         if (due && !end.ended) finished.delete(due); // (a routine's message is the look's answer: a look that failed or was called off leaves it for the retry)
+        for (const n of started) if (sends > 0 && !finished.has(n)) finished.add(n); // an expert that sent its message and then failed: the person has it, a retry would send it again
         const owing = routines?.due && emailed(routines.due.routine) && started.has(routines.due.routine.name) && !selfMailed ? routines.due.routine.name : undefined;
         if (owing) (finished.delete(owing), markOwed(conv.convId, owing, "email", end.said || (end.sends ?? 0) > 0)); // (the chat may have gone out already: the retry owes only the email)
+        if (due && finished.has(due) && sends === 0 && !owing) {
+          console.log(`${conv.kind} routine ${due} finished and nothing was sent`); // (the expert came back and sent nothing: counts only, so we can see how often)
+          emitRecord("routine", "finished-unsent", auditSource({ who: conv.kind, attended: false }));
+        }
         settleRoutines(conv.convId, started, finished, { calledOff: abandoned, sends }, Date.now());
         if (routines?.told.length && end.ended && !abandoned) markTold(conv.convId, routines.told);
         if (handed.length && (attended ? end.said : !abandoned && !end.unsent)) afterLook(conv, handed, { posted: end.said, held: !!end.held }, Date.now(), zone);
