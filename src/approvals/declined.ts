@@ -2,7 +2,7 @@ import { callKey } from "./permissions.ts";
 import { idsInCall } from "./created.ts";
 import { APPROVAL_TIMEOUT_MINUTES } from "./approvals.ts";
 
-// What the owner (or whoever may answer in a group) DECLINED, per conversation, in memory: the tool and a fingerprint of the call, for as long as a question waits (APPROVAL_TIMEOUT_MINUTES; a question nobody answered in that time counts as a decline). A decline is final until
+// What the owner (or whoever may answer in a group) DECLINED, per conversation, in memory: the tool and a fingerprint of the call, for as long as a question waits (APPROVAL_TIMEOUT_MINUTES, from a real no only: silence is no decline). A decline is final until
 // the person asks again in a NEW message (conversation.ts calls forgetDeclined for it) or says yes to the same call. permissions.ts reads it for every call that is
 // asked about: the question and the judge are told "The owner declined this action N minutes ago.", and the judge can never auto-approve it. Code writes it, from the
 // outcome of an approval; a model, a mail, a page or an emoji never does. A restart forgets it (a day; the run restarts rarely and a repeated question is the safe error).

@@ -72,11 +72,5 @@ export function askedRow(scope: string, tool: string, input: Record<string, unkn
   return r && fromRow(r);
 }
 
-/** A yes has not been used yet: a look does not start meanwhile (queue.ts busy). A question still waiting does not hold anything back: it may wait a day. */
-export function inFlight(scope: string, now: number): boolean {
-  const d = peekConvDb(convIdOfKey(scope));
-  return !!d && d.num("SELECT COUNT(*) FROM pending_actions WHERE conv = ? AND status = 'granted' AND expires_at > ?", scope, now) > 0;
-}
-
 /** The rows to bring back after a restart in one conversation's database: every question still waiting, and every yes not yet used. */
 export const livePending = (d: Db): Pending[] => d.all<Row>("SELECT * FROM pending_actions WHERE status IN ('pending', 'granted')").map(fromRow);

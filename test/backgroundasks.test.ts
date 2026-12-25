@@ -193,7 +193,7 @@ test("a look's question: an unquoted yes after later messages does not answer it
   assert.deepEqual(await approvals.answer("ok", () => {}, undefined, fresh, { scope: "owner" }), { outcome: "approved" });
 });
 
-test("a decline blocks a re-ask for the whole window, and so does a question that lapsed", async () => {
+test("a decline blocks a re-ask for the whole window; a question that lapsed does not", async () => {
   resetDeclined();
   const input = event();
   const declineIt = async (r: ReturnType<typeof rig>) => {
@@ -213,7 +213,8 @@ test("a decline blocks a re-ask for the whole window, and so does a question tha
     await r.call(CAL, input);
     mock.timers.tick(day + 1000);
     for (let k = 0; k < 20; k++) await Promise.resolve(); // (mock timers: tick() would wait on a real timer)
-    assert.notEqual(declinedAgo("owner", CAL, input, Date.now()), undefined, "silence for the window counts as a decline");
+    assert.equal(declinedAgo("owner", CAL, input, Date.now()), undefined, "silence is no decline");
+    assert.ok(approvals.lapsedIn("owner").length > 0, "the next run is told it lapsed");
   } finally {
     mock.timers.reset();
   }

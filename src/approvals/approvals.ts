@@ -42,7 +42,7 @@ export interface Decision {
   approved: boolean;
   feedback?: string;
   updatedInput?: Record<string, unknown>; // set when approved with an accepted edit
-  changes?: Change[]; // with updatedInput: what the person changed (field and new value), for the run to say (permissions.ts editedNote)
+  changes?: Change[]; // with updatedInput: what the person changed (field and new value), for the run to say (handoff.ts approvedPrompt)
   question?: string; // set by makeApprove (approvalask.ts): the question exactly as the owner was shown it and answered
   expired?: true; // set by request() when nobody answered in time (not a no): a caller that keeps the matter open can tell the two apart
   superseded?: true; // a newer question about the same action was asked while this one was open: this one is closed, nothing was approved
@@ -126,8 +126,9 @@ const REACT_NO = new Set(["👎", "❌"]);
 
 // A reaction counts only if it is on an open "Approve?" message itself; it answers that one. A card payment is the exception: a 👍 never
 // approves it ("needs_text": the question stays open and the owner is told to type yes); a 👎 declines it like any other.
-// Is a question of this conversation open (asked, not answered)? A heartbeat look parked on one is not called off by a message: that message may be its answer (conversation.ts lease).
-export const hasOpen = (scope: string): boolean => [...open.values()].some((o) => o.scope === scope && !o.done);
+// Is a question of this conversation open that a living run waits on (a browse step, a payment)? A heartbeat look parked on one is not called off by a message: that message may be its answer (queue.ts lease).
+// A handed-off question holds no run, so it parks nothing.
+export const hasOpen = (scope: string): boolean => [...open.values()].some((o) => o.scope === scope && !o.done && !o.handedOff);
 
 export function answerReaction(emoji: string, targetTimestamp: number, scope: string, by?: string): "approved" | "declined" | "ignored" | "needs_text" {
   const current = open.get(slot(scope, targetTimestamp));

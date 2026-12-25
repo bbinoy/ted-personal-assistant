@@ -6,7 +6,8 @@ import * as approvals from "../src/approvals/approvals.ts";
 import { makeApprove } from "../src/approvals/approvalask.ts";
 import { makeCanUseTool, renderHashOf, type Approve, type CallGuard } from "../src/approvals/permissions.ts";
 import { rehydrate, setContinuation } from "../src/approvals/handoff.ts";
-import { inFlight, askedRow, livePending, savePending, takeGrant } from "../src/approvals/pendingstore.ts";
+import { askedRow, livePending, savePending, takeGrant } from "../src/approvals/pendingstore.ts";
+import { declinedAgo } from "../src/approvals/declined.ts";
 import { lapsedIn } from "../src/approvals/approvals.ts";
 import { convDb } from "../src/core/convdb.ts";
 import { convIdOfKey, groupConvId } from "../src/core/convpaths.ts";
@@ -65,7 +66,7 @@ test("a question that needs a yes ends the turn at once: the call is denied with
   assert.match(r.message, HANDED);
   assert.equal(sent.length, before + 1, "the question went out once");
   assert.equal(approvals.openCount("owner"), 1);
-  assert.equal(inFlight("owner", Date.now()), false, "a question still waiting holds nothing back: it may wait a day");
+  assert.equal(approvals.hasOpen("owner"), false, "a handed-off question holds no run, so a look it came from is no longer parked on it");
   assert.equal(!!askedRow("owner", CAL, input, (await renderHashOf("owner", CAL, input))!, Date.now()), true);
   // the model repeating the call asks nothing new and waits for nothing
   const again = (await can(CAL, input, opts)) as { behavior: string; message: string };
@@ -145,6 +146,55 @@ test("a grant is for exactly that call, in that conversation, unexpired, with th
   answerReaction("👎", sent.at(-1)!.ts);
 });
 
+test("a yes lasts until its continuation has run, also behind a long turn, and is still used once", async () => {
+  const can = canOf();
+  const input = event();
+  await can(CAL, input, opts);
+  answerReaction("👍", sent.at(-1)!.ts);
+  await tick();
+  const hash = (await renderHashOf("owner", CAL, input))!;
+  const later = Date.now() + 40 * 60_000; // the continuation waited behind a 40 minute turn
+  assert.ok(takeGrant("owner", CAL, input, hash, later), "the yes is still good after 40 minutes");
+  assert.equal(takeGrant("owner", CAL, input, hash, later), undefined, "and single use");
+});
+
+test("silence is no decline: the next run is told it lapsed, but the judge may approve the same call later; a real no still stands", async () => {
+  const quick = canOf("owner", approverOf("owner", { request: (s, d, c, sig, o) => approvals.request(s, d, c, sig, { ...o, minutes: 0.0005 }) }));
+  const input = event();
+  await quick(CAL, input, opts);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(rows("owner").at(-1)!.status, "expired");
+  assert.ok(lapsedIn("owner").some((l) => l.outcome === "lapsed"));
+  assert.equal(declinedAgo("owner", CAL, input), undefined, "nothing was declined");
+  const no = event();
+  await canOf()(CAL, no, opts);
+  await answer("no", () => {}, undefined, never);
+  await tick();
+  assert.notEqual(declinedAgo("owner", CAL, no), undefined, "a no stands");
+});
+
+test("a blocking question's silence is no decline either, a no is", async () => {
+  const input = event();
+  const expired: Approve = async () => ({ approved: false, expired: true });
+  await canOf("owner", expired, OWNER_CHAT)(CAL, input, opts);
+  assert.equal(declinedAgo("owner", CAL, input), undefined);
+  await canOf("owner", async () => ({ approved: false }), OWNER_CHAT)(CAL, input, opts);
+  assert.notEqual(declinedAgo("owner", CAL, input), undefined);
+});
+
+test("a look is parked only on a question a living run waits on (a guard step), never on a handed-off one", async () => {
+  const step: CallGuard = { decide: async () => ({ kind: "ask", description: "Click Buy", judge: true }) };
+  const can = makeCanUseTool(approverOf("owner"), BROWSE_RUN, undefined, noJudge as never, step, undefined, false, { provenance: standing("buy"), conversation: "owner" });
+  const waiting = can("mcp__browser__browser_click", { target: "e9" }, opts);
+  await tick();
+  assert.equal(approvals.hasOpen("owner"), true, "a browse step holds its run");
+  answerReaction("👎", sent.at(-1)!.ts);
+  await waiting;
+  await canOf()(CAL, event(), opts);
+  assert.equal(approvals.hasOpen("owner"), false, "a handed-off question holds none");
+  answerReaction("👎", sent.at(-1)!.ts);
+});
+
 test("a mail draft that changed since it was shown is asked again, not sent", async () => {
   let body = "see you at ten";
   setDraftReader(async () => ({ to: ["jessica@example.com"], cc: [], bcc: [], subject: "s", body, hasAttachments: false }) as never);
@@ -178,7 +228,6 @@ test("no and silence do nothing and say nothing: no grant, no continuation, a fa
   assert.equal(rows("owner").at(-1)!.status, "expired");
   assert.equal(continued.length, c0);
   assert.ok(lapsedIn("owner").some((l) => l.outcome === "lapsed"));
-  assert.equal(inFlight("owner", Date.now()), false);
   // "yes but 16:00": nothing approved, the words go to a continuation
   await can(CAL, event(), opts);
   assert.equal((await answer("yes but at 16:00", () => {}, undefined, reading("other"))).outcome, "feedback");
@@ -314,7 +363,7 @@ test("while a question is open the conversation is free: another message gets it
   await pipeline.handleIncoming(owner(), msg("add the dentist", 10));
   const asked = (await can(CAL, event(), opts)) as { message: string };
   assert.match(asked.message, HANDED);
-  assert.equal(pipeline.busy(owner()), false, "a question still waiting (it may wait a day) keeps no look away; only a yes not yet used does");
+  assert.equal(pipeline.busy(owner()), false, "a question still waiting (it may wait a day) keeps no look away");
   await pipeline.handleIncoming(owner(), msg("what is the weather", 11));
   assert.deepEqual(prompts.map((p) => p.prompt), ["add the dentist", "what is the weather"], "no waiting for the answer");
   answerReaction("👎", sent.at(-1)!.ts);

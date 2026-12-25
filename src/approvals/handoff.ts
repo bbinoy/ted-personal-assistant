@@ -23,11 +23,11 @@ import { prepareJudge } from "./approvaljudge.ts";
 //   yes (any path: the phrase, the judge's reading, a reaction, a quoted reply, an approved edit)   a single-use grant for exactly this call, and a CONTINUATION turn in the same conversation, through
 //        the usual intake (so it merges with what is waiting). Its prompt is code-written data: what was approved, fenced. The run calls the tool again; permissions.ts consumes the grant.
 //   a reply that is neither yes nor no ("yes but 16:00")   no grant; a continuation turn carries the words so the run re-proposes (and the judge reads them in the chat log: heard)
-//   no, or silence   no grant, nothing said: the next run of the conversation is told as a fact (lapsed_approvals, heartbeat/facts.ts)
+//   no, or silence   no grant, nothing said (only a no is remembered as a decline, declined.ts): the next run of the conversation is told as a fact (lapsed_approvals, heartbeat/facts.ts)
 // Payments and the browse guard's steps never come here (permissions.ts): they keep the blocking ask. The grant is the only thing a yes leaves; an approval is the chat's own answer (approvals.ts
 // scopes it), so no text a run, a mail or another conversation relays can create one. This module cannot import the conversation pipeline: main.ts hands the continuation in (setContinuation).
 
-const GRANT_MINUTES = 5; // a yes only has to last until its continuation runs; one that no run has used by then is void
+const GRANT_MINUTES = 60; // a yes lasts until its continuation runs, which may wait behind a long turn (a run may take 40 minutes); one that nothing used in an hour is void
 let proceed: (scope: string, prompt: string, provenance?: RunProvenance) => void = () => {};
 /** main.ts (wiring.ts): how a continuation turn enters the conversation `scope`. `provenance`: what led to the turn that asked (the judge reads that, with the person's reply in words added, never the prompt below). */
 export const setContinuation = (fn: typeof proceed): void => void (proceed = fn);
@@ -76,7 +76,7 @@ export function handoffFor(a: Asked, minutes: number): Handoff {
     row(d.expired ? "ask-expired" : "ask-declined", { handoff: true });
     row("approval-outcome", { approved: false, modified: false, argsEqual: true });
     closePending(a.conv, id, d.expired ? "expired" : "declined");
-    noteDeclined(a.conv, a.tool, a.input, Date.now()); // a no, or silence for the whole window, stands for a window or until they ask again (declined.ts)
+    if (!d.expired) noteDeclined(a.conv, a.tool, a.input, Date.now()); // a no stands for a window or until they ask again (declined.ts); silence is no no: the next run is told it lapsed, and the judge may approve it later
     noteLapsed(a.conv, a.label, formatWait(minutes), d.expired ? "lapsed" : "declined"); // silent: the next run is told as a fact
   }
   return {
