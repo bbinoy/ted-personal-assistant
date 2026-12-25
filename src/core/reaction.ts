@@ -13,14 +13,17 @@ export const isOneEmoji = (s: string) => {
   return parts.length === 1 && /\p{Extended_Pictographic}/u.test(s);
 };
 
-// { reaction, text }: the emoji to react with (if any) and what remains to be said.
+// { reaction, text }: the emoji to react with (if any) and what remains to be said. More than one paragraph before the marker is an answer, not a thought: it is kept.
 export function splitReaction(reply: string): { reaction?: string; text: string } {
   const m = [...reply.matchAll(MARK)].find((x) => isOneEmoji(x[1]!));
   if (!m) return { text: reply };
+  const rest = (s: string) => s.replace(MARK, (all, e: string) => (isOneEmoji(e) ? "" : all)).trim();
   const before = reply.slice(0, m.index);
-  const after = reply.slice(m.index + m[0].length).trim();
-  const startsLine = /(^|\n)[ \t]*$/.test(before);
-  return { reaction: m[1]!, text: startsLine && after ? after : [before.trim(), after].filter(Boolean).join(" ") };
+  const words = rest(before);
+  const after = rest(reply.slice(m.index + m[0].length));
+  const ownLine = /(^|\n)[ \t]*$/.test(before);
+  if (ownLine && after && !/\n\s*\n/.test(words)) return { reaction: m[1]!, text: after };
+  return { reaction: m[1]!, text: [words, after].filter(Boolean).join(ownLine ? "\n\n" : " ") };
 }
 
 // What the owner said by reacting, for the approval judge's provenance: the reaction itself, never the text of the message it is on.
