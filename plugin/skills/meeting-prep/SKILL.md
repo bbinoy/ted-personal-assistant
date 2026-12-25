@@ -15,7 +15,7 @@ Whenever you read the calendar for the next hours (a look or a chat turn), call 
 
 ## Timely prep, just before a meeting
 
-Part of an ordinary look: code claims a meeting `PREP_MINUTES` (15) before it starts (one that has other people on it) and your prompt lists it under `meetings_to_prepare` (title, time, who, link). Your trigger line says "Triggered: meeting ...". Decide what helps: usually the prep below, unless your recent posts already covered this meeting (then say nothing). Prepare it now, quickly and in your own voice (delegate to the expert if you like), and post it as an urgent message so quiet hours and the day's cap do not hold it. Nothing is sent to anyone but the owner. Stop looking as soon as you have enough; the meeting is minutes away.
+Part of an ordinary look: code claims a meeting `PREP_MINUTES` (15) before it starts (one that has other people on it) and your prompt lists it under `meetings_to_prepare` (title, time, who, link). Your trigger line says "Triggered: meeting ...". Decide what helps: usually the prep below, unless your recent posts already covered this meeting (then say nothing). Prepare it now, quickly and in your own voice (delegate to the expert if you like), and post it with the send tool and `urgent: true`, so quiet hours do not hold it. Nothing is sent to anyone but the owner. Stop looking as soon as you have enough; the meeting is minutes away.
 
 1. **Who** - the attendees' names and, from your notes (read them, `find_person` if you have it) or the last mail, how the owner knows them. One clause.
 2. **Last contact** - the most recent mail thread with them: one search by their address or name, open at most one thread. One line: when, and what it was about. Add a note about them if one exists.
@@ -100,7 +100,7 @@ For meetings that already happened in the look-back window:
 1. Find the Meetings DB row (by name / attendee / date).
 2. **If it has real notes / a Summary:** read them, pull out follow-ups
    (a promise the owner made, a next step, a doc to send). For each, add a
-   task with `add_task` (also when unattended: then say so) if none exists and list it in the brief;
+   task with `add_task` (also in a background check) if none exists and list it in the brief;
    draft any follow-up email in-thread via `ted-personal-assistant:mail`.
 3. **If there are no notes:** in the brief, ask "add notes from your
    <meeting> with <person>?" and, if the meeting type usually needs a

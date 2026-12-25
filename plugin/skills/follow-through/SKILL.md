@@ -36,6 +36,7 @@ Check the ones that fit; most actions touch two or three.
 
 ## Say what you did
 
-One line, not a report. In the brief it goes under "Changed by the assistant"; in chat
+One line, not a report. A background check sends nothing about it (the journal has it for the
+brief). In the brief it goes under "Changed by the assistant"; in chat
 one short line ("Added the flight, ticked off 'book London trip', archived the
 confirmation, added a task for the hotel.").

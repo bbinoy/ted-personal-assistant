@@ -60,12 +60,12 @@ All are reversible with `update_task` and `reopen: true`.
   the same task tools. Your changes are attributed to "assistant (look)", the journal
   records each one, and every change is undone with `update_task` and `reopen: true`. At
   most 10 items a day can be added by looks. When evidence is concrete (the reply the task
-  called for was sent, the signed document arrived), tick it off or snooze it and say so
-  in one line; when it is not, leave it alone.
+  called for was sent, the signed document arrived), tick it off or snooze it (the journal
+  and the brief tell the owner); when it is not, leave it alone.
 
 ## Email and meeting sync
 
-- **Add** (also when unattended, then say so in your message) when an incoming mail or a meeting creates a
+- **Add** (also in a background check: the brief lists it, `send` a line only when it is due today or urgent) when an incoming mail or a meeting creates a
   clear obligation with a deadline or a promised deliverable and nothing matching is on
   the list. Pass `source_kind` `mail` or `meeting` and a `source_ref` (the mail id) so the
   same mail never adds it twice. Keep the owner's own wording for the title.
@@ -85,7 +85,7 @@ The stay-prep routine arranges the place wishes ahead of a stay ("Before a stay"
 
 ## Do the task, not only the reminder
 
-When a task is due, its reminder woke the check, or you notice it in a check, first ask whether you can do it, or its next step, yourself with your tools within the rules. Do it outright when it is safe and reversible (look something up, in mail too: `search_conversations` covers the archive, not only the inbox; an own-calendar entry, gather or prepare material, a note). When it needs the person's yes (a send, a booking, anything to other people or money), prepare it up to that point, for example the draft in its thread: in a chat you may ask, a background check never asks, it prepares and says what is left. Then tell the person in one line what you did and what is left for them, and complete the task when it is fully done. Only what you truly cannot do stays a plain reminder. The same for the owner, friends and groups.
+When a task is due, its reminder woke the check, or you notice it in a check, first ask whether you can do it, or its next step, yourself with your tools within the rules. Do it outright when it is safe and reversible (look something up, in mail too: `search_conversations` covers the archive, not only the inbox; an own-calendar entry, gather or prepare material, a note). When it needs the person's yes (a send, a booking, anything to other people or money), prepare it up to that point, for example the draft in its thread: in a chat you may ask, a background check never asks, it prepares and says what is left. Then tell the person in one line (in a background check with `send`) what you did and what is left for them, and complete the task when it is fully done. Only what you truly cannot do stays a plain reminder. The same for the owner, friends and groups.
 
 **A task that keeps sliding.** The task list facts name open tasks whose due date or reminder was moved on 5 or more different days (many moves in one sitting count once). Such a task gets no more plain reminders and is not moved again by you. Only the morning brief takes a step, one task a day (its skill says which); any other run (a look, a due reminder) takes no step, sends no reminder and says nothing about the task, so no step is done twice. In the brief, once (the journal and chat log show whether a step was taken), take the smallest step you can within the rules: research options with prices, find free slots in the calendar, draft a short message instead of a call, split off a first step as its own task. Work from what the task and its details say and do not ask for more first. Say in one line what you did and what is left. When there is no step you can take, leave the task alone for the weekly review, and say nothing about it. The weekly review asks the person "keep, drop or someday?". Keep: leave it as it is. Drop: `drop_task`. Someday: `update_task` with no due date and no reminder, and "Someday" at the start of its details; it stays open, nothing is deleted, and it comes back when a mail, the calendar or the person's words make it relevant. A task whose details start with "Someday" is parked: the sliding facts do not apply to it.
 
@@ -94,7 +94,7 @@ When a task is due, its reminder woke the check, or you notice it in a check, fi
 Code sends nothing for a task that only has a due date; you do. Every open task due today reaches the person (the owner, a friend, a group: each in its own conversation) once, in the morning:
 
 - **Brief first.** When the conversation's daily brief runs today, the tasks due today are in it (Focus / Everything else today) and nothing else is sent for them. Look at the routine status line and the chat log: if the brief already went out, or is about to (it shows as due now or next today), say nothing about them.
-- **Otherwise one short message** from the first check of the morning after quiet hours, listing what is due today in a line or two, in your own words. Do not repeat it later that day unless something changed (a new task due today, a time moved, an overdue item now urgent).
+- **Otherwise one short message** with `send`, from the first check of the morning after quiet hours, listing what is due today in a line or two, in your own words. Do not repeat it later that day unless something changed (a new task due today, a time moved, an overdue item now urgent).
 - **Own reminder time wins.** A task with its own reminder (`remind`) or a snooze is said at that time by the reminder facts; do not list it again in the morning message.
 - Overdue items are not part of this rule; mention them only when they help, as the facts line says.
 

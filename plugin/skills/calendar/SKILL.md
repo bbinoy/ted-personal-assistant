@@ -15,7 +15,7 @@ or `MEMORY.md`). Use exactly those; do not guess calendar ids.
 
 **If there is no `setup/calendars` note:**
 - in chat, load `ted-personal-assistant:setup` and set it up with the owner now;
-- in an unattended run, call `list_calendars` and save the `setup/calendars` note yourself, as the setup skill says, then carry on and say so in one line.
+- in an unattended run, call `list_calendars` and save the `setup/calendars` note yourself, as the setup skill says, then carry on (the brief says so in one line).
 
 A work calendar shared into one of the owner's accounts is one more listed calendar, handled like the private one with the same rules. A meeting with colleagues or about work goes on the work calendar (`calendarId`), a private event on the private one.
 
@@ -56,7 +56,7 @@ concrete alternative slots from the owner's actual free time (following the
 owner's meeting preferences in their pages) in the brief. For an event with guests or other
 people, do **not** call `update_calendar_event` on your own - the owner decides, then asks.
 A clash among the owner's own guest-less events or placeholders is fixed
-with `update_calendar_event`, in any run; say so in one line.
+with `update_calendar_event`, in any run; say so in one line in a chat or the brief.
 
 ## Bookings -> calendar (the automatic write)
 

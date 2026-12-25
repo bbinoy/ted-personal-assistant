@@ -79,7 +79,7 @@ a mail just because you did not read it.
 assistant's own: never read, answer or count it. Only today's daily brief stays in the inbox;
 older ones are archived.
 
-**Tell only what can't wait.** A look speaks about mail only when the person must act on it today
+**Tell only what can't wait.** A look speaks about mail (with `send`, its only way to speak) only when the person must act on it today
 (a same-day deadline, an urgent ask) or when it meaningfully changes one of their open tasks (a
 reply that unblocks, moves or closes it); then once, and only what is new since it was last
 mentioned (check the chat log and the journal). Everything else, a kept mail, a booking added to
@@ -125,8 +125,8 @@ lists them); to attach one to a draft put its id in `attachments` (`["file1"]`),
 - **Commitments and deadlines.** A promise in the owner's recent sent mail ("I'll send you X", "by
   <day>") and every date-bound ask in incoming mail (payment due, RSVP by, sign by) becomes a task
   (`add_task`: `i_owe` with the recipient as `person`, or the due date, `source_kind` mail,
-  `source_ref` the mail id) unless `list_tasks` has it; unattended it is added and told, and noted in
-  the brief. See `ted-personal-assistant:tasks`.
+  `source_ref` the mail id) unless `list_tasks` has it; in a background check it is added and
+  left to the brief. See `ted-personal-assistant:tasks`.
 
 ### Restoring archived mail
 
@@ -139,7 +139,7 @@ language, tone, habits); wording rules ("no em dashes") are on their `style.md` 
 correspondent's language and the thread's register first; the voice note is the default within
 that. With no voice note, still draft (short, plain, polite, in the thread's language, signed with
 the owner's first name), read their sent mail, save the `setup/voice-writing` note yourself (as the
-setup skill says) and say so in one line.
+setup skill says) and, in a chat, say so in one line.
 
 **Work and private accounts.** Which account (and calendar) is work comes from the notes, else from
 its domain and content; save it in a `work` note (accounts, calendar, work signature) and never ask
@@ -162,7 +162,7 @@ part, without quoted history and signature); summarise only when asked or when i
 your chat reply shows the mail exactly as it will go: To (Cc and Bcc said as such), Subject,
 attachments by name, the full body verbatim as plain text, then at most a line or two on anything
 you are unsure of and "say send to send it". The owner reviews in chat, not in the mail client. A
-look that prepares a draft says so in one line ("reply to X ready") only under "Tell only what
+look that prepares a draft sends one line about it (`send`: "reply to X ready") only under "Tell only what
 can't wait" (else the brief lists it); when it offers the send it names the addresses and shows the text. Read the saved draft back before any send.
 
 ## Guardrails
