@@ -8,6 +8,7 @@ import type { BrowseGuard } from "../src/modules/browse/browseguard.ts";
 import * as permissions from "../src/approvals/permissions.ts";
 import { makeCanUseTool } from "../src/approvals/permissions.ts";
 import { settings } from "../src/core/settings.ts";
+import { LIMITS } from "../src/core/sanitize.ts";
 import { derivedTurn, scopeOf } from "../src/approvals/turnscope.ts";
 import { BROWSE_RUN } from "./runkinds.ts";
 
@@ -23,22 +24,23 @@ const setAuto = (mode: "auto" | "off") => void ((settings as { autoApprove: stri
 
 // ---- the turn scope ----
 
-test("a conversation's scope: the owner's last three messages and what the assistant said, a member's single message (gone at the end), a gate's derived task, each conversation its own", () => {
+test("a conversation's scope: the owner's last message and when it arrived, a member's single message (gone at the end), a gate's derived task, each conversation its own", () => {
   const o = scopeOf("owner");
   o.end();
   assert.equal(o.read(), undefined);
-  for (const m of ["one", "two", "three", "four"]) o.say(m);
-  o.assistantSaid("Draft shown. Say send.");
-  assert.deepEqual(o.read(), { kind: "owner", message: "four", earlier: ["two", "three"], assistantSaid: "Draft shown. Say send." });
+  for (const m of ["one", "two", "three", "four"]) o.say(m, undefined, undefined, 1000);
+  assert.deepEqual(o.read(), { kind: "owner", message: "four", at: 1000 });
   o.end();
-  assert.equal(o.read()?.kind, "owner", "the owner's recent messages stay across turns");
-  // a reaction: the reaction is the message and the reacted-to text is what the assistant said
-  o.say("Alex reacted 👍", "Here is the invoice text from the mail");
-  assert.deepEqual(o.read(), { kind: "owner", message: "Alex reacted 👍", earlier: ["three", "four"], assistantSaid: "Here is the invoice text from the mail", repliedTo: "Here is the invoice text from the mail" });
+  assert.equal(o.read()?.kind, "owner", "the owner's message stays across turns");
+  // a reaction: the reaction is the message and the reacted-to text is what the assistant said, cut at the limit with a mark
+  o.say("Alex reacted 👍", "Here is the invoice text from the mail", 500, 2000);
+  assert.deepEqual(o.read(), { kind: "owner", message: "Alex reacted 👍", at: 2000, reacted: { text: "Here is the invoice text from the mail", at: 500 } });
+  o.say("Alex reacted 👍", "x".repeat(LIMITS.quote + 50));
+  assert.equal((o.read() as { reacted: { text: string } }).reacted.text, `${"x".repeat(LIMITS.quote)}…`);
   // a member's
   const g = scopeOf("g-scope");
-  g.say("book a table");
-  assert.deepEqual(g.read(), { kind: "member", message: "book a table" });
+  g.say("book a table", undefined, undefined, 3000);
+  assert.deepEqual(g.read(), { kind: "member", message: "book a table", at: 3000 });
   assert.equal(scopeOf("g-other").read(), undefined, "another conversation reads nothing of it");
   g.end();
   assert.equal(g.read(), undefined, "forgotten when the turn ends");
@@ -47,24 +49,6 @@ test("a conversation's scope: the owner's last three messages and what the assis
   assert.deepEqual(g.read(), { kind: "derived", by: "gate", of: "member", text: "water the plants" });
   g.end();
   assert.equal(g.read(), undefined);
-});
-
-test("assistantSaid is per conversation: a friend's or group's draft reaches only that conversation's judge input", () => {
-  const a = scopeOf("g-said-a");
-  const b = scopeOf("g-said-b");
-  const owner = scopeOf("owner");
-  a.assistantSaid("Draft for A: dinner at eight. Say send.");
-  b.say("hello");
-  owner.say("hi");
-  assert.doesNotMatch(judgePrompt({ description: "d", provenance: b.read()! }), /Draft for A/);
-  assert.doesNotMatch(judgePrompt({ description: "d", provenance: owner.read()! }), /Draft for A/);
-  a.say("yes, send it");
-  const mine = judgePrompt({ description: "d", provenance: a.read()! });
-  assert.match(mine, /Draft for A/);
-  assert.match(mine, /assistant_last_message/);
-  a.end();
-  a.say("again");
-  assert.match(judgePrompt({ description: "d", provenance: a.read()! }), /Draft for A/, "the last thing said survives the turn's end");
 });
 
 test("derivedTurn: the task is derived while the run goes on, gone after it, even when the run fails", async () => {

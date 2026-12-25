@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { rememberNames } from "../src/approvals/seennames.ts";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { isJudgeable, mayFix, notifyNote, type Verdict } from "../src/approvals/autojudge.ts";
 import { SYSTEM } from "../src/approvals/approvaljudge.ts";
 import { createdLabel, forgetCreated, idsInCall, idsInResult, noteCreated } from "../src/approvals/created.ts";
@@ -67,6 +68,7 @@ test("through the permission path: classify asks, the judge sees the care line, 
   const seen: string[] = [];
   const mk = (decision: Verdict["decision"], conv: string) => {
     const asked: string[] = [];
+    said(conv, "tidy my calendar");
     const can = makeCanUseTool(async (d) => (asked.push(d), { approved: false }), OWNER_CHAT, undefined, (async (i: { description: string }) => (seen.push(i.description), { decision, reason: "r" })) as never, undefined, undefined, false, { provenance: () => ({ kind: "owner", message: "delete that draft" }), conversation: conv });
     return { asked, can: async (t: string, i: Record<string, unknown>) => ((await can(t, i, opts)) as { behavior: string; message?: string }) };
   };

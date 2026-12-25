@@ -9,6 +9,8 @@ import { judgeAnswer } from "./approvalmodel.ts";
 import type { OpenView, Recent } from "./approvalprompt.ts";
 import { latestSaid, recentIn } from "./recentchat.ts";
 import { sameCall } from "./declined.ts";
+import { callKey } from "../core/callkey.ts";
+import { closePending } from "./pendingstore.ts";
 import { isTypedYes, TYPED_YES_NEEDED } from "../modules/browse/paymentrules.ts";
 
 // Human-in-the-loop approvals over Signal. Several questions may be open at once; each is
@@ -93,6 +95,17 @@ export const noteLapsed = (scope: string, label: string, wait: string, outcome: 
     console.error("approvals: could not keep a lapsed approval:", (e as Error).message);
   }
 };
+
+const sameKey = (a: { tool: string; input: Record<string, unknown> }, b: { tool: string; input: Record<string, unknown> }): boolean => a.tool === b.tool && callKey(a.tool, a.input) === callKey(b.tool, b.input);
+
+// A call that ran on its own judgement while a question about exactly it was open (permissions.ts): close that question, so a late yes cannot run it twice. False when the question was answered
+// meanwhile (a yes, a no, a thumb, an edit, or a newer question took its place): nothing here may then run the call. Synchronous, so nothing can answer between the check and the caller's allow.
+export function settleAsk(scope: string, id: string, call: { tool: string; input: Record<string, unknown> }): boolean {
+  const still = [...open.values()].filter((o) => o.scope === scope && !o.done && sameKey(o.call, call));
+  if (!still.length || !closePending(scope, id, "superseded")) return false;
+  for (const o of still) o.resolve({ approved: false, superseded: true });
+  return true;
+}
 
 // How many questions are waiting for an answer in this conversation ("/status", conversation/ownercommands.ts).
 export const openCount = (scope: string): number => [...open.values()].filter((o) => o.scope === scope && !o.done).length;

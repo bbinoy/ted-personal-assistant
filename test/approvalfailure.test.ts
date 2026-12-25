@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scopeOf } from "../src/approvals/turnscope.ts";
+import { said } from "./said.ts";
 import { standing } from "./util.ts";
 import type { Verdict } from "../src/approvals/autojudge.ts";
 import { makeCanUseTool } from "../src/approvals/permissions.ts";
@@ -40,7 +40,7 @@ test("opening a web page: in every place the judge may skip the question for a p
   for (const source of ["chat", "background", "radar", "handler"] as const) {
     let asked = 0;
     const canUse = makeCanUseTool(async () => (asked++, { approved: true }), kindOf(source), undefined, auto, undefined, undefined, false, { ...source === "chat" ? CHAT : {}, provenance: standing("look up the opening hours") });
-    scopeOf("owner").say("what are the opening hours of the post office?");
+    said("owner", "what are the opening hours of the post office?");
     assert.equal((await canUse("WebFetch", { url: `https://www.example.com/${source}`, prompt: "hours" }, opts))!.behavior, "allow", source);
     assert.equal(asked, 0, `${source}: a plain page that serves the request is not asked about`);
     const local = await canUse("WebFetch", { url: "http://127.0.0.1:8080/x", prompt: "hours" }, opts);

@@ -14,7 +14,7 @@ const CONV = "owner";
 const args = { eventId: "e1", calendarId: "primary", attendees: ["c.mignon@example.com"], sendUpdates: "all" };
 const details = "Update calendar event e1: add guest c.mignon@example.com\nNotifies: c.mignon@example.com\nNamed: “Embassy reception”, Fri 21 Nov, 18:00";
 const provenance = { kind: "owner", message: "add Christophe to the reception" } as const;
-const input = (over: Partial<QuestionInput> = {}): QuestionInput => ({ tool: CAL, args, details, recent: [{ from: "owner", text: "add Christophe to the reception" }], source: "chat", conversation: CONV, provenance, untrusted: true, ...over });
+const input = (over: Partial<QuestionInput> = {}): QuestionInput => ({ tool: CAL, args, details, chat: "now: 05-03 10:00\n[05-03 09:58] Ana: add Christophe to the reception", source: "chat", conversation: CONV, provenance, untrusted: true, ...over });
 
 const scripted = (steps: ((p: string) => unknown)[]) => {
   const prompts: string[] = [];
@@ -41,10 +41,10 @@ test("one context: the action judge, the writer and the check read the same fenc
   const k = scripted([() => ({ task: "check", faithful: true, reason: "ok" })]);
   const c = await composeQuestion(input(), {}, w.run, k.run);
   assert.equal(c.text, GOOD);
-  const ctx = judgeContext({ details, provenance, untrusted: true, recent: input().recent, names: ["Christophe Mignon <c.mignon@example.com>"] });
+  const ctx = judgeContext({ details, provenance, untrusted: true, chat: input().chat, names: ["Christophe Mignon <c.mignon@example.com>"] });
   assert.ok(w.prompts[0]!.includes(ctx), "the writer reads the shared context");
   assert.ok(k.prompts[0]!.includes(ctx), "the check reads the very same context");
-  for (const part of ["PROVENANCE: owner message", "untrusted_input_in_run: true", "<recent_messages>", "add Christophe to the reception", "<seen_names>", "Christophe Mignon <c.mignon@example.com>", "<action>", "Embassy reception"]) assert.ok(ctx.includes(part), part);
+  for (const part of ["PROVENANCE: owner message", "untrusted_input_in_run: true", "<chat_log>", "add Christophe to the reception", "<seen_names>", "Christophe Mignon <c.mignon@example.com>", "<action>", "Embassy reception"]) assert.ok(ctx.includes(part), part);
   assert.ok(judgePrompt({ description: details, provenance, untrustedInput: true }).includes("PROVENANCE: owner message"), "the action task is built by the same function");
   assert.doesNotMatch(w.prompts[0]!, /Details rendered by code/, "no per-task copy of the details");
 });

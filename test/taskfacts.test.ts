@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,6 +61,7 @@ test("the judge is told the tasks moved out of Notion only after the import; bef
 test("the Tasks line reaches the judge with the Notion edit", async () => {
   const k = fresh();
   imported(k, "Imported");
+  said(k, "tick off the dentist task in Notion");
   const seen: string[] = [];
   const can = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, undefined, async (i) => (seen.push(i.description), { decision: "fix", reason: "use the task tools" }), undefined, undefined, false, { conversation: k, provenance: () => ({ kind: "owner", message: "tick off the dentist" }) as never });
   const r = (await can(NOTION, { page_id: "tasks", command: "replace_content_range", new_str: "- [x] Dentist" }, opts)) as { behavior: string; message?: string };

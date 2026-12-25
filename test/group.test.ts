@@ -679,7 +679,7 @@ test("groups: the approval judge is told the message that ADDRESSED us (not the 
   await tick();
   hold.resolve();
   await Promise.all([first, second]);
-  assert.deepEqual(seen, [{ kind: "member", message: "a member: @Ted please look up the opening hours" }], "the addressing message, with its speaker label; the later chatter is not her request");
+  assert.deepEqual(seen, [{ kind: "member", message: "a member: @Ted please look up the opening hours", at: (seen[0] as { at: number }).at }], "the addressing message, with its speaker label; the later chatter is not her request");
   assert.equal(scopeOf(g).read(), undefined, "forgotten when the turn ends");
   // nobody addressed us: the gate chose to act, and its hint is not anybody's words
   const g2 = gid();

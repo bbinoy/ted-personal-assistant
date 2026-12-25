@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import * as approvals from "../src/approvals/approvals.ts";
 import { armedCount, forgetArmed } from "../src/core/sinks/journalsink.ts";
 import { endRun } from "../src/core/events.ts";
@@ -37,7 +38,7 @@ const audit = (tool: string, pred: (e: AuditEntry) => boolean = () => true) => r
 const reset = () => (forgetArmed(), forgetSeen(), resetDeclined(), (t0 = new Date(Date.now() - 1).toISOString()));
 
 function canUse(key: string, o: { approve?: Parameters<typeof makeCanUseTool>[0]; judge?: Parameters<typeof makeCanUseTool>[3]; source?: typeof OWNER_CHAT; friend?: boolean; say?: string; tools?: ReadonlySet<string> } = {}) {
-  if (o.say) scopeOf(key).say(o.say);
+  if (o.say) said(key, o.say);
   return makeCanUseTool(o.approve ?? (async () => ({ approved: false })), o.source ?? sourceOf(key), undefined, o.judge, undefined, o.tools, !!o.friend, { provenance: scopeOf(key).read, conversation: key });
 }
 
@@ -242,8 +243,7 @@ test("a why that cannot be worked out (a bad time) never fails the permission de
   reset();
   const key = fresh("owner");
   const before = journal(key).length;
-  scopeOf(key).say("forget the old gym");
-  (scopeOf(key) as unknown as { lastSaidAt: () => number }).lastSaidAt = () => Number.POSITIVE_INFINITY; // an invalid instant: the clock formatting throws RangeError
+  said(key, "forget the old gym", undefined, undefined, Number.POSITIVE_INFINITY); // an invalid instant: the clock formatting throws RangeError
   const can = canUse(key);
   assert.equal(((await can(FORGET, { file: "gym.md" }, opts)) as Out).behavior, "allow");
   assert.ok(audit(FORGET, (e) => e.decision === "allow").length >= 1, "the allow row was written");
