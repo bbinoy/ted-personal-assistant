@@ -16,7 +16,7 @@ test("reaction: anything else is plain text, never a reaction", () => {
 
 test("reaction: thinking before a marker that starts a later line is not sent, and the marker never goes out as text", () => {
   const thinking = "This is good news, not a request. I should react and say one line.";
-  assert.deepEqual(splitReaction(`${thinking}\n\n[[react: 🙌]] Lovely work, coach!`), { reaction: "🙌", text: "Lovely work, coach!" });
+  assert.deepEqual(splitReaction(`${thinking}\n\n[[react: 🙌]] Well done!`), { reaction: "🙌", text: "Well done!" });
   // no words after it, or a marker inside a sentence: nothing says the words before it are thinking, so they are kept
   assert.deepEqual(splitReaction("Moved to 15:00.\n\n[[react: 👍]]"), { reaction: "👍", text: "Moved to 15:00." });
   assert.deepEqual(splitReaction("Sure thing [[react: 👍]] see you there"), { reaction: "👍", text: "Sure thing see you there" });
