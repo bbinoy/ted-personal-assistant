@@ -179,6 +179,7 @@ test("the facts a look gets: the reminders due now, with when they were due, and
 
 test("the look: a due reminder makes it run now; its prompt carries the reminder as a fact; it is journaled only because the look posted", async () => {
   const { createHeartbeatLook } = await import("../src/heartbeat/look.ts");
+  const { sendNow, withSend } = await import("../src/modules/send/send.ts");
   const { owner } = await import("../src/conversation/conversation.ts");
   const { LOGIN } = await import("../src/tenants/payer.ts");
   const { lookState } = await import("../src/conversation/ledger.ts");
@@ -188,10 +189,10 @@ test("the look: a due reminder makes it run now; its prompt carries the reminder
   await T.fireReminders(rig().pipeline, c as never, new Date(NOW), { looks: true });
   const prompts: string[] = [];
   const posted: string[] = [];
-  const pipeline = { enqueue: <X>(_c: unknown, job: () => Promise<X>) => job(), record: () => {}, busy: () => false, sendWhile: async (_c: unknown, r: () => Promise<unknown>) => r(), runTurn: async (_c: unknown, turn: { run: () => Promise<{ text: string }> }) => (posted.push((await turn.run()).text), { spoke: true }) };
+  const pipeline = { enqueue: <X>(_c: unknown, job: () => Promise<X>) => job(), record: () => {}, busy: () => false, sendWhile: (c: { key: string }, r: () => Promise<unknown>, onSend?: (x: unknown) => void) => withSend(c.key, async (x) => (x.kind === "text" && posted.push(x.text), onSend?.(x), "Sent."), r), runTurn: async () => ({ spoke: true }) }; // the look speaks with the real send tool
   const hb = createHeartbeatLook({
     pipeline: pipeline as never,
-    run: (async (_c: unknown, _p: unknown, build: (s?: string) => { prompt: string }, extra: { facts?: { status: string[]; blocks: string[] } }) => (prompts.push(told(build, extra)), { text: "Hey, you wanted a nudge to ring the vet now.", structured: { nextCheckMinutes: 30 } })) as never,
+    run: (async (c: { key: string }, _p: unknown, build: (s?: string) => { prompt: string }, extra: { facts?: { status: string[]; blocks: string[] } }) => (prompts.push(told(build, extra)), await sendNow(c.key, { text: "Hey, you wanted a nudge to ring the vet now." }), { text: "[[silent]]", structured: { nextCheckMinutes: 30 } })) as never,
     may: () => LOGIN,
     why: () => "x",
     notesChangedAt: () => 0,
@@ -199,6 +200,7 @@ test("the look: a due reminder makes it run now; its prompt carries the reminder
   const st = { ...lookState([]), wake: { looked: new Date(NOW).toISOString(), next: new Date(NOW + HOUR).toISOString() } } as never; // (not due by its clock: only the reminder makes it due)
   const outcome = await hb.look(c, st, new Date(NOW));
   assert.equal(outcome, "posted");
+  assert.deepEqual(posted, ["Hey, you wanted a nudge to ring the vet now."]);
   assert.match(prompts[0] ?? "", /Reminders that came due[\s\S]*Ring the vet/);
   assert.match(prompts[0] ?? "", /Triggered: your task 'Ring the vet' has its reminder at/, "the trigger line carries the reason");
   assert.doesNotMatch(prompts[0] ?? "", /⏰/, "a fact for the model, not the code's line");

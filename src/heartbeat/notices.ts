@@ -33,11 +33,14 @@ export const planFlush = (i: { night: boolean; held: number }): boolean => i.hel
 export interface Held {
   text: string;
   at: number; // when it was held (epoch ms)
+  why?: string; // "quiet" (default), or "unsent": words a look wrote and did not send (keepUnsent)
 }
+const UNSENT = "unsent";
+export const isUnsent = (h: Pick<Held, "why">): boolean => h.why === UNSENT;
 
 // ---- the state: two tables of the conversation's assistant.db (`hold`: the day's count; `held_posts`: what is held, oldest first) ----
 
-const HELD_SQL = "SELECT text, at FROM held_posts ORDER BY seq";
+const HELD_SQL = "SELECT text, why, at FROM held_posts ORDER BY seq";
 
 /** How many posts are held (the usual tick: one small query, nothing more). */
 const heldCount = (conv: Pick<Conversation, "convId">): number => peekConvDb(conv.convId)?.num("SELECT COUNT(*) FROM held_posts") ?? 0; // (a tick asks every conversation: it makes no database)
@@ -51,7 +54,7 @@ function save(conv: Conversation, held: Held[]): void {
   const db = convDb(conv.convId);
   db.tx(() => {
     db.run("DELETE FROM held_posts");
-    for (const h of held.slice(-MAX_HELD)) db.run("INSERT INTO held_posts (text, why, at) VALUES (?, 'quiet', ?)", h.text, h.at);
+    for (const h of held.slice(-MAX_HELD)) db.run("INSERT INTO held_posts (text, why, at) VALUES (?, ?, ?)", h.text, h.why ?? "quiet", h.at);
   });
 }
 const isNight = (now: Date, zone: string): boolean => inQuietHours(now, settings.quietStartHour, settings.quietEndHour, zone);
@@ -70,6 +73,15 @@ export function submitPost(conv: Conversation, text: string, urgent: boolean, no
   return "held";
 }
 
+// Words a look wrote as its final text and did not send (look.ts): nobody saw them. Kept like a held post, for the conversation's next look, which is due at once (heldWaiting) and is told they were
+// never sent. At most one handover every UNSENT_EVERY_MS: a look that keeps writing notes instead of sending dies out there, however it words them. Returns whether they were kept.
+const UNSENT_EVERY_MS = 6 * 3_600_000;
+export function keepUnsent(conv: Conversation, text: string, now: Date): boolean {
+  if (!told(convDb(conv.convId), "unsent", { everyMs: UNSENT_EVERY_MS }, now.getTime())) return false;
+  save(conv, [...heldPosts(conv), { text, at: now.getTime(), why: UNSENT }]);
+  return true;
+}
+
 // Deliver a notice-kind message in the conversation, the way the heartbeat does (look.ts): in its queue, logged as a notice, not a chat turn.
 export const postNotice = (pipeline: Pick<Pipeline, "enqueue" | "runTurn">, conv: Conversation, text: string, costUsd?: number) =>
   pipeline.enqueue(conv, async () => pipeline.runTurn(conv, { run: async () => ({ text, costUsd }), background: true, announce: false, kind: "notice" })).catch((e) => ({ error: e as unknown, spoke: false }));
@@ -83,15 +95,21 @@ const ready = (conv: Conversation, now: Date, held: readonly Held[]): boolean =>
 export function takeHeld(conv: Conversation, now: Date): { held: Held[]; done: () => void } {
   const none = { held: [], done: () => {} };
   if (heldCount(conv) === 0) return none;
-  const held = heldPosts(conv);
-  if (!ready(conv, now, held)) return none;
+  const all = heldPosts(conv);
+  const quietOver = ready(conv, now, all);
+  const held = quietOver ? all : all.filter(isUnsent); // (words never sent go to the next look at night too: it may hold them again or, if urgent, say them)
+  if (!held.length) return none;
   const db = convDb(conv.convId);
   const upTo = db.num("SELECT COALESCE(MAX(seq), 0) FROM held_posts"); // (posts held while the look runs are not part of it)
-  return { held: held.reverse(), done: () => void db.run("DELETE FROM held_posts WHERE seq <= ?", upTo) };
+  return { held: held.reverse(), done: () => void db.run("DELETE FROM held_posts WHERE seq <= ? AND (? OR why = ?)", upTo, quietOver ? 1 : 0, UNSENT) };
 }
 
-// Is something held that may be handed over now? The look is then due at once (look.ts), not at the time it chose at night.
-export const heldWaiting = (conv: Conversation, now: Date): boolean => heldCount(conv) > 0 && ready(conv, now, heldPosts(conv));
+// Is something held that may be handed over now? The look is then due at once (look.ts), not at the time it chose at night. Words a look wrote and never sent are due at once, night or day.
+export const heldWaiting = (conv: Conversation, now: Date): boolean => {
+  if (heldCount(conv) === 0) return false;
+  const held = heldPosts(conv);
+  return held.some(isUnsent) || ready(conv, now, held);
+};
 
 // A conversation with no look (its capabilities, as wake.ts asks them) has nobody to hand held posts to: they are dropped, never sent as they were written.
 export function dropUnreachable(conv: Conversation): void {

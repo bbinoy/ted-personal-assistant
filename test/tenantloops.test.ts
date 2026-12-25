@@ -21,6 +21,8 @@ const { owner, tenant } = await import("../src/conversation/conversation.ts");
 const { allows } = await import("../src/policy/capabilities.ts");
 const { googleReady } = await import("../src/core/settings.ts");
 const { recordMessage } = await import("../src/core/messages.ts");
+const { sendNow, withSend } = await import("../src/modules/send/send.ts");
+type Content = import("../src/modules/send/send.ts").Content;
 const { recordCost, spentToday } = await import("../src/core/budget.ts");
 const { noteRateLimit, resetCooldown } = await import("../src/core/cooldown.ts");
 const { NOTES_DIR } = await import("../src/memory/notes.ts");
@@ -61,13 +63,12 @@ function rig(o: { key?: string | undefined; answer?: (c: Conv) => { message?: st
   const seen = { provenance: [] as unknown[], runs: [] as { conv: Conv; payer: unknown; prompt: string }[], sent: [] as { conv: Conv; text: string }[] };
   const now = o.now ?? NOON;
   const pipeline = {
-    canSpeak: () => false, busy: () => false, sendWhile: async (_c: unknown, run: () => Promise<unknown>) => run(),
+    canSpeak: () => false, busy: () => false, sendWhile: (c: Conv, run: () => Promise<unknown>, onSend?: (x: Content) => void) => withSend(c.key, async (x) => (x.kind === "text" && seen.sent.push({ conv: c, text: x.text }), onSend?.(x), "Sent."), run), // a look speaks with the real send tool
     enqueue: <X>(_c: unknown, job: () => Promise<X>) => job(),
     record: (conv: Conv, kind: Kind, ts: number, text: string) => recordMessage(kind, ts, text, now, conv.logFile),
     runTurn: async (conv: Conv, turn: { run: (h: unknown) => Promise<{ text: string }> }) => {
       try {
         const { text } = await turn.run({ firstOutput() {} });
-        if (text.trim() !== "[[silent]]") seen.sent.push({ conv, text });
         return { spoke: text.trim() !== "[[silent]]" };
       } catch (e) {
         return { spoke: false, error: e };
@@ -83,7 +84,8 @@ function rig(o: { key?: string | undefined; answer?: (c: Conv) => { message?: st
       seen.provenance.push(extra.provenance);
       const a = o.answer?.(conv) ?? { message: "Good morning! A reminder from me." };
       if (a === "throw") throw new Error("run crashed");
-      return { text: a.message ?? "[[silent]]", costUsd: 0.01, structured: { nextCheckMinutes: a.nextCheckMinutes ?? 30 } };
+      if (a.message && a.message !== "[[silent]]") await sendNow(conv.key, { text: a.message });
+      return { text: "[[silent]]", costUsd: 0.01, structured: { nextCheckMinutes: a.nextCheckMinutes ?? 30 } };
     },
     groups: () => [],
     key: () => ("key" in o ? o.key : KEY),

@@ -80,7 +80,7 @@ test("held posts as facts: written-when wording, capped, trimmed; a conversation
   submitPost(c, "newer post", false, min(EVENING, 20));
   const taken = takeHeld(c, MORNING).held;
   assert.deepEqual(taken.map((h) => h.text), ["newer post", "older post"]);
-  assert.equal(heldBlock(taken, MORNING, systemZone()), `<held_posts>\nHeld back and not sent (written 22:55 yesterday, 9 h ago): "newer post"\nHeld back and not sent (written 22:35 yesterday, 9 h ago): "older post"\n</held_posts>\nThese were not delivered. Say again only what is still true and still matters now, in today's words; anything outdated or already resolved (check the journal, the brief status line, the chat log) you drop silently.`);
+  assert.equal(heldBlock(taken, MORNING, systemZone()), `<held_posts>\nHeld back and not sent (written 22:55 yesterday, 9 h ago): "newer post"\nHeld back and not sent (written 22:35 yesterday, 9 h ago): "older post"\n</held_posts>\nThese were not delivered. Say again (in a background check: with the send tool) only what is still true and still matters now, in today's words; anything outdated or already resolved (check the journal, the brief status line, the chat log) you drop silently.`);
   assert.match(heldBlock([{ text: "x", at: MORNING.getTime() - 3_600_000 }], MORNING, systemZone()), /written 06:30 today/);
   assert.equal(heldBlock([], MORNING, systemZone()), "");
   assert.equal(heldBlock(Array.from({ length: 12 }, (_, i) => ({ text: `p${i} ${"x".repeat(600)}`, at: EVENING.getTime() })), MORNING, systemZone()).split("Held back").length - 1, HELD_MAX, "capped");

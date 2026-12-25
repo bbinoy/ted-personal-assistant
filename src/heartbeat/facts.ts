@@ -22,7 +22,7 @@ import { mailSlot } from "../modules/index.ts";
 import { inboxBlock } from "../tasks/maildecisions.ts";
 import { markOwed, markStarted, markTold, planRoutine, readRecord, routineFacts, routineStatus, settleRoutines } from "../tasks/routines.ts";
 import { capabilitiesOf } from "../policy/capabilities.ts";
-import { takeHeld, type Held } from "./notices.ts";
+import { isUnsent, takeHeld, type Held } from "./notices.ts";
 import { recentLooks } from "../core/looks.ts";
 import { loginExpiryFact } from "../core/loginwatch.ts";
 import { FIXES, type Cause } from "../tenants/errors.ts";
@@ -99,7 +99,7 @@ export function failingLooksFact(conv: Conversation): string {
 
 // Everything held back (notices.ts takeHeld, newest first: quiet hours or /quiet) as a fact block written by code: what was written when and that it was not delivered, at most HELD_MAX,
 // each trimmed. The run says again only what is still true today, in today's words; "" when there is none.
-export function heldBlock(held: readonly Pick<Held, "text" | "at">[], now: Date, zone: string): string {
+export function heldBlock(held: readonly Pick<Held, "text" | "at" | "why">[], now: Date, zone: string): string {
   if (held.length === 0) return "";
   const today = dayIn(now, zone);
   const yesterday = dayAt(now, -1, zone).date;
@@ -109,8 +109,8 @@ export function heldBlock(held: readonly Pick<Held, "text" | "at">[], now: Date,
     return `${timeIn(new Date(at), zone)} ${day === today ? "today" : day === yesterday ? "yesterday" : `on ${day}`}`;
   };
   const age = (at: number): string => `${Math.max(0, Math.round((now.getTime() - at) / 3_600_000))} h ago`;
-  const lines = held.slice(0, HELD_MAX).map((h) => `Held back and not sent (written ${when(h.at)}, ${age(h.at)}): "${oneLine(h.text, HELD_CHARS)}"`);
-  return `${fence("held_posts", lines.join("\n"))}\nThese were not delivered. Say again only what is still true and still matters now, in today's words; anything outdated or already resolved (check the journal, the brief status line, the chat log) you drop silently.`;
+  const lines = held.slice(0, HELD_MAX).map((h) => `${isUnsent(h) ? "Written by your last check but never sent, so nobody has seen it" : "Held back and not sent"} (written ${when(h.at)}, ${age(h.at)}): "${oneLine(h.text, HELD_CHARS)}"`);
+  return `${fence("held_posts", lines.join("\n"))}\nThese were not delivered. Say again (in a background check: with the send tool) only what is still true and still matters now, in today's words; anything outdated or already resolved (check the journal, the brief status line, the chat log) you drop silently.`;
 }
 
 // What is pending in a run right now, per conversation (memory only: a restart ends every run, so nothing can be stuck).
