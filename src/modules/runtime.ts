@@ -73,7 +73,7 @@ const mailbirdAttachments: AttachmentSource = async (a) => {
 };
 
 export const RUNTIME: Readonly<Record<string, ModuleRuntime>> = {
-  send: { server: (ctx) => createSendServer(ctx.key!, ctx.offers("mcp__send__check_again")) },
+  send: { server: (ctx) => createSendServer(ctx.key!, ctx.offers("mcp__send__check_again"), !ctx.kind.attended) },
   files: { server: (ctx) => createFilesServer(ctx.key!, ctx.offers(ATTACHMENT_TOOL) ? mailbirdAttachments : undefined) }, // (mail attachments only where the conversation has Mailbird)
   weather: { server: () => createWeatherServer() },
   draw: { server: (ctx) => createDrawServer(ctx.key!) },

@@ -59,8 +59,8 @@ test("send: every run of a conversation is given the tool server, the browse wor
 test("send: in a look the copy marker works as in a reply: [[whole]] stays one message, a voice note is the voice argument", async () => {
   const r = rig({ speech: true });
   await r.pipeline.sendWhile(owner(), async () => {
-    await sendNow(OWNER_KEY, { text: "Your codes:\n\n[[whole]]AB-12\n\nCD-34[[/whole]]" });
-    await sendNow(OWNER_KEY, { text: "Spoken words here.", voice: true });
+    await sendNow(OWNER_KEY, { text: "Your codes:\n\n[[whole]]AB-12\n\nCD-34[[/whole]]" }, true);
+    await sendNow(OWNER_KEY, { text: "Spoken words here.", voice: true }, true);
   });
   assert.equal(r.sent[0]!.text, "Your codes:\nAB-12\n\nCD-34", "the copy marker keeps its blank line: its lead-in and the pasted block are one message, no marker shown");
   assert.deepEqual(r.spoken, ["Spoken words here."]);
@@ -72,12 +72,28 @@ test("send: a look's expert sends through the look's own sink and gate: it count
   const { gateSink } = await import("../src/modules/send/send.ts");
   await withSend("g-e", async (c) => (c.kind === "text" && delivered.push(c.text), "Sent."), async () => {
     gateSink("g-e", (text) => (text.includes("late") ? "Not sent now: it is quiet hours, so it is held." : undefined));
-    // the expert's call arrives on the same key, so it meets the same sink and the same gate
-    assert.equal(await sendNow("g-e", { text: "Your brief: three things today." }), "Sent.");
-    assert.match(await sendNow("g-e", { text: "A late note." }), /quiet hours/);
+    // the expert's call is an unattended run's too, so it meets the same sink and the same gate
+    assert.equal(await sendNow("g-e", { text: "Your brief: three things today." }, true), "Sent.");
+    assert.match(await sendNow("g-e", { text: "A late note." }, true), /quiet hours/);
     counted = delivered.length;
-  });
+  }, undefined, true);
   assert.deepEqual([delivered, counted], [["Your brief: three things today."], 1]);
+});
+
+test("send: a chat turn and a look of one conversation overlap: each one's sends go through its own sink, and only the look's is gated", async () => {
+  const chat: string[] = [];
+  const look: string[] = [];
+  const { gateSink } = await import("../src/modules/send/send.ts");
+  await withSend("g-o", async (c) => (c.kind === "text" && chat.push(c.text), "chat"), async () => {
+    await withSend("g-o", async (c) => (c.kind === "text" && look.push(c.text), "look"), async () => {
+      gateSink("g-o", (text) => (text.includes("late") ? "held" : undefined));
+      assert.equal(await sendNow("g-o", { text: "late news" }, true), "held", "the look's gate holds the look's text");
+      assert.equal(await sendNow("g-o", { text: "from the look" }, true), "look");
+      assert.equal(await sendNow("g-o", { text: "late reply" }), "chat", "the chat turn's text is never gated nor taken by the look");
+    }, undefined, true);
+    assert.equal(await sendNow("g-o", { text: "after the look" }), "chat");
+  });
+  assert.deepEqual([chat, look], [["late reply", "after the look"], ["from the look"]]);
 });
 
 test("send: the sink is found by conversation while the turn runs, and only then", async () => {
@@ -181,8 +197,8 @@ test("send: a heartbeat run (outside the queue) speaks through the same delivery
   const chatSink: string[] = [];
   await withSend(OWNER_KEY, async (c) => (chatSink.push(c.kind === "text" ? c.text : c.kind), "chat"), async () => {
     const out = await r.pipeline.sendWhile(owner(), async () => {
-      assert.match(await sendNow(OWNER_KEY, { text: "Long task: halfway there." }), /Sent\./);
-      assert.match(await sendNow(OWNER_KEY, { react: "👍" }), /Nothing to react to/, "no message is being answered in a look");
+      assert.match(await sendNow(OWNER_KEY, { text: "Long task: halfway there." }, true), /Sent\./);
+      assert.match(await sendNow(OWNER_KEY, { react: "👍" }, true), /Nothing to react to/, "no message is being answered in a look");
       return "run result";
     }, () => void counted++);
     assert.equal(out, "run result");

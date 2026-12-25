@@ -156,8 +156,8 @@ test("the send tool of an unattended look is held at 02:00 unless urgent; a chat
   const gate = (text: string, urgent: boolean) => (submitPost(c, text, urgent, AT) === "held" ? "held for later" : undefined);
   const told = await withSend("owner", sink, async () => {
     gateSink("owner", gate);
-    return [await sendNow("owner", { text: "morning news" }), await sendNow("owner", { text: "fire!", urgent: true })];
-  });
+    return [await sendNow("owner", { text: "morning news" }, true), await sendNow("owner", { text: "fire!", urgent: true }, true)];
+  }, undefined, true);
   assert.deepEqual(told, ["held for later", "sent"]);
   assert.deepEqual(delivered, ["fire!"]);
   assert.equal(heldPosts(c)[0]?.text, "morning news");

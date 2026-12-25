@@ -44,7 +44,7 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
   const seen = { runs: [] as string[], prompts: [] as string[], provenance: [] as (RunProvenance | undefined)[], posted: [] as string[], recorded: [] as [string, string][], untrusted: [] as boolean[] };
   let now = DAY;
   const pipeline = {
-    ...o.pipeline, canSpeak: () => false, busy: () => !!o.busy?.(), sendWhile: (c: Conversation, run: () => Promise<unknown>, onSend?: (x: Content) => void) => withSend(c.key, async (x) => (x.kind === "text" && seen.posted.push(x.text), onSend?.(x), "Sent."), run), // the real send tool, with its gate (held in quiet hours); what it delivers is `posted`
+    ...o.pipeline, canSpeak: () => false, busy: () => !!o.busy?.(), sendWhile: (c: Conversation, run: () => Promise<unknown>, onSend?: (x: Content) => void) => withSend(c.key, async (x) => (x.kind === "text" && seen.posted.push(x.text), onSend?.(x), "Sent."), run, undefined, true), // the real send tool, with its gate (held in quiet hours); what it delivers is `posted`
     enqueue: <T>(_c: Conversation, job: () => Promise<T>) => job(),
     record: (c: Conversation, kind: Kind, ts: number, text: string) => (seen.recorded.push([kind, text]), recordMessage(kind, ts, text, now, c.kind === "owner" ? conv.logFile : c.logFile)),
     runTurn: async (_c: Conversation, turn: any) => {
@@ -65,7 +65,7 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
       seen.untrusted.push(!!extra.untrusted);
       const a = answer();
       for (const t of a.calls ?? []) extra.onToolSuccess?.(t, {});
-      for (const text of a.sentTexts ?? Array.from({ length: a.sends ?? 0 }, (_, i) => `Piece ${i + 1}.`)) { const told = await sendNow(c.key, { text, ...(a.urgent ? { urgent: true } : {}) }); a.told?.push(told); } // what the run sends with the send tool while it works
+      for (const text of a.sentTexts ?? Array.from({ length: a.sends ?? 0 }, (_, i) => `Piece ${i + 1}.`)) { const told = await sendNow(c.key, { text, ...(a.urgent ? { urgent: true } : {}) }, true); a.told?.push(told); } // what the run sends with the send tool while it works
       a.during?.();
       for (let i = 0; i < (a.delegates ?? 0); i++) extra.onDelegate?.("expert");
       for (const g of a.agents ?? []) extra.onDelegate?.(g);
