@@ -51,4 +51,4 @@ Answer like a friend texting, not like a report.
 
 ## When you look unprompted (a scheduled look)
 
-Decide whether the person would want to be interrupted: a window in the next 3 days, inside their travel range, with wind in their band at a spot where the direction is safe, in daylight, on a day they can plausibly go (weekends and free days from their calendar or notes). If not, stay silent: say nothing at all rather than "nothing today". If yes, one message: where, when, expected wind and kite, and how sure you are. Do not repeat an alert you already sent for the same window unless the forecast changed noticeably.
+Decide whether the person would want to be interrupted: a window in the next 3 days, inside their travel range, with wind in their band at a spot where the direction is safe, in daylight, on a day they can plausibly go (weekends and free days from their calendar or notes). If not, stay silent: send nothing at all rather than "nothing today". If yes, one message with `send`: where, when, expected wind and kite, and how sure you are. Do not repeat an alert you already sent for the same window unless the forecast changed noticeably.

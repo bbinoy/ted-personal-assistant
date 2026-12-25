@@ -5,7 +5,7 @@ import { LOGIN } from "../tenants/payer.ts";
 import { OWNER, settings } from "../core/settings.ts";
 import { APPROVAL_SYSTEM } from "./approvalprompt.ts";
 
-// The one small model (JUDGE_MODEL, Sonnet by default) behind the approval judges: what the owner's reply to the open approval questions means (approvals.ts, task
+// The one small model (JUDGE_MODEL, Sonnet 5.5 by default) behind the approval judges: what the owner's reply to the open approval questions means (approvals.ts, task
 // "answer"), the question itself (approvalmodel.ts, task "write") and its faithfulness to the call (task "check") and whether an action may skip the question (autojudge.ts, task
 // "action"). One process serves all, so one system prompt, one output schema and one warm spare. Which task a call is, is the first line of
 // its prompt and a field of its answer; an answer for the other task is a failure, so it can never pass as this one's.

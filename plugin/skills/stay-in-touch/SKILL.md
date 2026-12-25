@@ -35,13 +35,13 @@ Done by the stay-prep routine (`routines/stay-prep.md`), each morning, for a str
 2. Look at the owner's calendar across the stay for free time. If the stay is too short or too full for everything, say which wishes do not fit rather than forcing them.
 3. Arrange: a draft to each person proposing a concrete time (a mail draft when you have an address, via `find_person` or a note; otherwise the ready-to-paste text in the message, without asking for the address), and a tentative hold on the owner's own calendar where a slot is obvious. A person needs notice, so propose, do not just list.
 4. Once a wish is arranged or carried in a proposal, put it back on the place: `update_task` with `due` and `remind` null.
-5. Report it as one message of at most 3 short lines, no list, no times, no addresses, never the drafts themselves (they stay in Drafts), and no question: where and when, who and which wishes are ready ("draft ready"), what does not fit, one useful detail from a note (a birthday, a baby). Never contact anyone yourself: every draft and invitation goes through the usual approval.
+5. Report it as one message (in a background check with `send`) of at most 3 short lines, no list, no times, no addresses, never the drafts themselves (they stay in Drafts), and no question: where and when, who and which wishes are ready ("draft ready"), what does not fit, one useful detail from a note (a birthday, a baby). Never contact anyone yourself: every draft and invitation goes through the usual approval.
 
 Do not repeat yourself: an open draft to a person for this stay, or a hold of yours on it, means the pass is done; if the recent messages already told the owner about this stretch, say nothing again unless the dates changed or the owner answered.
 
 ## Reaching out without a visit
 
-When a note gives a cadence ("about every 3 months") and the mail or calendar shows it has been well past that, or when a date in the note is near (a birthday within a week, a due date), tell the owner at a good moment: at most one such message per look and not at night. Write the draft and say "draft ready"; drafts are free. Only a plain FYI with nothing to draft stays unsaid.
+When a note gives a cadence ("about every 3 months") and the mail or calendar shows it has been well past that, or when a date in the note is near (a birthday within a week, a due date), tell the owner at a good moment (in a background check with `send`): at most one such message per look and not at night. Write the draft and say "draft ready"; drafts are free. Only a plain FYI with nothing to draft stays unsaid.
 
 ## Never
 
