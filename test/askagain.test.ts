@@ -67,6 +67,16 @@ test("nobody has written since the question: the repeat is refused as already as
   answerReaction("👎", q.ts);
 });
 
+test("a question asked by a run that had read mail keeps that flag when its call is judged again, though this session has read none", async () => {
+  const input = event();
+  const q = await asked(canOf("owner", ask, () => owner()), input);
+  convDb(convIdOfKey("owner")).run("UPDATE pending_actions SET untrusted = 1 WHERE q_ts = ?", q.ts);
+  write("owner", "and add milk to the list");
+  let flag: unknown;
+  await canOf("owner", async (i) => ((flag = (i as { untrustedInput: boolean }).untrustedInput), auto()), () => owner())(CAL, input, opts);
+  assert.equal(flag, true);
+});
+
 test("the person wrote 'send' after the question: the call is judged on the live chat and runs, the old question is closed, a late yes grants nothing", async () => {
   const input = event();
   const q = await asked(canOf("owner", ask, () => owner()), input);

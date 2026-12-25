@@ -313,6 +313,7 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
         return { behavior: "deny", message: ALREADY_ASKED };
       }
       reopened = open;
+      if (open?.untrusted) markUntrusted(); // (the asking run had read mail or pages: the call is still theirs, whatever this session has read)
     }
     let description = rendered.description;
     const view: MailView | undefined = rendered.view;
