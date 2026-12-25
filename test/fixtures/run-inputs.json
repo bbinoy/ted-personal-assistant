@@ -28,7 +28,7 @@
       "mcp": ["browse", "cards", "draw", "files", "meetings", "memory", "people", "send", "shell", "tasks", "voice", "weather"],
       "agents": ["expert", "expert-daily-brief", "expert-evening-wrap", "expert-meeting-prep", "expert-opus", "expert-weekly-review", "expert-workbench"],
       "expertSystem": ["personality", "capabilities", "expert"],
-      "expertBrief": ["clock", "context", "held-posts", "chat-tail"],
+      "expertBrief": ["clock", "other(This is a background che)", "context", "held-posts", "chat-tail"],
       "model": "HEARTBEAT_MODEL",
       "effort": "high",
       "answer": "json",
@@ -66,7 +66,7 @@
       "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "tasks", "voice", "weather"],
       "agents": ["expert", "expert-opus"],
       "expertSystem": ["personality", "capabilities", "expert"],
-      "expertBrief": ["clock", "context", "held-posts", "chat-tail"],
+      "expertBrief": ["clock", "other(This is a background che)", "context", "held-posts", "chat-tail"],
       "model": "HEARTBEAT_MODEL",
       "effort": "high",
       "answer": "json",
@@ -104,7 +104,7 @@
       "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "tasks", "voice", "weather"],
       "agents": ["expert", "expert-opus"],
       "expertSystem": ["personality", "capabilities", "expert"],
-      "expertBrief": ["clock", "context", "held-posts", "chat-tail"],
+      "expertBrief": ["clock", "other(This is a background che)", "context", "held-posts", "chat-tail"],
       "model": "HEARTBEAT_MODEL",
       "effort": "high",
       "answer": "json",
@@ -158,7 +158,7 @@
     },
     "answer": {
       "by": "trigger",
-      "reason": "the look also hands in JSON for code (nextCheckMinutes, urgent, triage); what it writes is delivered as a chat turn's reply is",
+      "reason": "the look also hands in JSON for code (nextCheckMinutes, triage); it speaks only with the send tool, its final text is never posted",
       "values": {
         "reply": ["owner chat", "group chat", "friend chat"],
         "json": ["owner look", "group look", "friend look"]
@@ -194,6 +194,14 @@
       "values": {
         "default": ["owner chat", "group chat", "friend chat"],
         "high": ["owner look", "group look", "friend look"]
+      }
+    },
+    "expert-brief:other(This is a background che)": {
+      "by": "trigger",
+      "reason": "answer format: in a look nobody waits for the expert's final answer, so the expert sends its message itself (persona/checkexpert.md); in a chat turn it returns the message and the turn answers",
+      "values": {
+        "1": ["owner look", "group look", "friend look"],
+        "-": ["owner chat", "group chat", "friend chat"]
       }
     },
     "mcp:meetings": {

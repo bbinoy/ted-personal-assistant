@@ -18,6 +18,7 @@ const T = await import("../src/tenants/tenants.ts");
 const { settings } = await import("../src/core/settings.ts");
 const { heldPosts, resetHeld } = await import("../src/heartbeat/notices.ts");
 const { recordMessage } = await import("../src/core/messages.ts");
+const { sendNow, withSend } = await import("../src/modules/send/send.ts");
 const { createWakeups } = await import("../src/heartbeat/wake.ts");
 const { convDb } =await import("../src/core/convdb.ts");
 const { clearQuiet, setQuiet } = await import("../src/conversation/quiet.ts");
@@ -354,19 +355,16 @@ test("the owner's look is handed the claimed meeting as a fact and says it: a po
   const prompts: string[] = [];
   let n = 0;
   const pipeline = {
-    busy: () => false, sendWhile: async (_c: unknown, run: () => Promise<unknown>) => run(), record: () => {},
+    busy: () => false, record: () => {},
+    sendWhile: (c: { key: string; logFile: string }, run: () => Promise<unknown>, onSend?: (x: unknown) => void) => withSend(c.key, async (x) => (x.kind === "text" && recordMessage("notice", 9000 + ++n, x.text, new Date(NOW), c.logFile), onSend?.(x), "Sent."), run), // the look speaks with the real send tool
     enqueue: <T,>(_c: unknown, job: () => Promise<T>) => job(),
-    runTurn: async (c: { logFile: string }, turn: { run: () => Promise<{ text: string }> }) => {
-      const text = (await turn.run()).text;
-      recordMessage("notice", 9000 + ++n, text, new Date(NOW), c.logFile);
-      return { spoke: true };
-    },
+    runTurn: async () => ({ spoke: true }),
   };
   const w = createWakeups({
     pipeline: pipeline as never,
     groupChats: false,
     vouch: async () => true,
-    run: async (_c: unknown, _p: unknown, build: (s?: string) => { prompt: string }, extra: { facts?: { status: string[]; blocks: string[] } }) => (prompts.push(told(build, extra)), { text: answer, structured: { nextCheckMinutes: 60, urgent: true } }),
+    run: async (c: { key: string }, _p: unknown, build: (s?: string) => { prompt: string }, extra: { facts?: { status: string[]; blocks: string[] } }) => (prompts.push(told(build, extra)), answer !== "[[silent]]" && (await sendNow(c.key, { text: answer })), { text: "[[silent]]", structured: { nextCheckMinutes: 60 } }),
     notesChangedAt: () => 0,
     now: () => new Date(NOW),
     guards: { paused: () => false },

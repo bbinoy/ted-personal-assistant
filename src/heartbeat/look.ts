@@ -1,4 +1,4 @@
-import { emit } from "../core/events.ts";
+import { emit, emitRecord } from "../core/events.ts";
 import { convIdOfKey, convPaths } from "../core/convpaths.ts";
 import { ledgerEntries } from "../core/messages.ts";
 import { isNonAction, journalable } from "../approvals/journalrender.ts";
@@ -18,8 +18,6 @@ import { entryFor } from "../policy/toolmanifest.ts";
 import type { RunProvenance } from "../approvals/autojudge.ts";
 import { clampLook, parseHeartbeatAnswer } from "../run/rules.ts";
 import { spoke } from "../run/turncontext.ts";
-import { withoutSilent } from "../core/silent.ts";
-import { stripWhole } from "../conversation/split.ts";
 import { wordsOf } from "../conversation/delivery.ts";
 import { createTriage, type Triage } from "../tasks/maildecisions.ts";
 import { hasSomethingToLookAt, lookerOf, type Looker } from "../run/scope.ts";
@@ -27,7 +25,7 @@ import { RunStopped, RunTimeout } from "../run/ceiling.ts";
 import { hasOpen } from "../approvals/approvals.ts";
 import { fence } from "../core/fence.ts";
 import type { HeartbeatRow } from "../core/looks.ts";
-import { heldWaiting, noteLook, postNotice, submitPost } from "./notices.ts";
+import { heldWaiting, keepUnsent, noteLook, submitPost } from "./notices.ts";
 import { factsFor, routinesWaiting } from "./facts.ts";
 import { causeOf, isApiRefusal } from "../tenants/errors.ts";
 import { gateSink } from "../modules/send/send.ts";
@@ -42,7 +40,8 @@ import { meetingWhy } from "../tasks/meetings.ts";
 // fresh session (every look starts one; continuity is the shared context: facts, the chat tail, the journal, its own posts). The message is the background check: the time in the conversation's zone, why
 // it is due and the routines due. It reads what it needs (mail, calendar, Notion tasks, older chat) and acts through the unchanged floor -> judge path, with `standing` provenance (the check's fixed
 // text is what the judge reads as the reason for the run; no message of anyone's led there). What the judge is not sure about is asked like in a chat turn (handed off, so the look goes on; held through quiet hours: approvers.ts).
-// What it writes is delivered exactly as a chat turn's reply is (nothing or [[silent]]: silence); its structured answer holds only what code needs (the minutes until its next look, urgent, the triage).
+// A look speaks to people ONLY through the send tool (its own, or its expert's): its final text is private and never posted. Words it wrote and did not send are handed to the conversation's next
+// look as a fact (notices.ts keepUnsent), once. Its structured answer holds only what code needs (the minutes until its next look, the triage).
 // What code keeps whatever the model decides: pause and mayRun, the next look clamped to 10..60 minutes also at night, and one row per look in the looks table of instance.db (counts, never words).
 
 interface RunExtra {
@@ -159,8 +158,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     let archived = 0;
     let delegations = 0;
     const triage = createTriage(conv.convId); // the decision log: written from the run's answer, and the judge's verdict on each archive (an allowed one removes its row)
-    const told = new Set<string>(); // the words of what the run (or its expert) really sent while it worked: a final answer with the same words is not posted again
-    let sent = 0; // pieces the run (or its expert) sent with the send tool while it worked
+    let sent = 0; // pieces the run (or its expert) really sent with the send tool while it worked
     const facts = factsFor(conv, now, false); // the claimed facts are pending until this look ends (facts.ts)
     const instruction = lookInstruction(now, st.wake?.looked, looker, facts.routines, due.join(" "));
     const build: TurnBuilder = (since) => {
@@ -185,8 +183,11 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
       reply = await pipeline.sendWhile(
         conv,
         () => {
-          // What the run sends with the send tool is held like its final answer (quiet hours) unless it says urgent or a routine is due (notices.ts).
+          // What the run sends with the send tool is held in quiet hours unless it says urgent or a routine is due (notices.ts). And when the person wrote while a look that only read was running,
+          // the first send is not sent: the run is told so and decides again (the second goes out: the look cannot read the new message, so it is told, not blocked).
+          let warned = false;
           gateSink(conv.key, (text, urgent) => {
+            if (!warned && !routineDue && lease?.news() && acted === 0 && sent === 0) return ((warned = true), "Not sent: the person has written in this chat since your check began, and you have not seen it. Send again only if what you were going to say still holds whatever they wrote (it will go out then).");
             if (submitPost(conv, text, urgent, now, routineDue) !== "held") return undefined;
             held = true;
             emit({ type: "notice", state: "held", conv: conv.key, text, source: auditSource({ who: conv.kind, attended: false }) });
@@ -211,7 +212,7 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
             },
           });
         },
-        (c) => (sent++, c.kind === "text" && told.add(wordsOf(c.text))),
+        () => void sent++,
       );
     } catch (e) {
       failure = e;
@@ -229,18 +230,13 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     let outcome: HeartbeatRow["outcome"] = reply ? "silent" : interrupted ? "failed" : calledOff ? "preempted" : timedOut ? "timeout" : "failed";
     if (timedOut) console.error(`heartbeat: the ${conv.kind} run timed out:`, (failure as Error).message);
     else if (interrupted) console.error(`heartbeat: the ${conv.kind} run was stopped: the Mac slept`);
-    const stale = !!lease?.news() && acted === 0 && sent === 0; // news came while it looked and it did nothing but read: what it would say was written for a log that has moved on
-    if (reply && spoke(reply.text) && !stale && told.has(wordsOf(reply.text))) console.log(`${conv.kind} look: the final answer repeats a text already sent; not posted again`);
-    else if (reply && spoke(reply.text) && !stale) {
-      const message = withoutSilent(reply.text); // posted: [[whole]] and a reaction stay for the delivery, which reads them as for a chat turn
-      const plain = stripWhole(message.replace(/\[\[react:[^\]]*\]\]/gi, "")).trim().replace(/\n{3,}/g, "\n\n"); // held: plain words, no markers (a held post is later told to a look as a fact)
-      // Quiet hours are kept here, in code (notices.ts): an unprompted post inside them is held for one combined message later, unless the run marked it urgent or a routine is due (the people asked for that time).
-      if (submitPost(conv, plain, !!answer?.urgent, now, routineDue) === "held") (held = true), emit({ type: "notice", state: "held", conv: conv.key, text: plain, source: auditSource({ who: conv.kind, attended: false }) });
-      else {
-        const res = await postNotice(pipeline, conv, message, reply?.costUsd);
-        if (res.error) console.error("heartbeat: could not post:", (res.error as Error).message);
-        outcome = res.error ? "failed" : res.spoke ? "posted" : "silent";
-      }
+    let kept = false; // its unsent words are kept for the next look
+    const unsent = reply && sent === 0 && !held && spoke(reply.text) ? wordsOf(reply.text) : ""; // words it wrote and did not send: nobody saw them
+    if (unsent) {
+      kept = !facts.handedUnsent; // (a look that was handed unsent words and writes again passes none on: the chain ends after one step)
+      if (kept) keepUnsent(conv, unsent, now);
+      emitRecord("wake", "unsent", auditSource({ who: conv.kind, attended: false }), { chars: unsent.length, kept }); // (counts only, so we can see how often a look writes instead of sending)
+      console.log(`${conv.kind} look wrote words and sent nothing (${unsent.length} chars); ${kept ? "handed to the next look" : "dropped: it was handed such words already"}`);
     }
     if (reply) triage.record(answer?.triage ?? [], Date.now());
     if (reply) for (const t of answer?.triage ?? []) if (t.decision === "keep") emit({ type: "triage", conv: conv.key, what: `Kept “${t.subject || t.id}”${t.from ? ` from ${t.from}` : ""}`, why: t.reason || "no reason given", source: auditSource({ who: conv.kind, attended: false }) }); // only a decision with no tool call: an archive, task or draft is journaled by its own call (journalsink "done")
@@ -249,9 +245,9 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
     const failed = outcome === "failed" || outcome === "timeout";
     const retry = failed ? clampLook(settings.heartbeatMinutes) : undefined; // a failed or timed-out look is due again on the next free ticks (the tick period, within the 10..60 rule), not after the day's 30 minutes
     if (outcome !== "preempted" && !interrupted) await noteLook(pipeline, conv, failed, failure, now); // (a sleep is neutral)
-    if (sent > 0 && outcome === "silent") outcome = "posted"; // it spoke while it worked, and its final answer had nothing to add
+    if (sent > 0 && outcome === "silent") outcome = "posted"; // it spoke with the send tool
     // What the look was handed is settled by facts.ts: held posts when it ended posted or silent, reminders and learned changes when it posted or held, a prep when it posted, a routine when its expert came back (a look a message overtook settles none of the last two).
-    facts.done({ ended: outcome === "posted" || outcome === "silent", said: outcome === "posted", held, abandoned: outcome === "preempted" || interrupted || isApiRefusal(failure), sends: sent, acted });
+    facts.done({ unsent: kept, ended: outcome === "posted" || outcome === "silent", said: outcome === "posted", held, abandoned: outcome === "preempted" || interrupted || isApiRefusal(failure), sends: sent, acted });
     // What the look DID is in the conversation's journal, one line per action as it happened (core/events.ts); the look itself is one audit row and one metrics row, told once.
     const unjournaled = steps > 0 && journaled() === journaledBefore ? steps : 0; // acted, yet no line of its own (browser steps): one short line, so the gate's "you acted without posting" survives
     console.log(`${conv.kind} look ${outcome} ($${(reply?.costUsd ?? 0).toFixed(4)}, ${toolCalls} tool call(s), ${delegations} delegation(s))`); // the cost line a chat turn has ("replied"), for doctor and the heartbeat report

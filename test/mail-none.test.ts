@@ -81,7 +81,7 @@ test("the brief's delivery sentence is in the chat's and the expert's prompt: th
   await withMail(false, () => {
     const none = expertSystem("", { mail: false });
     assert.doesNotMatch(none, /send_self_briefing|mailbird:/i);
-    assert.match(none, /How to deliver the daily brief: there is no email in this setup, so your final answer is the whole brief itself/);
+    assert.match(none, /How to deliver the daily brief: there is no email in this setup, so the chat message is the whole brief itself/);
   });
 });
 

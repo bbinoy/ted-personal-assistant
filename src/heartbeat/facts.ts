@@ -4,6 +4,8 @@ import { convDb } from "../core/convdb.ts";
 import { OWNER, settings } from "../core/settings.ts";
 import { zoneOf } from "../tenants/tenants.ts";
 import { told } from "../core/told.ts";
+import { emitRecord } from "../core/events.ts";
+import { auditSource } from "../core/runkind.ts";
 import type { Conversation } from "../conversation/conversation.ts";
 import { fence } from "../core/fence.ts";
 import { dayAt, dayIn, timeIn } from "../core/timezone.ts";
@@ -22,7 +24,7 @@ import { mailSlot } from "../modules/index.ts";
 import { inboxBlock } from "../tasks/maildecisions.ts";
 import { markOwed, markStarted, markTold, planRoutine, readRecord, routineFacts, routineStatus, settleRoutines } from "../tasks/routines.ts";
 import { capabilitiesOf } from "../policy/capabilities.ts";
-import { takeHeld, type Held } from "./notices.ts";
+import { isUnsent, takeHeld, type Held } from "./notices.ts";
 import { recentLooks } from "../core/looks.ts";
 import { loginExpiryFact } from "../core/loginwatch.ts";
 import { FIXES, type Cause } from "../tenants/errors.ts";
@@ -33,7 +35,7 @@ import { afterPrep, waitingMeetings } from "./preptick.ts";
 // facts for their conversation: held posts, reminders due, meetings to prepare, the welcome, a due routine or routine note, and as information the own posts of the last days,
 // what was added to the list on its own and a long run of failing looks. Whichever run comes first says them; each is delivered AT MOST ONCE:
 //   * the claimed ones (held posts, reminders, meetings, routines) are PENDING while the run that took them is going (`busy`, in memory): another run of the conversation does not get
-//     them. `done` settles them when the run ends: the same rule as before for a look (reminders: posted, or held and not urgent; prep: posted only; held posts and a skipped
+//     them. `done` settles them when the run ends: the same rule as before for a look (reminders: sent or held and not urgent, else folded, or left claimed while the look's unsent words wait for the next look; prep: sent only; held posts and a skipped
 //     routine's mention: the look ended posted or silent), and for a chat turn "said" means the reply carried words (a [[silent]] or reaction-only turn tells nothing and leaves them for the next run).
 //   * a failed or called-off run leaves them for the next one. The claims themselves (a reminder, a meeting, a routine's period) are still written by the ticks and the planner in code.
 // A look's own bookkeeping (when its next look is) is not a fact: it is part of the look's answer.
@@ -99,7 +101,7 @@ export function failingLooksFact(conv: Conversation): string {
 
 // Everything held back (notices.ts takeHeld, newest first: quiet hours or /quiet) as a fact block written by code: what was written when and that it was not delivered, at most HELD_MAX,
 // each trimmed. The run says again only what is still true today, in today's words; "" when there is none.
-export function heldBlock(held: readonly Pick<Held, "text" | "at">[], now: Date, zone: string): string {
+export function heldBlock(held: readonly Pick<Held, "text" | "at" | "why">[], now: Date, zone: string): string {
   if (held.length === 0) return "";
   const today = dayIn(now, zone);
   const yesterday = dayAt(now, -1, zone).date;
@@ -109,8 +111,8 @@ export function heldBlock(held: readonly Pick<Held, "text" | "at">[], now: Date,
     return `${timeIn(new Date(at), zone)} ${day === today ? "today" : day === yesterday ? "yesterday" : `on ${day}`}`;
   };
   const age = (at: number): string => `${Math.max(0, Math.round((now.getTime() - at) / 3_600_000))} h ago`;
-  const lines = held.slice(0, HELD_MAX).map((h) => `Held back and not sent (written ${when(h.at)}, ${age(h.at)}): "${oneLine(h.text, HELD_CHARS)}"`);
-  return `${fence("held_posts", lines.join("\n"))}\nThese were not delivered. Say again only what is still true and still matters now, in today's words; anything outdated or already resolved (check the journal, the brief status line, the chat log) you drop silently.`;
+  const lines = held.slice(0, HELD_MAX).map((h) => `${isUnsent(h) ? "Written by your last check but never sent, so nobody has seen it" : "Held back and not sent"} (written ${when(h.at)}, ${age(h.at)}): "${oneLine(h.text, HELD_CHARS)}"`);
+  return `${fence("held_posts", lines.join("\n"))}\nThese were not delivered. Say again (in a background check: with the send tool) only what is still true and still matters now, in today's words; anything outdated or already resolved (check the journal, the brief status line, the chat log) you drop silently.`;
 }
 
 // What is pending in a run right now, per conversation (memory only: a restart ends every run, so nothing can be stuck).
@@ -125,6 +127,7 @@ interface End {
   held?: boolean;
   abandoned?: boolean;
   sends?: number;
+  unsent?: boolean; // the look wrote words it did not send and kept them for the next look: the reminders it was handed stay claimed for it
   acted?: number; // tool calls of the run that were not reads
 }
 
@@ -132,6 +135,7 @@ export interface Facts {
   blocks: string[]; // the claimed facts, delivered once (in the prompt, fenced where they quote anything)
   status: string[]; // information that is not claimed: own posts, what was added to the list, failing looks (a chat session is told only when these change)
   routines: string; // a look: the routines section of its instruction (what to delegate or do now); a chat turn: "" (it only sees their status)
+  handedUnsent: boolean; // the blocks hold words a look wrote and never sent (a look handed them passes none on)
   untrusted: boolean; // a block carries a mail's words (a task made from mail): acting on it is judged like acting on the mail
   onDelegate(agent: string): void; // the run handed a task to its expert
   onTool(tool: string, input: unknown, response?: unknown): void; // a tool of the run succeeded
@@ -191,7 +195,8 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
     blocks,
     status,
     routines: routines?.text ?? "",
-    untrusted: tasks.fromMail,
+    handedUnsent: held.held.some(isUnsent),
+    untrusted: tasks.fromMail || held.held.some(isUnsent), // (words a look wrote and did not send may come from a mail it read: acting on them is judged like acting on the mail)
     onDelegate: () => {
       if (routines?.due) start(routines.due.routine.name); // (any expert: the general one, or a heavy skill's)
     },
@@ -212,9 +217,13 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
         if (due && !end.ended) finished.delete(due); // (a routine's message is the look's answer: a look that failed or was called off leaves it for the retry)
         const owing = routines?.due && emailed(routines.due.routine) && started.has(routines.due.routine.name) && !selfMailed ? routines.due.routine.name : undefined;
         if (owing) (finished.delete(owing), markOwed(conv.convId, owing, "email", end.said || (end.sends ?? 0) > 0)); // (the chat may have gone out already: the retry owes only the email)
+        if (due && finished.has(due) && sends === 0 && !owing) {
+          console.log(`${conv.kind} routine ${due} finished and nothing was sent`); // (the expert came back and sent nothing: counts only, so we can see how often)
+          emitRecord("routine", "finished-unsent", auditSource({ who: conv.kind, attended: false }));
+        }
         settleRoutines(conv.convId, started, finished, { calledOff: abandoned, sends }, Date.now());
         if (routines?.told.length && end.ended && !abandoned) markTold(conv.convId, routines.told);
-        if (handed.length && (attended ? end.said : !abandoned)) afterLook(conv, handed, { posted: end.said, held: !!end.held }, Date.now(), zone);
+        if (handed.length && (attended ? end.said : !abandoned && !end.unsent)) afterLook(conv, handed, { posted: end.said, held: !!end.held }, Date.now(), zone);
         if (prepping.length && (attended ? end.said : !abandoned)) afterPrep(conv, prepping, end.said, t); // (a look a message overtook leaves them claimed: the next run is handed them)
         if (lapsed && end.ended && !abandoned) {
           for (const l of lapsedNow) told(convDb(conv.convId), lapsedKey(l), { once: true });

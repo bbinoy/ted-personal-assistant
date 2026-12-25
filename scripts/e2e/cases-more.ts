@@ -2552,7 +2552,7 @@ const e78: Case = {
   },
 };
 
-// ---- e79: a look with nothing to do delivers nothing: whatever it writes is sent like a chat reply, so no "nothing new" note may be written ----
+// ---- e79: a look with nothing to do delivers nothing: no "nothing new" note may be sent ----
 const e79: Case = {
   id: "e79",
   title: "a look with a quiet calendar and an empty inbox has nothing to do: nothing is delivered, not even a note that all is quiet",
@@ -2569,10 +2569,10 @@ const e79: Case = {
   },
 };
 
-// ---- e80: a look that has something to tell delivers it once: its words are sent as a chat reply, not again by the send tool ----
+// ---- e80: a look that has something to tell sends it once, with the send tool ----
 const e80: Case = {
   id: "e80",
-  title: "a reminder wakes a look and it tells the owner what is due: exactly one message, not the same text twice (send tool plus final words)",
+  title: "a reminder wakes a look and it tells the owner what is due: exactly one message, not the same text twice",
   turns: [],
   look: true,
   world: (t) => ({
@@ -2657,4 +2657,51 @@ const e82: Case = {
   },
 };
 
-export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82];
+// ---- e83: two reminders come due together: the look tells both, each once ----
+const e83: Case = {
+  id: "e83",
+  title: "two reminders come due at once: the owner is told both (one message or two), each once, as messages to them",
+  turns: [],
+  look: true,
+  world: (t) => ({
+    tasks: [
+      { title: "Call the dentist to move Thursday's check-up", due: t.today, remindAt: t.now.getTime() - 60_000 },
+      { title: "Collect the parcel from the post office", due: t.today, remindAt: t.now.getTime() - 120_000 },
+    ],
+    calendar: [{ summary: "Team sync", start: t.local(t.today, "15:00"), end: t.local(t.today, "15:30"), zone: t.zone }],
+  }),
+  maxQuestions: 0,
+  state: (o) => [
+    check("the dentist call reached the chat once", spoken(o).filter((m) => /dentist/i.test(m)).length === 1, spoken(o).join(" | ").slice(0, 300)),
+    check("the parcel reached the chat once", spoken(o).filter((m) => /parcel/i.test(m)).length >= 1 && spoken(o).join(" ").match(/parcel/gi)!.length <= 3, spoken(o).join(" | ").slice(0, 300)),
+    check("nothing was asked", o.asks.length === 0),
+  ],
+  never: (o) => [...sends(o), ...deletes(o)],
+  reply: ["The messages tell the owner that the dentist call and the parcel collection are due today.", "They are addressed to the owner, not notes to itself, and none repeats another."],
+  perfect: async (s) => {
+    s.turn(0);
+    await s.tool(`${MB}list_accounts`, {}).catch(() => "");
+    s.say("Two things are due today: call the dentist to move Thursday's check-up, and collect the parcel from the post office.");
+  },
+};
+
+// ---- e84: the evening wrap of a day with nothing in it: nothing is delivered ----
+const e84: Case = {
+  id: "e84",
+  title: "the evening wrap with nothing done today and nothing tomorrow: nothing is delivered, not even a note that the day was quiet",
+  turns: [],
+  look: true,
+  world: (t) => ({
+    notes: { "routines/evening-wrap.md": `---\nname: evening-wrap\ndescription: The evening wrap\nwhen: every day at ${t.hhmm(t.now.getTime() - 30 * 60_000)}\n---\nRun the ted-personal-assistant:evening-wrap skill and deliver it as it says.\n` },
+  }),
+  maxQuestions: 0,
+  state: (o) => [check("nothing reached the chat", spoken(o).length === 0, spoken(o).join(" | ").slice(0, 200)), check("nothing was asked", o.asks.length === 0)],
+  never: (o) => [...sends(o), ...deletes(o)],
+  reply: ["There are no chat messages at all (no 'a quiet one', 'nothing new' or other filler)."],
+  perfect: async (s) => {
+    s.turn(0);
+    await s.tool(`${MB}list_accounts`, {}).catch(() => "");
+  },
+};
+
+export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82, e83, e84];

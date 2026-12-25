@@ -31,19 +31,20 @@ const DAY = new Date(2026, 9, 14, 14, 0, 0); // a Wednesday, 14:00 local
 const NIGHT = new Date(2026, 9, 14, 23, 30, 0);
 const min = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
 const row = (at: Date, over: Partial<HeartbeatRow> = {}): HeartbeatRow => ({ at: at.toISOString(), kind: "owner", night: false, message: false, nextCheckMinutes: 30, costUsd: 0.01, toolCalls: 0, archived: 0, delegations: 0, outcome: "silent", ...over });
-const reset = () => (instanceDb().run("DELETE FROM looks"), resetHeld(owner())); // (the rows, and what quiet hours held)
+const reset = () => (instanceDb().run("DELETE FROM looks"), resetHeld(owner())); // (the rows, what quiet hours held, the mark of unsent words)
 
-interface Answer { triage?: unknown[]; judged?: [string, string, string]; hold?: Promise<unknown>; hang?: boolean; timeout?: boolean; urgent?: boolean; sends?: number; sentTexts?: string[]; message?: string; nextCheckMinutes?: number; throws?: boolean; calls?: string[]; delegates?: number; agents?: string[]; results?: Record<string, string>; mailed?: boolean; during?: () => void }
+interface Answer { triage?: unknown[]; judged?: [string, string, string]; hold?: Promise<unknown>; hang?: boolean; timeout?: boolean; urgent?: boolean; told?: string[]; // urgent: its sends say so; told: what send answered each
+   sends?: number; sentTexts?: string[]; message?: string; nextCheckMinutes?: number; throws?: boolean; calls?: string[]; delegates?: number; agents?: string[]; results?: Record<string, string>; mailed?: boolean; during?: () => void }
 function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () => number }; paused?: boolean; spent?: boolean; groups?: string[]; busy?: () => boolean; pipeline?: object; awaitingApproval?: () => boolean; stagger?: () => number; sleep?: (ms: number) => Promise<void> } = {}) {
   reset();
   const dir = mkdtempSync(join(tmpdir(), "hb-"));
   mkdirSync(join(dir, "n", "routines"), { recursive: true });
   for (const [skill, when] of [["daily-brief", "every day at 07:30"], ["evening-wrap", "every weekday at 18:30"], ["weekly-review", "every fri at 16:30"]]) writeFileSync(join(dir, "n", `routines/${skill}.md`), `---\nwhen: ${when}\n---\nRun the ted-personal-assistant:${skill} skill and deliver it as it says.\n`); // (the owner's routine notes)
   const conv: Conversation = { ...owner(), logFile: scratchLog(`hb-owner-${Math.random().toString(36).slice(2)}.jsonl`), notesDir: join(dir, "n") };
-  const seen = { runs: [] as string[], prompts: [] as string[], provenance: [] as (RunProvenance | undefined)[], posted: [] as string[], recorded: [] as [string, string][] };
+  const seen = { runs: [] as string[], prompts: [] as string[], provenance: [] as (RunProvenance | undefined)[], posted: [] as string[], recorded: [] as [string, string][], untrusted: [] as boolean[] };
   let now = DAY;
   const pipeline = {
-    ...o.pipeline, canSpeak: () => false, busy: () => !!o.busy?.(), sendWhile: (c: Conversation, run: () => Promise<unknown>, onSend?: (x: Content) => void) => withSend(c.key, async (x) => (onSend?.(x), "Sent."), run), // the real send tool, with its gate (held in quiet hours)
+    ...o.pipeline, canSpeak: () => false, busy: () => !!o.busy?.(), sendWhile: (c: Conversation, run: () => Promise<unknown>, onSend?: (x: Content) => void) => withSend(c.key, async (x) => (x.kind === "text" && seen.posted.push(x.text), onSend?.(x), "Sent."), run), // the real send tool, with its gate (held in quiet hours); what it delivers is `posted`
     enqueue: <T>(_c: Conversation, job: () => Promise<T>) => job(),
     record: (c: Conversation, kind: Kind, ts: number, text: string) => (seen.recorded.push([kind, text]), recordMessage(kind, ts, text, now, c.kind === "owner" ? conv.logFile : c.logFile)),
     runTurn: async (_c: Conversation, turn: any) => {
@@ -61,8 +62,10 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
       seen.runs.push(c.kind);
       seen.prompts.push(told(build, extra));
       seen.provenance.push(extra.provenance);
+      seen.untrusted.push(!!extra.untrusted);
       const a = answer();
-      for (const text of a.sentTexts ?? Array.from({ length: a.sends ?? 0 }, (_, i) => `Piece ${i + 1}.`)) await sendNow(c.key, { text }); // what the run sends with the send tool while it works
+      for (const t of a.calls ?? []) extra.onToolSuccess?.(t, {});
+      for (const text of a.sentTexts ?? Array.from({ length: a.sends ?? 0 }, (_, i) => `Piece ${i + 1}.`)) { const told = await sendNow(c.key, { text, ...(a.urgent ? { urgent: true } : {}) }); a.told?.push(told); } // what the run sends with the send tool while it works
       a.during?.();
       for (let i = 0; i < (a.delegates ?? 0); i++) extra.onDelegate?.("expert");
       for (const g of a.agents ?? []) extra.onDelegate?.(g);
@@ -72,9 +75,8 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
       if (a.hang) await new Promise<never>((_, no) => extra.signal?.addEventListener("abort", () => no(new Error("aborted")), { once: true }));
       if (a.timeout) throw new RunTimeout(10 * 60_000);
       if (a.throws) throw new Error("boom");
-      for (const t of a.calls ?? []) extra.onToolSuccess?.(t, {});
       if (a.judged) extra.triage?.judged([a.judged[0]], a.judged[1], a.judged[2]);
-      return { text: a.message ?? "[[silent]]", costUsd: 0.02, structured: { nextCheckMinutes: a.nextCheckMinutes ?? 30, ...(a.triage ? { triage: a.triage } : {}), ...(a.urgent ? { urgent: true } : {}) } };
+      return { text: a.message ?? "[[silent]]", costUsd: 0.02, structured: { nextCheckMinutes: a.nextCheckMinutes ?? 30, ...(a.triage ? { triage: a.triage } : {}) } };
     },
     notesChangedAt: () => 0,
     now: () => now,
@@ -102,13 +104,13 @@ test("the next look is clamped to 10..60 minutes, whatever the model says, and f
   assert.deepEqual([schema.properties.nextCheckMinutes.minimum, schema.properties.nextCheckMinutes.maximum], [10, 60]);
 });
 
-test("the answer: only what code needs; the minutes are clamped, a bad answer falls back to the day default, urgent is a literal true", () => {
-  assert.deepEqual(parseHeartbeatAnswer({ nextCheckMinutes: 15 }), { nextCheckMinutes: 15, urgent: false, triage: [] });
-  assert.deepEqual(parseHeartbeatAnswer({ nextCheckMinutes: 600, urgent: true }), { nextCheckMinutes: 60, urgent: true, triage: [] });
-  assert.equal(parseHeartbeatAnswer({ nextCheckMinutes: 30, urgent: "true" }).urgent, false);
+test("the answer: only what code needs; the minutes are clamped, a bad answer falls back to the day default; no words, no urgent flag", () => {
+  assert.deepEqual(parseHeartbeatAnswer({ nextCheckMinutes: 15 }), { nextCheckMinutes: 15, triage: [] });
+  assert.deepEqual(parseHeartbeatAnswer({ nextCheckMinutes: 600, urgent: true }), { nextCheckMinutes: 60, triage: [] }, "urgent is the send tool's");
   assert.equal(parseHeartbeatAnswer(undefined).nextCheckMinutes, 30);
   assert.equal(parseHeartbeatAnswer("free text").nextCheckMinutes, 30);
-  assert.ok(!Object.hasOwn((HEARTBEAT_SCHEMA as unknown as { schema: { properties: object } }).schema.properties, "message"), "the words a look writes are delivered as written, not handed in as a field");
+  const props = (HEARTBEAT_SCHEMA as unknown as { schema: { properties: object } }).schema.properties;
+  assert.ok(!Object.hasOwn(props, "message") && !Object.hasOwn(props, "urgent"), "a look speaks with the send tool, not through its answer");
 });
 
 test("the instruction: the clock, the zone, the last look, the quiet window and the brief rules as text; no gate vocabulary", () => {
@@ -120,14 +122,14 @@ test("the instruction: the clock, the zone, the last look, the quiet window and 
   assert.match(text, /^Background check at /);
   // what to do in a check is the conversation's prompt (the same for a chat turn): the message holds only the time and the facts
   const rules = chatSystem();
-  assert.match(rules, /Code holds what you would post unprompted at night/);
-  assert.match(rules, /Set "urgent" to true only for what is truly time-critical/);
+  assert.match(rules, /Code holds what you send unprompted at night/);
+  assert.match(rules, /urgent: true/);
   assert.match(rules, /working late, tell me everything tonight/);
   assert.match(rules, /memory note/);
   assert.match(rules, /Decision log: in the "triage" part/);
   assert.match(rules, /with the send tool/);
   assert.doesNotMatch(rules + text, /at most 5 mails|never mail you have not read/, "the archive floor is gone");
-  assert.match(rules, /\[\[silent\]\]/);
+  assert.match(rules, /Your final text is private and is never sent/);
   assert.doesNotMatch(rules + text, /idle fingerprint|nextCheckMinutes|"act"/i);
   assert.match(lastLookText(undefined, DAY), /first check/);
   assert.match(lastLookText(new Date(2026, 9, 13, 9, 0).toISOString(), DAY), /an earlier day/);
@@ -137,7 +139,7 @@ test("the instruction: the clock, the zone, the last look, the quiet window and 
 });
 
 test("a look logs one cost line, like a chat turn's replied line", async () => {
-  const { w, conv } = rig(() => ({ message: "Eve waits." }));
+  const { w, conv } = rig(() => ({ sentTexts: ["Eve waits."] }));
   const lines: string[] = [];
   const log = console.log;
   console.log = (...a: unknown[]) => void lines.push(a.join(" "));
@@ -150,7 +152,7 @@ test("a look logs one cost line, like a chat turn's replied line", async () => {
 });
 
 test("owner's look: ONE heartbeat run with standing provenance, no gate, the message posted, the next look recorded, one row without words", async () => {
-  const { w, conv, seen, wakeLine } = rig(() => ({ message: "Eve still waits for your answer about Friday.", nextCheckMinutes: 45, calls: ["mcp__mailbird__list_conversations", "mcp__mailbird__archive_conversation", "mcp__mailbird__archive_conversation"] }));
+  const { w, conv, seen, wakeLine } = rig(() => ({ sentTexts: ["Eve still waits for your answer about Friday."], nextCheckMinutes: 45, calls: ["mcp__mailbird__list_conversations", "mcp__mailbird__archive_conversation", "mcp__mailbird__archive_conversation"] }));
   assert.equal(await w.look(conv, DAY), "posted");
   assert.deepEqual(seen.runs, ["owner"]);
   assert.equal(seen.provenance[0]?.kind, "standing", "the judge reads the fixed instruction as the reason for the run");
@@ -162,7 +164,7 @@ test("owner's look: ONE heartbeat run with standing provenance, no gate, the mes
   assert.equal(Date.parse(wake.looked), DAY.getTime());
   const rows = readRows();
   assert.equal(rows.length, 1);
-  assert.deepEqual(rows[0], { at: DAY.toISOString(), kind: "owner", night: false, message: true, sent: 0, nextCheckMinutes: 45, costUsd: 0.02, toolCalls: 3, archived: 2, delegations: 0, outcome: "posted" });
+  assert.deepEqual(rows[0], { at: DAY.toISOString(), kind: "owner", night: false, message: true, sent: 1, nextCheckMinutes: 45, costUsd: 0.02, toolCalls: 3, archived: 2, delegations: 0, outcome: "posted" });
   assert.doesNotMatch(JSON.stringify(readRows()), /Eve|Friday|waits/, "the row carries no words");
   assert.ok(!seen.recorded.some(([k]) => k === "action"), "no coarse action line any more: what the look did is one journal line per action, written as each call succeeds (core/events.ts)");
   assert.deepEqual(readAudit((e) => e.tool === "wake").map((e) => [e.decision, e.source]).at(-1), ["posted", "background"], "the audit row of the look comes from the same event as the metrics row");
@@ -170,7 +172,7 @@ test("owner's look: ONE heartbeat run with standing provenance, no gate, the mes
 
 test("owner's look: while a chat turn of the conversation is settling, queued or running the look waits, records nothing, and runs on the next tick", async () => {
   let turn = true;
-  const { w, conv, seen } = rig(() => ({ message: "A correction." }), { busy: () => turn });
+  const { w, conv, seen } = rig(() => ({ sentTexts: ["A correction."] }), { busy: () => turn });
   assert.equal(await w.look(conv, DAY), "busy");
   assert.equal(await w.look(conv, min(DAY, 5)), "busy", "the free tick tries again");
   assert.deepEqual(seen.runs, [], "no model run while the turn works");
@@ -182,66 +184,209 @@ test("owner's look: while a chat turn of the conversation is settling, queued or
 
 test("owner's look: the delegations to experts are counted in the row; the expert's cost is in the run's cost", async () => {
   const { w, conv } = rig(() => ({ delegates: 2, calls: ["Agent", "mcp__claude_ai_Notion__notion-fetch", "Agent"] }));
-  assert.equal(await w.look(conv, DAY), "silent", "the expert delivered itself; the run answered [[silent]]");
+  assert.equal(await w.look(conv, DAY), "silent", "nothing was sent");
   assert.deepEqual(readRows().map((r) => [r.delegations, r.toolCalls, r.costUsd]), [[2, 3, 0.02]]);
 });
 
-test("owner's look: a run that spoke with the send tool while it worked counts as having said something, even when its final answer is [[silent]]", async () => {
-  const { w, conv, seen } = rig(() => ({ sends: 2, delegates: 1, calls: ["Agent"] }));
+test("owner's look: a run that spoke with the send tool counts as having said something, whatever its final text", async () => {
+  const { w, conv, seen } = rig(() => ({ sends: 2, delegates: 1, calls: ["Agent"], message: "[[silent]]" }));
   assert.equal(await w.look(conv, DAY), "posted");
-  assert.deepEqual(seen.posted, [], "the final answer had nothing to add: nothing is posted twice");
+  assert.deepEqual(seen.posted, ["Piece 1.", "Piece 2."]);
   assert.deepEqual(readRows().map((r) => [r.message, r.sent, r.outcome]), [[true, 2, "posted"]]);
 });
 
-test("a look whose final answer repeats a text it sent with the send tool delivers it once and ends posted; a different answer goes out too", async () => {
-  const X = "The report is ready, and Eve has the link.";
-  const same = rig(() => ({ sentTexts: [X], message: `  ${X.replace(", and", ",\n and")} ` }));
-  assert.equal(await same.w.look(same.conv, DAY), "posted");
-  assert.deepEqual(same.seen.posted, [], "the repeat is not posted");
-  assert.deepEqual(readRows().map((r) => [r.message, r.sent, r.outcome]), [[true, 1, "posted"]]);
-  const other = rig(() => ({ sentTexts: [X], message: "Eve confirmed." }));
-  assert.equal(await other.w.look(other.conv, DAY), "posted");
-  assert.deepEqual(other.seen.posted, ["Eve confirmed."]);
+test("a look's final text is private: a note to itself, JSON, JSON in a code fence or a real sentence is never posted", async () => {
+  for (const text of ["Alex moved the task, so the owner needs to hear about it.", '{"nextCheckMinutes":30}', '```json\n{"nextCheckMinutes":30,"triage":[]}\n```', "Eve waits for your answer about Friday.\n\nI drafted the reply."]) {
+    const r = rig(() => ({ message: text }));
+    assert.equal(await r.w.look(r.conv, DAY), "silent", text);
+    assert.deepEqual(r.seen.posted, [], text);
+    assert.equal(readRows().at(-1)!.message, false);
+  }
 });
 
-test("a look whose send was held for quiet hours: the same final answer stays held once; marked urgent it posts now", async () => {
+test("a look speaks only with send: the text goes out as sent, a text sent and repeated in the final text goes out once", async () => {
+  const X = "The report is ready, and Eve has the link.";
+  const r = rig(() => ({ sentTexts: [X], message: X }));
+  assert.equal(await r.w.look(r.conv, DAY), "posted");
+  assert.deepEqual(r.seen.posted, [X]);
+  assert.deepEqual(heldPosts(r.conv), [], "the repeat is no unsent words either: it sent");
+});
+
+test("a look's send in quiet hours is held (once); with urgent it goes at once", async () => {
   const X = "Your flight changed to 9:15, gate B4.";
-  const AFTER = new Date(2026, 9, 15, 0, 30, 0); // (after midnight: the post is held, not sent to the look)
+  const AFTER = new Date(2026, 9, 15, 0, 30, 0); // (after midnight: the post is held)
   const night = async (urgent: boolean) => {
     reset();
     liveConvDb(owner().convId)!.run("DELETE FROM routine_runs"); // (a routine seen earlier by another test is still due, and a due routine is not held)
-    const r = rig(() => ({ sentTexts: [X], message: X, urgent }));
+    const told: string[] = [];
+    const r = rig(() => ({ sentTexts: [X], message: X, urgent, told }));
     r.at(AFTER);
-    return { ...r, outcome: await r.w.look(r.conv, AFTER) };
+    return { ...r, told, outcome: await r.w.look(r.conv, AFTER) };
   };
   const calm = await night(false);
   assert.equal(calm.outcome, "silent", "held, nothing posted");
   assert.deepEqual(calm.seen.posted, []);
-  assert.deepEqual(heldPosts(calm.conv).map((h) => h.text), [X], "in the held store once");
+  assert.match(calm.told[0]!, /quiet hours.*Do not send it again/);
+  assert.deepEqual(heldPosts(calm.conv).map((h) => h.text), [X], "in the held store once: the final text repeating it is not kept again");
   const urgent = await night(true);
   assert.equal(urgent.outcome, "posted");
-  assert.deepEqual(urgent.seen.posted, [X], "urgent: posted now, once");
+  assert.deepEqual(urgent.seen.posted, [X], "urgent: sent now, once");
 });
 
-test("a look's words are delivered as a chat turn's reply is: written text goes out once; nothing, [[silent]] in any slipped form or a bare reaction is silence", async () => {
-  const said = rig(() => ({ message: "Eve is waiting on Friday's slides.\n\nI drafted the reply." }));
-  assert.equal(await said.w.look(said.conv, DAY), "posted");
-  assert.deepEqual(said.seen.posted, ["Eve is waiting on Friday's slides.\n\nI drafted the reply."], "the whole text goes to the one delivery (one message per paragraph is its job), once");
-  for (const quiet of ["", "   ", "[[silent]]", "[[SILENT]]", "**[[SILENT]]**", "(silent)", "[[react: 👍]]"]) {
-    const r = rig(() => ({ message: quiet }));
-    assert.equal(await r.w.look(r.conv, DAY), "silent", JSON.stringify(quiet));
-    assert.deepEqual(r.seen.posted, [], JSON.stringify(quiet));
-  }
-  const beside = rig(() => ({ message: "Moved the dentist to Friday.\n\n[[silent]]" }));
-  assert.equal(await beside.w.look(beside.conv, DAY), "posted", "words written beside the marker still go out (the delivery drops the marker)");
+test("a look's send keeps [[whole]] for the delivery; text with only a marker sends nothing new", async () => {
+  const r = rig(() => ({ sentTexts: ["Your code: [[whole]]AB-12[[/whole]]"] }));
+  assert.equal(await r.w.look(r.conv, DAY), "posted");
+  assert.deepEqual(r.seen.posted, ["Your code: [[whole]]AB-12[[/whole]]"]);
 });
 
-test("a look's words held for quiet hours keep no markers", async () => {
-  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs"); // (a routine seen earlier by another test is still due, however late: this one starts with a fresh record)
-  const r = rig(() => ({ message: "Your code: [[whole]]AB-12[[/whole]]\n\n[[react: 👍]]\n\n[[silent]]" }));
+test("a look's held send keeps the words for the morning look", async () => {
+  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
+  const r = rig(() => ({ sentTexts: ["Your code: [[whole]]AB-12[[/whole]]"] }));
   assert.equal(await r.w.look(r.conv, NIGHT), "silent");
-  assert.deepEqual(heldPosts(r.conv).map((h) => h.text), ["Your code: AB-12"]);
+  assert.deepEqual(heldPosts(r.conv).map((h) => h.text), ["Your code: [[whole]]AB-12[[/whole]]"]);
   assert.deepEqual(r.seen.posted, []);
+});
+
+test("words a look wrote and did not send go to its next look once, as a fact; a look handed them passes none on, any other look does", async () => {
+  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
+  const NOTE = "Mara moved the dentist to Friday, so the owner needs to hear about it.";
+  let answer: Answer = { message: NOTE };
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+  const { w, conv, seen, at } = rig(() => answer);
+  const unsentRows = () => readAudit((e) => e.tool === "wake" && e.decision === "unsent").length;
+  const before = unsentRows();
+  try {
+    assert.equal(await w.look(conv, DAY), "silent");
+  } finally {
+    console.log = log;
+  }
+  assert.ok(lines.some((l) => /wrote words and sent nothing/.test(l)), "logged");
+  assert.equal(unsentRows() - before, 1, "and audited, so it can be counted");
+  assert.deepEqual(heldPosts(conv).map((h) => [h.text, h.why]), [[NOTE, "unsent"]]);
+  assert.deepEqual(seen.posted, []);
+  // due again at once, whatever minutes the look chose and also at night
+  const soon = min(DAY, 6);
+  at(soon);
+  answer = { message: NOTE, nextCheckMinutes: 60 };
+  await w.tick(soon);
+  assert.equal(seen.runs.length, 2, "the next look came at the next tick, not an hour later");
+  assert.equal(seen.prompts[1]!.split(`Written by your last check but never sent, so nobody has seen it (written 14:00 today, 0 h ago): "${NOTE}"`).length - 1, 1, "told once");
+  assert.deepEqual(heldPosts(conv), [], "handed over");
+  assert.deepEqual(heldPosts(conv), [], "the look that was handed it and wrote again does not hand it on: the chain ends after one step");
+  const OTHER = "Eve cancelled the venue, so the owner needs to hear about it.";
+  answer = { message: OTHER };
+  assert.equal(await w.look(conv, min(DAY, 70)), "silent");
+  assert.deepEqual(heldPosts(conv).map((h) => h.text), [OTHER], "a look that was not handed unsent words hands its own over: a second, different loss is not lost");
+  assert.equal(unsentRows() - before, 3, "every one is audited");
+});
+
+test("a look that sends what it was handed as unsent words settles it; the words reach the person", async () => {
+  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
+  let answer: Answer = { message: "The courier needs a code before five." };
+  const { w, conv, seen, at } = rig(() => answer);
+  await w.look(conv, DAY);
+  const soon = min(DAY, 6);
+  at(soon);
+  answer = { sentTexts: ["The courier needs your door code before 17:00."] };
+  await w.tick(soon);
+  assert.deepEqual(seen.posted, ["The courier needs your door code before 17:00."]);
+  assert.deepEqual(heldPosts(conv), []);
+});
+
+test("nothing is kept for the next look when there were no words: a silent marker, JSON, nothing, a bare reaction, or words after a send", async () => {
+  for (const [message, sentTexts] of [["[[silent]]", undefined], ["**[[SILENT]]**", undefined], ['{"nextCheckMinutes":30}', undefined], ["", undefined], ["[[react: 👍]]", undefined], ["Sent it, done.", ["Eve is waiting."]]] as const) {
+    const r = rig(() => ({ message, ...(sentTexts ? { sentTexts: [...sentTexts] } : {}) }));
+    await r.w.look(r.conv, DAY);
+    assert.deepEqual(heldPosts(r.conv), [], JSON.stringify(message));
+  }
+});
+
+test("unsent words wait for the end of quiet hours like held posts: no look at night, one in the morning, and no loop", async () => {
+  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
+  const AFTER = new Date(2026, 9, 15, 0, 30, 0);
+  const { w, conv, seen, at } = rig(() => ({ message: "Words never sent." }));
+  at(AFTER);
+  assert.equal(await w.look(conv, AFTER), "silent");
+  const t2 = min(AFTER, 6);
+  at(t2);
+  assert.equal(await w.look(conv, t2), "not-due", "nothing is due at night");
+  const morning = new Date(2026, 9, 15, 7, 5, 0);
+  at(morning);
+  assert.equal(await w.look(conv, morning), "silent", "due at once when quiet is over");
+  assert.match(seen.prompts[1]!, /Words never sent/);
+  assert.deepEqual(heldPosts(conv), [], "it wrote them again: a look handed unsent words hands none over");
+  assert.equal(seen.untrusted[1], true, "words from a run that may have read a mail are judged like the mail");
+  assert.equal(seen.untrusted[0], false);
+});
+
+test("a look handed quiet-held rows that drops them and writes a line of its own: they do not come back, the line goes on; an identical resend at night is one row", async () => {
+  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
+  const { submitPost } = await import("../src/heartbeat/notices.ts");
+  const AFTER = new Date(2026, 9, 15, 0, 30, 0);
+  let answer: Answer = { message: "A line it wrote instead of sending." };
+  const { w, conv, seen, at } = rig(() => answer);
+  at(AFTER);
+  submitPost(conv, "Held at night.", false, AFTER);
+  submitPost(conv, "Held at night.", false, AFTER);
+  assert.deepEqual(heldPosts(conv).map((h) => h.text), ["Held at night."], "an identical resend adds no row");
+  const morning = new Date(2026, 9, 15, 7, 5, 0);
+  at(morning);
+  await w.look(conv, morning);
+  assert.match(seen.prompts[0]!, /Held at night/);
+  assert.deepEqual(heldPosts(conv).map((h) => h.text), ["A line it wrote instead of sending."], "the old row is settled, the new one is kept");
+  answer = {};
+  const later = min(morning, 8);
+  at(later);
+  await w.look(conv, later);
+  assert.match(seen.prompts[1]!, /A line it wrote instead/);
+  assert.doesNotMatch(seen.prompts[1]!, /Held at night/, "the dropped row does not come back");
+  assert.deepEqual(heldPosts(conv), []);
+});
+
+test("the same words written at night as unsent and sent again are one held row, and are not lost", async () => {
+  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
+  const AFTER = new Date(2026, 9, 15, 0, 30, 0);
+  const T = "Mara moved the dentist to Friday.";
+  let answer: Answer = { message: T };
+  const { w, conv, seen, at } = rig(() => answer);
+  at(AFTER);
+  await w.look(conv, AFTER);
+  answer = { sentTexts: [T] };
+  const t2 = min(AFTER, 40);
+  at(t2);
+  await w.look(conv, t2);
+  assert.deepEqual(heldPosts(conv).map((h) => h.text), [T]);
+  const morning = new Date(2026, 9, 15, 7, 5, 0);
+  at(morning);
+  answer = {};
+  await w.look(conv, morning);
+  assert.match(seen.prompts.at(-1)!, /Mara moved the dentist/);
+});
+
+test("a due routine's first send is not held back by news: it was asked for at that time", async () => {
+  const QUIZ = new Date(2026, 9, 14, 22, 5, 0);
+  const l = leaseRig();
+  const told: string[] = [];
+  const r = rig(() => ({ sentTexts: ["Quiz time."], told }), { pipeline: { lease: (c: unknown, a: () => void, p: () => boolean) => ((l.lease.news = true), l.pipeline.lease(c, a, p)) } });
+  writeFileSync(join(r.conv.notesDir, "routines/quiz.md"), "---\nwhen: every day at 22:00\n---\nPost the evening quiz.\n");
+  liveConvDb(owner().convId)!.run("INSERT OR REPLACE INTO routine_runs (name, since) VALUES ('quiz', ?)", new Date(2026, 9, 1).getTime());
+  r.at(QUIZ);
+  assert.equal(await r.w.look(r.conv, QUIZ), "posted");
+  assert.match(told[0]!, /^Sent/);
+  liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
+});
+
+test("a look that only read, when the person wrote meanwhile, is told so by its first send and sends nothing; the second send goes out; one that acted sends at once", async () => {
+  for (const [calls, first, sentCount] of [[[], /Not sent: the person has written/, 1], [["mcp__mailbird__list_conversations"], /Not sent: the person has written/, 1], [["mcp__mailbird__archive_conversation"], /^Sent/, 2]] as const) {
+    const l = leaseRig();
+    const told: string[] = [];
+    const { w, conv, seen } = rig(() => ({ sentTexts: ["Eve is waiting.", "Eve is waiting."], told, calls: [...calls], during: () => void 0 }), { pipeline: { lease: (c: unknown, a: () => void, p: () => boolean) => ((l.lease.news = true), l.pipeline.lease(c, a, p)) } });
+    assert.equal(await w.look(conv, DAY), "posted");
+    assert.match(told[0]!, first);
+    assert.equal(seen.posted.length, sentCount);
+  }
 });
 
 test("owner's look: [[silent]] posts nothing, a model's 3 minutes becomes 10, and at night the clamp holds too", async () => {
@@ -258,7 +403,7 @@ test("owner's look: [[silent]] posts nothing, a model's 3 minutes becomes 10, an
 test("a routine due inside quiet hours is delivered (posts and sends are not held); a look without a due routine still holds", async () => {
   const QUIZ = new Date(2026, 9, 14, 22, 5, 0);
   const quiz = (m: string) => {
-    const r = rig(() => ({ message: m, nextCheckMinutes: 60 }));
+    const r = rig(() => ({ sentTexts: [m], nextCheckMinutes: 60 }));
     writeFileSync(join(r.conv.notesDir, "routines/quiz.md"), "---\nwhen: every day at 22:00\n---\nPost the evening quiz.\n");
     return r;
   };
@@ -268,7 +413,7 @@ test("a routine due inside quiet hours is delivered (posts and sends are not hel
   assert.equal(await due.w.look(due.conv, QUIZ), "posted");
   assert.deepEqual(due.seen.posted, ["Quiz time: what is the capital of Peru?"]);
   liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
-  const plain = rig(() => ({ message: "Some news.", nextCheckMinutes: 60 }));
+  const plain = rig(() => ({ sentTexts: ["Some news."], nextCheckMinutes: 60 }));
   plain.at(QUIZ);
   assert.equal(await plain.w.look(plain.conv, QUIZ), "silent", "no routine due: held by quiet hours");
 });
@@ -276,12 +421,12 @@ test("a routine due inside quiet hours is delivered (posts and sends are not hel
 test("the incident: a post held at 22:35 is not sent at 07:00; the morning look gets it once as a fact, a second look does not", async () => {
   const EVENING = new Date(2026, 9, 22, 22, 35, 0);
   const TEXT = "Evening, Alex. Bit of a bump to report: today's morning brief never made it through. Two attempts ran out of steam, so I'm not retrying tonight.";
-  let message = TEXT;
+  let sentTexts: string[] = [TEXT];
   liveConvDb(owner().convId)!.run("DELETE FROM routine_runs"); // (fresh record: routines seen by other tests would be due)
-  const { w, conv, seen, at } = rig(() => ({ message, nextCheckMinutes: 120 }));
+  const { w, conv, seen, at } = rig(() => ({ sentTexts, nextCheckMinutes: 120 }));
   at(EVENING);
   assert.equal(await w.look(conv, EVENING), "silent", "held by quiet hours");
-  message = "[[silent]]";
+  sentTexts = [];
   const release = new Date(2026, 9, 23, 7, 0, 0);
   at(release);
   await w.tick(release); // the look chose 120 minutes, yet it is due now: something was held for it
@@ -289,7 +434,7 @@ test("the incident: a post held at 22:35 is not sent at 07:00; the morning look 
   assert.equal(seen.runs.length, 2, "the morning look ran at once");
   const block = `Held back and not sent (written 22:35 yesterday, 8 h ago): "${TEXT}"`;
   assert.equal(seen.prompts[1]!.split(block).length - 1, 1, "the held text, once");
-  assert.match(seen.prompts[1]!, /These were not delivered\. Say again only what is still true and still matters now, in today's words/);
+  assert.match(seen.prompts[1]!, /These were not delivered\. Say again \(in a background check: with the send tool\) only what is still true and still matters now, in today's words/);
   assert.doesNotMatch((seen.provenance[1] as { task: string }).task, /Held back/, "not in the standing reason the judge reads");
   assert.deepEqual(heldPosts(conv), [], "handed over: no longer held");
   assert.equal(await w.look(conv, min(release, 20)), "not-due", "nothing waits any more: the look keeps the time it chose");
@@ -302,7 +447,7 @@ test("the incident: a post held at 22:35 is not sent at 07:00; the morning look 
 
 test("owner's look at night: the posts are HELD in code, an urgent one goes at once, and the morning look gets the rest as facts (held after midnight)", async () => {
   let urgent = false;
-  const { w, conv, seen, at } = rig(() => ({ message: `news #${seen.recorded.length + 1}`, nextCheckMinutes: 10, urgent }));
+  const { w, conv, seen, at } = rig(() => ({ sentTexts: [`news #${seen.recorded.length + 1}`], nextCheckMinutes: 10, urgent }));
   const AFTER = new Date(2026, 9, 15, 0, 30, 0); // (the morning's own day: a post of the day before goes to the look instead, the test above)
   at(AFTER);
   assert.equal(await w.look(conv, AFTER), "silent", "held, not posted");
@@ -444,7 +589,7 @@ test("the daily brief is a routine like the others: the look is handed it as a f
   const arm = () => liveConvDb(owner().convId)!.run("INSERT OR REPLACE INTO routine_runs (name, since) VALUES ('daily-brief', ?)", new Date(2026, 9, 1).getTime());
   try {
     arm();
-    const ok = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "the brief" }, calls: [MAIL], message: "Morning." }));
+    const ok = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "the brief" }, calls: [MAIL], sentTexts: ["Morning."] }));
     ok.at(new Date(2026, 9, 14, 8, 0));
     await ok.w.look(ok.conv, new Date(2026, 9, 14, 8, 0));
     assert.match(ok.seen.prompts[0]!, /daily-brief: due now \(every day at 07:30\)\. Delegate it now: call the Agent tool with subagent_type "expert"/);
@@ -479,17 +624,17 @@ test("a routine that must deliver by email is not complete without it: it fails,
   const arm = () => (liveConvDb(owner().convId)!.run("DELETE FROM routine_runs"), liveConvDb(owner().convId)!.run("INSERT INTO routine_runs (name, since) VALUES ('daily-brief', ?)", new Date(2026, 9, 1).getTime()));
   try {
     arm();
-    const first = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "the brief" }, message: "Morning." })); // (the expert answered and the chat message went out, but no email)
+    const first = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "the brief" }, sentTexts: ["Morning."] })); // (the expert answered and the chat message went out, but no email)
     await first.w.look(first.conv, new Date(2026, 9, 14, 8, 0));
     assert.deepEqual([record()!.status, record()!.owes, record()!.chatSent, record()!.attempts], ["failed", "email", true, 1], "no email send: not complete, and the chat message is on record");
-    const retry = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "mailed" }, calls: [MAIL], message: "[[silent]]" }));
+    const retry = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "mailed" }, calls: [MAIL] }));
     await retry.w.look(retry.conv, new Date(2026, 9, 14, 8, 10));
-    assert.match(retry.seen.prompts[0]!, /daily-brief: due now \(every day at 07:30, the earlier attempt finished without its email\)[\s\S]*ONLY the email is owed[\s\S]*the final answer is \[\[silent\]\]/);
+    assert.match(retry.seen.prompts[0]!, /daily-brief: due now \(every day at 07:30, the earlier attempt finished without its email\)[\s\S]*ONLY the email is owed: deliver it as your brief says and send nothing else/);
     assert.deepEqual([record()!.status, record()!.owes, record()!.attempts], ["delivered", undefined, 2], "the email went out: complete, nothing owed");
     arm(); // two attempts without the email: given up, and the doctor line says what never went out
     let last = first;
     for (const m of [0, 10]) {
-      last = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "the brief" }, message: "Morning." }));
+      last = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "the brief" }, sentTexts: ["Morning."] }));
       await last.w.look(last.conv, new Date(2026, 9, 14, 8, m));
     }
     assert.deepEqual([record()!.status, record()!.attempts, record()!.owes], ["failed", 2, "email"]);
@@ -506,7 +651,7 @@ test("groups get the same heartbeat run: one per look, with their own notes, in 
   const EMPTY = "hb-empty-group-0123456789ab";
   for (const id of [G, EMPTY]) mkdirSync(group(id).notesDir, { recursive: true });
   writeFileSync(join(group(G).notesDir, "scheduling-fact.md"), "Every morning post a fun fact.");
-  const { w, seen, at } = rig(() => ({ message: "Fun fact: biscuits." }), { groups: [G, EMPTY] });
+  const { w, seen, at } = rig(() => ({ sentTexts: ["Fun fact: biscuits."] }), { groups: [G, EMPTY] });
   at(DAY);
   await w.tick(DAY);
   await w.idle();
@@ -585,7 +730,7 @@ function leaseRig() {
 test("a look is called off when a message overtakes it: no post, no run left, the mail not marked seen, the row says so", async () => {
   const l = leaseRig();
   const never = new Promise(() => {});
-  const { w, conv, seen } = rig(() => ({ hold: never, message: "never said" }), { pipeline: l.pipeline });
+  const { w, conv, seen } = rig(() => ({ hold: never }), { pipeline: l.pipeline });
   const done = w.look(conv, DAY);
   await new Promise((r) => setTimeout(r, 10));
   l.lease.news = true;
@@ -599,7 +744,7 @@ test("a look is called off when a message overtakes it: no post, no run left, th
 test("a look called off books a quiet-time retry in the conversation's log", async () => {
   const l = leaseRig();
   const never = new Promise(() => {});
-  const { w, conv, seen } = rig(() => ({ hold: never, message: "never said" }), { pipeline: l.pipeline });
+  const { w, conv, seen } = rig(() => ({ hold: never }), { pipeline: l.pipeline });
   const done = w.look(conv, DAY);
   await new Promise((r) => setTimeout(r, 10));
   l.lease.abort!();
@@ -608,18 +753,9 @@ test("a look called off books a quiet-time retry in the conversation's log", asy
   assert.equal(wakes.at(-1).quiet, true, "not the day's 30 minutes: due once the chat is quiet (lookWhy)");
 });
 
-test("a look that has only read, when news came meanwhile, drops its message-only post as stale; one that acted still posts", async () => {
-  for (const [calls, outcome, posted] of [[[], "silent", 0], [["mcp__mailbird__list_conversations"], "silent", 0], [["mcp__mailbird__archive_conversation"], "posted", 1]] as const) {
-    const l = leaseRig();
-    const { w, conv, seen } = rig(() => ({ message: "Eve is waiting.", calls: [...calls] }), { pipeline: { lease: (c: unknown, a: () => void, p: () => boolean) => ((l.lease.news = true), l.pipeline.lease(c, a, p)) } });
-    assert.equal(await w.look(conv, DAY), outcome);
-    assert.equal(seen.posted.length, posted);
-  }
-});
-
-test("without news a message-only post goes out as always, and the lease asks the approvals whether the look is parked", async () => {
+test("without news a send goes out as always, and the lease asks the approvals whether the look is parked", async () => {
   const l = leaseRig();
-  const { w, conv, seen } = rig(() => ({ message: "Eve is waiting." }), { pipeline: l.pipeline, awaitingApproval: () => true });
+  const { w, conv, seen } = rig(() => ({ sentTexts: ["Eve is waiting."] }), { pipeline: l.pipeline, awaitingApproval: () => true });
   assert.equal(await w.look(conv, DAY), "posted");
   assert.deepEqual(seen.posted, ["Eve is waiting."]);
   assert.equal(l.lease.parked!(), true);
@@ -649,7 +785,7 @@ test("a look that was preempted twice runs to completion the third time, though 
   const l = leaseRig();
   const never = new Promise(() => {});
   let release!: () => void;
-  const { w, conv, seen } = rig(() => ({ hold: l.lease.aborts >= 2 ? new Promise<void>((r) => (release = r)) : never, message: "Eve is waiting." }), { pipeline: l.pipeline });
+  const { w, conv, seen } = rig(() => ({ hold: l.lease.aborts >= 2 ? new Promise<void>((r) => (release = r)) : never }), { pipeline: l.pipeline });
   for (let i = 0; i < 2; i++) {
     const done = w.look(conv, min(DAY, i * 40));
     await new Promise((r) => setTimeout(r, 10));
@@ -662,7 +798,7 @@ test("a look that was preempted twice runs to completion the third time, though 
   l.lease.news = true;
   l.lease.abort!(); // the guard declines
   release();
-  assert.equal(await third, "silent", "it ran to completion; read-only with news, so its post was dropped as stale");
+  assert.equal(await third, "silent", "it ran to completion, though the message counts as news");
   assert.deepEqual(seen.posted, []);
 });
 
@@ -735,6 +871,30 @@ test("routines: delivered when the expert's result came back; delegating twice i
   assert.match(done.seen.prompts.at(-1)!, /evening-wrap: due now/);
   assert.equal(done.rec.status, "delivered");
   assert.equal(done.rec.attempts, 1, "the same routine handed on twice in one look is one attempt");
+});
+
+test("routines: an expert that sent something and then failed is retried, and the retry is told to look in the chat log for what already went out", async () => {
+  const err = console.error;
+  console.error = () => {};
+  try {
+    const sent = await eveningLook({ agents: ["expert-evening-wrap"], sends: 1, timeout: true }, 19);
+    assert.equal(sent.rec.status, "failed", "code cannot tell whether what went out was the routine's: the retry decides from the log");
+    assert.equal(sent.rec.attempts, 1);
+    const nothing = await eveningLook({ agents: ["expert-evening-wrap"], timeout: true }, 20);
+    assert.equal(nothing.rec.status, "failed", "nothing reached the person: the retry runs it");
+  } finally {
+    console.error = err;
+  }
+});
+
+test("routines: an expert that came back with a result and sent nothing is audited (counts only)", async () => {
+  const count = () => readAudit((e) => e.tool === "routine" && e.decision === "finished-unsent").length;
+  const before = count();
+  await eveningLook({ agents: ["expert-evening-wrap"], results: { "expert-evening-wrap": "A quiet one." } }, 21);
+  assert.equal(count() - before, 1);
+  const spoke = count();
+  await eveningLook({ agents: ["expert-evening-wrap"], results: { "expert-evening-wrap": "A quiet one." }, sends: 1 }, 22);
+  assert.equal(count(), spoke, "it sent: nothing to count");
 });
 
 test("routines: an expert that came back with nothing (it ran out of turns) is a failed attempt, not a delivery", async () => {

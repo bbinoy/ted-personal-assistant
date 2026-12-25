@@ -17,7 +17,6 @@ export const HEARTBEAT_SCHEMA: Options["outputFormat"] = {
     required: ["nextCheckMinutes"],
     properties: {
       nextCheckMinutes: { type: "integer", minimum: MIN_LOOK_MINUTES, maximum: MAX_LOOK_MINUTES },
-      urgent: { type: "boolean" }, // what the run wrote is truly time-critical: code then posts it also in quiet hours (heartbeat/notices.ts)
       triage: { type: "array", maxItems: MAX_TRIAGE, items: { type: "object", additionalProperties: false, required: ["id", "decision", "reason"], properties: { id: { type: "string" }, from: { type: "string" }, subject: { type: "string" }, decision: { type: "string", enum: [...TRIAGE_DECISIONS] }, reason: { type: "string" } } } }, // one row per inbox mail the look considered: the decision log (journal category "triage")
     },
   },
@@ -32,14 +31,13 @@ export const clampLook = (minutes: unknown, fallback: number = settings.heartbea
 
 export interface Answer {
   nextCheckMinutes: number;
-  urgent: boolean; // the model marked what it wrote time-critical (only a literal true counts)
   triage: TriageRow[]; // the look's decision for each inbox mail it considered
 }
 
-// Pure: what code needs from the run's constrained JSON. The words the run wrote are delivered as in a chat turn (look.ts), never read from here.
+// Pure: what code needs from the run's constrained JSON. The run speaks with the send tool, never through this answer.
 export function parseHeartbeatAnswer(structured: unknown): Answer {
-  const v = (structured && typeof structured === "object" ? structured : {}) as { nextCheckMinutes?: unknown; urgent?: unknown; triage?: unknown };
-  return { nextCheckMinutes: clampLook(v.nextCheckMinutes), urgent: v.urgent === true, triage: triageRows(v.triage) };
+  const v = (structured && typeof structured === "object" ? structured : {}) as { nextCheckMinutes?: unknown; triage?: unknown };
+  return { nextCheckMinutes: clampLook(v.nextCheckMinutes), triage: triageRows(v.triage) };
 }
 
 // Pure: the decision log of the answer, only well-formed rows (a model's slip drops a row, never the look).

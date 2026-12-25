@@ -16,7 +16,7 @@ import { auditSource } from "../core/runkind.ts";
 //   2. looks that fail: no message at all. They go to the log and the doctor, and the looks table keeps the cause: the conversation's next look is handed the recent failures as a FACT (facts.ts failingLooksFact).
 //   3. quiet hours and /quiet, in code: an unprompted heartbeat post inside the quiet window (or while the conversation's own /quiet is on) is HELD (state, per conversation). Code never words it
 //      again: when quiet is over the conversation's next look is due at once and gets everything held as facts (takeHeld, look.ts), each handed over exactly once, and says again in today's words
-//      only what is still true. A conversation without a look drops what it held (dropUnreachable). The run marks a post `urgent` (rules.ts) only when it is time-critical: that is exempt from it.
+//      only what is still true. A conversation without a look drops what it held (dropUnreachable). The run passes `urgent: true` to send only when it is time-critical: that is exempt from it.
 //      A post of a look that runs a DUE ROUTINE (`scheduled`, decided by code in look.ts, never by the run) is exempt from the quiet window (the people asked for it at that time), not from
 //      /quiet: that is an explicit "leave me alone". There is no daily limit on posts.
 
@@ -33,11 +33,14 @@ export const planFlush = (i: { night: boolean; held: number }): boolean => i.hel
 export interface Held {
   text: string;
   at: number; // when it was held (epoch ms)
+  why?: string; // "quiet" (default), or "unsent": words a look wrote and did not send (keepUnsent)
 }
+const UNSENT = "unsent";
+export const isUnsent = (h: Pick<Held, "why">): boolean => h.why === UNSENT;
 
 // ---- the state: two tables of the conversation's assistant.db (`hold`: the day's count; `held_posts`: what is held, oldest first) ----
 
-const HELD_SQL = "SELECT text, at FROM held_posts ORDER BY seq";
+const HELD_SQL = "SELECT text, why, at FROM held_posts ORDER BY seq";
 
 /** How many posts are held (the usual tick: one small query, nothing more). */
 const heldCount = (conv: Pick<Conversation, "convId">): number => peekConvDb(conv.convId)?.num("SELECT COUNT(*) FROM held_posts") ?? 0; // (a tick asks every conversation: it makes no database)
@@ -46,12 +49,13 @@ export const heldPosts = (conv: Pick<Conversation, "convId">): Held[] => convDb(
 /** Forget everything held (tests). */
 export const resetHeld = (conv: Pick<Conversation, "convId">): void => void convDb(conv.convId).run("DELETE FROM held_posts");
 
-// The held posts in one transaction, newest MAX_HELD.
-function save(conv: Conversation, held: Held[]): void {
+// One more held row (never a rewrite of the others: a row handed to a running look keeps its place, so its done() settles exactly what that look was handed). The same words twice are one row; the newest MAX_HELD stay.
+function hold(conv: Conversation, text: string, at: number, why = "quiet"): void {
   const db = convDb(conv.convId);
   db.tx(() => {
-    db.run("DELETE FROM held_posts");
-    for (const h of held.slice(-MAX_HELD)) db.run("INSERT INTO held_posts (text, why, at) VALUES (?, 'quiet', ?)", h.text, h.at);
+    db.run("DELETE FROM held_posts WHERE text = ?", text); // (said again: one row, and a new one, so the end of a look that was handed the old one does not delete it)
+    db.run("INSERT INTO held_posts (text, why, at) VALUES (?, ?, ?)", text, why, at);
+    db.run("DELETE FROM held_posts WHERE seq NOT IN (SELECT seq FROM held_posts ORDER BY seq DESC LIMIT ?)", MAX_HELD);
   });
 }
 const isNight = (now: Date, zone: string): boolean => inQuietHours(now, settings.quietStartHour, settings.quietEndHour, zone);
@@ -65,9 +69,14 @@ export const holdingNow = (conv: Conversation, now: Date): boolean => holding(co
 export function submitPost(conv: Conversation, text: string, urgent: boolean, now: Date, scheduled = false): "post" | "held" {
   const zone = zoneOf(conv);
   if (planPost({ urgent, night: scheduled ? isQuiet(conv, now) : holding(conv, now, zone) }) === "post") return "post";
-  const held = heldPosts(conv);
-  if (!held.some((h) => h.text === text)) save(conv, [...held, { text, at: now.getTime() }]);
+  hold(conv, text, now.getTime());
   return "held";
+}
+
+// Words a look wrote as its final text and did not send (look.ts): nobody saw them. Kept exactly like a held post (they wait for the end of quiet hours, then the next look is due at once) and told as never sent
+// never sent. The caller (look.ts) keeps none from a look that was itself handed such words, so a chain ends after one step.
+export function keepUnsent(conv: Conversation, text: string, now: Date): void {
+  hold(conv, text, now.getTime(), UNSENT);
 }
 
 // Deliver a notice-kind message in the conversation, the way the heartbeat does (look.ts): in its queue, logged as a notice, not a chat turn.

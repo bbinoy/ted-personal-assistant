@@ -30,8 +30,8 @@ const mailSkill = (): string => {
   return skill ? `${PLUGIN}:mail, ${skill}, ` : "";
 };
 
-// How the daily brief reaches the owner is the mail provider's fact (its own words), told to the owner's chat and to its expert, who sends it. Without mail the final answer is the brief.
-const briefHow = (mail: boolean): string => `How to deliver the daily brief: ${mail ? mailSlot()!.brief.how() : "there is no email in this setup, so your final answer is the whole brief itself, in the skill's format."}`;
+// How the daily brief reaches the owner is the mail provider's fact (its own words), told to the owner's chat and to its expert, who sends it. Without mail the chat message is the brief.
+const briefHow = (mail: boolean): string => `How to deliver the daily brief: ${mail ? mailSlot()!.brief.how() : "there is no email in this setup, so the chat message is the whole brief itself, in the skill's format."}`;
 
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n");
 
@@ -207,6 +207,9 @@ export function expertSystem(memory: string, o: { missing?: readonly string[]; m
   const s = subjectOf(w.caps, w.looker, { mail: w.looker.own ? mail : undefined });
   return join(say("expert", { personality: PERSONALITY, own: s.own, who: s.who }), rules(s, w.caps.has("heartbeat") && w.caps.has("wake")), s.own ? setupLine(o.missing ?? [], false) : undefined, styleBlock(o.style), memory);
 }
+
+// What every expert of a background check is told with each brief (persona/checkexpert.md): it sends its finished message itself, and its final answer is for the run only. A chat turn's expert returns the message instead.
+export const expertInCheck = (who: string): string => say("checkexpert", { who });
 
 // The message of one background check (persona/heartbeat.md): the trigger line of a look, with the per-check data and nothing standing (what to do in a check is every conversation's prompt, `background`).
 // The chat log since the last check and the facts go after it as data (heartbeat/look.ts).

@@ -141,7 +141,7 @@ test("mail skills and the look: archive unless the mail needs the owner, cold ou
   assert.doesNotMatch(mb, /Old briefs are never archived/);
   assert.match(mb, /notes are the strongest context/);
   const hb = readFileSync(join(import.meta.dirname, "..", "assistants", "ted", "persona", "background.md"), "utf8");
-  assert.match(hb, /Decision log: in the "triage" part of your final answer/); // the persona points at the skill; the rules live in the skill (asserted above)
+  assert.match(hb, /Decision log: in the "triage" part of the JSON you hand in/); // the persona points at the skill; the rules live in the skill (asserted above)
   assert.match(mb, /opened first \(a plain read: free, not judged, no cap\)[\s\S]*Never keep\s+a mail just because you did not read it/);
   assert.doesNotMatch(mb, /Do NOT open every email|archive newsletters unopened/);
   for (const provider of ["mailbird", "gmail"]) assert.ok(read(provider).split("\n").length < 90 && !/archive unless the mail needs the owner/.test(read(provider)), `${provider}: tools and quirks only, the rules are in the mail skill`);

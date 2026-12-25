@@ -14,7 +14,7 @@ import { sendNow, withSend, type Content } from "../src/modules/send/send.ts";
 import { OWNER_KEY } from "../src/core/ownerkey.ts";
 import { access, dropFiles } from "./util.ts";
 import { FULL_CAPABILITIES } from "@ted-assistant/messenger/testing";
-import { BROWSE_RUN, GROUP_CHAT, GROUP_LOOK, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
+import { BROWSE_RUN, FRIEND_LOOK, GROUP_CHAT, GROUP_LOOK, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
 
 // send: the model's one way to say something mid-turn (text, voice note, picture, reaction). Text before a tool call is never sent.
 
@@ -49,10 +49,35 @@ test("send: every run of a conversation is given the tool server, the browse wor
   assert.equal(servers({ ...base, kind: GROUP_CHAT, memory: { dir: "/tmp/n", groupId: "g1" } }).includes("send"), true);
   assert.equal(servers({ ...base, conversation: "owner", kind: OWNER_LOOK }).includes("send"), true, "the owner's look speaks in her chat");
   assert.equal(servers({ ...base, kind: GROUP_LOOK, groupId: "g1" }).includes("send"), true);
+  assert.equal(classify(TOOL, { text: "x" }, FRIEND_LOOK), "allow", "a look speaks only with send: every kind of conversation that gets looks has it");
   assert.equal(servers({ ...base, kind: BROWSE_RUN }).includes("send"), false);
   for (const old of ["tell", "picture"]) assert.equal(servers({ ...base, conversation: "owner", kind: OWNER_CHAT, memory: { dir: "/tmp/n" } }).includes(old), false, old);
   assert.equal(classify("mcp__tell__tell_user", { message: "x" }, GROUP_CHAT), "deny");
   assert.equal(classify("mcp__picture__send_picture", { id: "shot1" }, GROUP_CHAT), "deny");
+});
+
+test("send: in a look the copy marker works as in a reply: [[whole]] stays one message, a voice note is the voice argument", async () => {
+  const r = rig({ speech: true });
+  await r.pipeline.sendWhile(owner(), async () => {
+    await sendNow(OWNER_KEY, { text: "Your codes:\n\n[[whole]]AB-12\n\nCD-34[[/whole]]" });
+    await sendNow(OWNER_KEY, { text: "Spoken words here.", voice: true });
+  });
+  assert.equal(r.sent[0]!.text, "Your codes:\nAB-12\n\nCD-34", "the copy marker keeps its blank line: its lead-in and the pasted block are one message, no marker shown");
+  assert.deepEqual(r.spoken, ["Spoken words here."]);
+});
+
+test("send: a look's expert sends through the look's own sink and gate: it counts, and quiet hours hold it", async () => {
+  const delivered: string[] = [];
+  let counted = 0;
+  const { gateSink } = await import("../src/modules/send/send.ts");
+  await withSend("g-e", async (c) => (c.kind === "text" && delivered.push(c.text), "Sent."), async () => {
+    gateSink("g-e", (text) => (text.includes("late") ? "Not sent now: it is quiet hours, so it is held." : undefined));
+    // the expert's call arrives on the same key, so it meets the same sink and the same gate
+    assert.equal(await sendNow("g-e", { text: "Your brief: three things today." }), "Sent.");
+    assert.match(await sendNow("g-e", { text: "A late note." }), /quiet hours/);
+    counted = delivered.length;
+  });
+  assert.deepEqual([delivered, counted], [["Your brief: three things today."], 1]);
 });
 
 test("send: the sink is found by conversation while the turn runs, and only then", async () => {

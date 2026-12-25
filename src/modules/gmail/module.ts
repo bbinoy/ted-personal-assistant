@@ -29,7 +29,7 @@ const BRIEF_GMAIL = "The mail is Gmail: the mail skill's provider skill is 'ted-
 const briefHow = (): string =>
   settings.briefEmail && settings.mailSelfAddress
     ? `${BRIEF_GMAIL} Deliver the full brief with the Gmail send_message tool, exactly once, to ${JSON.stringify([settings.mailSelfAddress])} and nobody else (no cc, no bcc, no attachments, no draftId): subject starting with the emoji the skill names, body the complete brief as plain text (body, not htmlBody).`
-    : `${BRIEF_GMAIL} Do not deliver by email: your final answer is the whole brief itself, in the skill's format.`;
+    : `${BRIEF_GMAIL} Do not deliver by email: the chat message is the whole brief itself, in the skill's format.`;
 
 const mail: MailSlot = {
   brief: { how: briefHow, tool: () => (settings.briefEmail && settings.mailSelfAddress ? `${GMAIL_PREFIX}send_message` : undefined) },
