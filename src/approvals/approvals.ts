@@ -8,7 +8,8 @@ import { isTenantKey } from "../core/ownerkey.ts";
 import { judgeAnswer } from "./approvalmodel.ts";
 import type { OpenView, Recent } from "./approvalprompt.ts";
 import { latestSaid, recentIn } from "./recentchat.ts";
-import { sameCall } from "./declined.ts";
+import { callKey } from "../core/callkey.ts";
+import { closePending } from "./pendingstore.ts";
 import { isTypedYes, TYPED_YES_NEEDED } from "../modules/browse/paymentrules.ts";
 
 // Human-in-the-loop approvals over Signal. Several questions may be open at once; each is
@@ -93,6 +94,17 @@ export const noteLapsed = (scope: string, label: string, wait: string, outcome: 
     console.error("approvals: could not keep a lapsed approval:", (e as Error).message);
   }
 };
+
+const sameKey = (a: { tool: string; input: Record<string, unknown> }, b: { tool: string; input: Record<string, unknown> }): boolean => a.tool === b.tool && callKey(a.tool, a.input) === callKey(b.tool, b.input);
+
+// A call that ran on its own judgement while a question about exactly it was open (permissions.ts): close that question, so a late yes cannot run it twice. False when the question was answered
+// meanwhile (a yes, a no, a thumb, an edit, or a newer question took its place): nothing here may then run the call. Synchronous, so nothing can answer between the check and the caller's allow.
+export function settleAsk(scope: string, id: string, call: { tool: string; input: Record<string, unknown> }): boolean {
+  const still = [...open.values()].filter((o) => o.scope === scope && !o.done && sameKey(o.call, call));
+  if (!still.length || !closePending(scope, id, "superseded")) return false;
+  for (const o of still) o.resolve({ approved: false, superseded: true });
+  return true;
+}
 
 // How many questions are waiting for an answer in this conversation ("/status", conversation/ownercommands.ts).
 export const openCount = (scope: string): number => [...open.values()].filter((o) => o.scope === scope && !o.done).length;
@@ -348,8 +360,9 @@ export function request(
     }, minutes * 60_000);
     signal?.addEventListener("abort", onAbort);
     console.log(`approval requested: ${named}`);
-    // At most one open question per conversation for one action: a newer question about the same call closes the older one (declined.ts sameCall).
-    for (const o of open.values()) if (o.scope === opts.scope && !o.done && !o.typedYes && !opts.typedYes && o.call.tool === call.tool && sameCall(call.tool, o.call.input, call.input)) o.resolve({ approved: false, superseded: true });
+    // At most one open question per conversation for one call: a newer question about the same call (same tool and arguments) closes the older one. A different call that shares an id or a subject
+    // with it is another question and stays open.
+    for (const o of open.values()) if (o.scope === opts.scope && !o.done && !o.typedYes && !opts.typedYes && sameKey(o.call, call)) o.resolve({ approved: false, superseded: true });
     openChat++;
     if (!opts.resumed) prepareJudge(); // warm the judge while the owner reads the question (a restart does it once for all it brings back)
     // The message is the model's question, as written: no header, no footer. A 👍 / 👎 or a reply on it answers it (open is keyed by its timestamp).

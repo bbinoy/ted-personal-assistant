@@ -20,6 +20,8 @@ const LINE = LIMITS.quote;
 const BLOCK = 8000;
 const OUTWARD = 5; // journal lines of outward actions shown (mail, calendar)
 export interface ChatRead { text: string; mark: string; people: boolean; showed: (address: string) => string }
+// Has a person of this private conversation written (a message, a reaction, an edit) since the message with this timestamp? Read from the log, as `mark` is.
+export const wroteSince = (key: string, ts: number): boolean => ledgerEntries(convPaths(convIdOfKey(key)).messages).some((m) => !kindIs(m.kind, "said") && !kindIs(m.kind, "ledger") && m.ts > ts);
 const writes = (m: Sent): boolean => !kindIs(m.kind, "said") && !kindIs(m.kind, "ledger");
 
 export function readChat(key: string, now = Date.now()): ChatRead {

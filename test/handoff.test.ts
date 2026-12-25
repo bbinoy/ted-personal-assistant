@@ -6,7 +6,7 @@ import * as approvals from "../src/approvals/approvals.ts";
 import { makeApprove } from "../src/approvals/approvalask.ts";
 import { makeCanUseTool, renderHashOf, type Approve, type CallGuard } from "../src/approvals/permissions.ts";
 import { rehydrate, setContinuation } from "../src/approvals/handoff.ts";
-import { inFlight, isAsked, livePending, savePending, takeGrant } from "../src/approvals/pendingstore.ts";
+import { inFlight, askedRow, livePending, savePending, takeGrant } from "../src/approvals/pendingstore.ts";
 import { lapsedIn } from "../src/approvals/approvals.ts";
 import { convDb } from "../src/core/convdb.ts";
 import { convIdOfKey, groupConvId } from "../src/core/convpaths.ts";
@@ -66,7 +66,7 @@ test("a question that needs a yes ends the turn at once: the call is denied with
   assert.equal(sent.length, before + 1, "the question went out once");
   assert.equal(approvals.openCount("owner"), 1);
   assert.equal(inFlight("owner", Date.now()), false, "a question still waiting holds nothing back: it may wait a day");
-  assert.equal(isAsked("owner", CAL, input, (await renderHashOf("owner", CAL, input))!, Date.now()), true);
+  assert.equal(!!askedRow("owner", CAL, input, (await renderHashOf("owner", CAL, input))!, Date.now()), true);
   // the model repeating the call asks nothing new and waits for nothing
   const again = (await can(CAL, input, opts)) as { behavior: string; message: string };
   assert.equal(again.behavior, "deny");
