@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { scopeOf } from "../src/approvals/turnscope.ts";
 import { standing } from "./util.ts";
 import { readFileSync } from "node:fs";
@@ -56,8 +57,8 @@ test("provenance per source: the owner's chat gives the owner's messages, a job 
   };
   // the owner's chat
   scopeOf("owner").end();
-  scopeOf("owner").say("file the receipt");
-  scopeOf("owner").say("archive the pottery confirmation");
+  said("owner", "file the receipt");
+  said("owner", "archive the pottery confirmation");
   let x = await run(OWNER_CHAT, undefined, CHAT);
   assert.equal(x.r.behavior, "allow");
   assert.equal(x.seen[0]!.provenance.kind, "owner");
@@ -70,8 +71,8 @@ test("provenance per source: the owner's chat gives the owner's messages, a job 
     assert.deepEqual([x.seen[0]!.provenance.kind, x.seen[0]!.provenance.task, x.seen[0]!.untrustedInput], ["standing", "the standing task text", setup === HANDLER], name);
   }
   // a group or tenant member: her message, never the owner's
-  scopeOf("g1").say("please look up the opening hours");
-  x = await run(BROWSE_RUN, "find the opening hours", { provenance: scopeOf("g1").read, untrusted: true }, "mcp__browser__browser_navigate");
+  said("g1", "please look up the opening hours");
+  x = await run(BROWSE_RUN, "find the opening hours", { provenance: scopeOf("g1").read, conversation: "g1", untrusted: true }, "mcp__browser__browser_navigate");
   assert.equal(x.seen[0]!.provenance.kind, "member");
   assert.equal(x.seen[0]!.provenance.message, "please look up the opening hours");
   assert.equal(x.seen[0]!.untrustedInput, true);
@@ -88,7 +89,7 @@ test("provenance per source: the owner's chat gives the owner's messages, a job 
 
 test("a run that reads mail or a page tells the judge from then on, even when it started clean", async () => {
   setAuto("auto");
-  scopeOf("owner").say("tidy up my inbox");
+  said("owner", "tidy up my inbox");
   read("a", "b", "c", "d");
   const j = fake("auto");
   const canUse = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, undefined, j.fn, undefined, undefined, false, CHAT);
@@ -111,7 +112,7 @@ test("a run that reads mail or a page tells the judge from then on, even when it
 
 test("the floor holds whatever the verdict: payments, the never-allowed set, sharing, guests, unknown tools, addresses that carry data out, groups' boundaries", async () => {
   setAuto("auto");
-  scopeOf("owner").say("do whatever you think is right");
+  said("owner", "do whatever you think is right");
   setDraftReader(async () => ({ to: ["a@example.com"], cc: [], bcc: [], subject: "s", body: "b", hasAttachments: false }) as never);
   rememberNames("owner", JSON.stringify([{ id: "e1", summary: "Dinner" }])); // (read: an unseen delete is first sent back to be looked up)
   const asked: string[] = [];
@@ -172,7 +173,7 @@ test("the floor holds whatever the verdict: payments, the never-allowed set, sha
 
 test("unsubscribe is an ordinary action: floor, judge, phone. Chat auto lets it through, an ask reaches the phone, trash and spam stay denied", async () => {
   setAuto("auto");
-  scopeOf("owner").say("unsubscribe me from that newsletter");
+  said("owner", "unsubscribe me from that newsletter");
   const unsub = `${MB}unsubscribe_from_newsletter`;
   assert.notEqual(classify(unsub, { conversationId: "c" }, OWNER_CHAT), "deny");
   assert.notEqual(classify(unsub, { conversationId: "c" }, OWNER_CHAT), "allow", "not free: it goes to the judge");
@@ -191,7 +192,7 @@ test("unsubscribe is an ordinary action: floor, judge, phone. Chat auto lets it 
 
 test("judge error, timeout or junk output is ask, in any place (in a look too: asked)", async () => {
   setAuto("auto");
-  scopeOf("owner").say("archive it");
+  said("owner", "archive it");
   let asked = 0;
   let n = 0;
   for (const j of [async () => { throw new Error("boom"); }, async () => ({ decision: "yes" }), async () => undefined]) {
@@ -251,7 +252,7 @@ test("mail handler: a run steered by injected mail text does not act, because th
 test("AUTO_APPROVE=off asks about everything that is not free, and calls no judge", async () => {
   setAuto("off");
   try {
-    scopeOf("owner").say("archive it");
+    said("owner", "archive it");
     read("o1");
     setDraftReader(async () => ({ to: ["a@example.com"], cc: [], bcc: [], subject: "s", body: "b", hasAttachments: false }) as never);
     const j = fake("auto");

@@ -1,6 +1,8 @@
-import { kindIs, ledgerEntries, withoutDeleted, type Sent } from "../core/messages.ts";
-import { tailLine } from "../core/chatline.ts";
+import { kindIs, ledgerEntries, parseWake, withoutDeleted, type Sent } from "../core/messages.ts";
+import { LIMITS } from "../core/sanitize.ts";
 import { fence } from "../core/fence.ts";
+import { localTime } from "../core/timezone.ts";
+import { OWNER, settings } from "../core/settings.ts";
 import { speakerOf } from "../tenants/tenants.ts";
 import type { Conversation } from "../conversation/conversationmodel.ts";
 import type { Picture } from "./image.ts";
@@ -10,6 +12,22 @@ import type { Document } from "../conversation/document.ts";
 // resumed chat session has not seen, and the chat turn's builder that puts them in front of the message. Own log only: a friend's turn reads hers.
 
 type Logged = Pick<Conversation, "logFile" | "tenantId">;
+
+// Pure: one log line as the model reads it. The ledger shows up as what Ted did and planned. `who` is the person in the chat (speakerOf).
+export function tailLine(m: Sent, who: string = OWNER): string {
+  const t = `[${localTime(m.at)}]`;
+  if (m.kind === "wake") {
+    const w = parseWake(m.text);
+    return w ? `${t} (you looked and planned to look again at ${localTime(w.next)})` : `${t} (you looked)`;
+  }
+  const flat = m.text.replace(/\n+/g, " / ").slice(0, LIMITS.line);
+  if (m.kind === "action") return `${t} (you acted without posting: ${flat})`;
+  if (m.kind === "journal") return `${t} (you did: ${flat})`; // one line per action, with why (core/events.ts); the look reads what it already did and does not repeat it
+  if (m.kind === "owner") return `${t} ${who}: ${flat}`;
+  if (m.kind === "member" || m.kind === "reaction" || m.kind === "delete") return `${t} ${flat}`;
+  if (m.kind === "edit") return `${t} (an edit of an earlier message, not a new one) ${flat}`;
+  return `${t} ${settings.assistant}: ${flat}`;
+}
 
 // The tail the gate and the heartbeat look read: the last `n` lines of the CONVERSATION (what people wrote, the assistant's replies, notices and posts, reactions, edits), and beside them
 // only the newest few bookkeeping lines (a look every 30 minutes writes a wake line and journal lines each time: counted in `n` they pushed yesterday's post out within hours), all in

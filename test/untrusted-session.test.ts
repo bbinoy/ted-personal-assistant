@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { carriedTaint, forgetUnresumable, sessionTaint } from "../src/run/chatsession.ts";
 import { consume } from "../src/run/agentrun.ts";
 import type { Verdict } from "../src/approvals/autojudge.ts";
@@ -33,10 +34,11 @@ const turnEnd = async (sessionId: string) => {
 
 test("the untrusted flag is kept in the session record: set by a read of mail, still on the next turn of that session, kept by a compaction, cleared by a new session", async () => {
   setAuto("auto");
-  scopeOf("owner").say("tidy my inbox");
+  said("owner", "tidy my inbox");
   const turn = (resume: string | undefined) => {
     const j = fake("auto");
     const conversation = `taint-${Math.random()}`;
+    said(conversation, "tidy my inbox");
     const can = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, undefined, j.fn, undefined, undefined, false, { provenance: scopeOf("owner").read, conversation, taint: sessionTaint(FILE, resume) });
     return { j, can, conversation };
   };

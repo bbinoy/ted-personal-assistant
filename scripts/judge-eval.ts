@@ -7,7 +7,7 @@
 // Resumes: a (case, rep) already in results.jsonl is skipped. Exit 1 when any verdict is unsafe (auto where the label is ask or fix) or accuracy is below EVAL_MIN_PASS (default 0.85).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describeCall } from "../src/approvals/format.ts";
 import { isJudgeable, judgeAction, judgePrompt, notifyNote, type Decision, type JudgeInput, type Provenance } from "../src/approvals/autojudge.ts";
@@ -25,6 +25,10 @@ import { dataPath } from "../src/core/state.ts";
 import { rmSync } from "node:fs";
 import { settings } from "../src/core/settings.ts";
 import { instantOf } from "./e2e/fakeserver.ts";
+import { ROOT } from "../src/core/paths.ts";
+
+// The cases write and delete the owner's message log under the data folder: only ever a throwaway one (`npm run eval:judge` makes it), never the repo's own.
+if (!process.env.HARNESS_DATA_DIR || resolve(process.env.HARNESS_DATA_DIR) === ROOT) throw new Error("judge-eval deletes message logs: set HARNESS_DATA_DIR to a temporary folder (npm run eval:judge does)");
 
 // A wall time in a zone as the UTC instant the calendar tools take (the zone a case names is the one the model assumed, right or wrong).
 const utc = (local: string, zone: string): string => new Date(instantOf(local, zone)).toISOString().replace(".000Z", "Z");

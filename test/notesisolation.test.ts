@@ -24,6 +24,7 @@ const { makeCanUseTool } = await import("../src/approvals/permissions.ts");
 const { setDraftReader } = await import("../src/modules/mailbird/module.ts");
 const { scopeOf } = await import("../src/approvals/turnscope.ts");
 const { CHAT } = await import("./util.ts");
+const { said } = await import("./said.ts");
 const { OWNER_CHAT } = await import("./runkinds.ts");
 const { namesPrompt } = await import("../src/memory/notes.ts");
 const { dreamPrompt, readNoteFiles } = await import("../src/conversation/dream.ts");
@@ -83,7 +84,7 @@ async function handedTo(name: keyof typeof KINDS): Promise<Record<string, string
   setDraftReader((async () => ({ to: ["claims@example.org"], cc: [], bcc: [], subject: "s", body: "b", hasAttachments: false })) as never);
   const shown: string[] = [];
   const judge = async (i: { notes?: string }) => (shown.push(i.notes ?? ""), { decision: "ask" as const, reason: "x" });
-  scopeOf(conv.key).say("send it");
+  said(conv.key, "send it");
   const canUse = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, built.memory!.dir, judge as never, undefined, undefined, false, { ...CHAT, provenance: scopeOf(conv.key).read, conversation: conv.key, untrusted: true });
   await canUse("mcp__mailbird__send_message_now", { messageId: 1, confirm: true }, { signal: new AbortController().signal } as never);
   assert.equal(shown.length, 1, `${name}: the judge was asked`);

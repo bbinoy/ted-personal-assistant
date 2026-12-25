@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { attachmentOf } from "../src/modules/mailbird/attachments.ts";
@@ -10,7 +11,6 @@ import { convIdOfKey, convPaths } from "../src/core/convpaths.ts";
 import { adoptFile, endTurn, heldPath, loadFile, MAX_FILES, withTempFile } from "../src/modules/send/shots.ts";
 import { isPicture } from "../src/conversation/openbytes.ts";
 import { makeCanUseTool } from "../src/approvals/permissions.ts";
-import { scopeOf } from "../src/approvals/turnscope.ts";
 import { readAudit } from "../src/core/audit.ts";
 import type { Verdict } from "../src/approvals/autojudge.ts";
 import { OWNER_KEY } from "../src/core/ownerkey.ts";
@@ -170,7 +170,7 @@ test("open_file: every conversation has it; a url call is judged and a held-file
 // open_file with a url is a page fetch like WebFetch (an address can carry data out): judged, vetoed unless public, audited with its url. A held file or a mail attachment is free.
 test("open_file: a url is judged like WebFetch (clean run and untrusted run), a held file is not, and the audit carries the url", async () => {
   const opts = { signal: new AbortController().signal } as never;
-  scopeOf("owner").say("what does the council report say about bins");
+  said("owner", "what does the council report say about bins");
   for (const untrusted of [false, true]) {
     const seen: unknown[] = [];
     let asked = 0;

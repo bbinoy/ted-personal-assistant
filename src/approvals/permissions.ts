@@ -327,13 +327,15 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     // untrusted mail or pages. The judge weighs it with the person's standing rules in the notes; it fails toward asking.
     const reached = view && MAIL_OUT.has(entryFor(tool)?.view ?? "") ? view : entryFor(tool)?.action === "calendar-write" ? { action: "send" as const, to: peopleIn(input), cc: [], bcc: [] } : undefined;
     const own = reached && isUntrusted() ? await mailToolsOf(tool)?.ownAddresses?.(conversation).catch(() => []) : undefined; // the person's own mail accounts as the provider reports them; unconfirmed: none
-    // The judge reads the conversation's own chat as it is when it judges (recentchat.ts). The person's words for the recipient check: the message that started the turn and, in a private chat, what they wrote in that chat.
+    // The judge reads the conversation's own chat as it is when it judges (recentchat.ts). The person's words for the recipient check: the message that started the turn, nothing else; every other
+    // address is listed with the chat's fact about it. With a person's request on record but no line of a person in the log there is nothing to read it against: ask.
     const judgeOnce = async () => {
       const chat = readChat(conversation);
-      const words = `${provenance?.kind === "owner" || provenance?.kind === "member" ? provenance.message : ""}\n${chat.said}`;
+      const words = provenance?.kind === "owner" || provenance?.kind === "member" ? provenance.message : "";
       const outside = reached && isUntrusted() ? recipientsOutside(reached, input, words, knownAtStart, own ?? []) : [];
       if (outside.length) log(tool, "judge-fact", source, { reason: "recipients-outside", recipients: outside.length });
-      const v = await judge({ description, provenance: provenance!, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, chat: chat.text, ...(reached && isUntrusted() ? { outside: outside.map((a) => `${a}: ${chat.showed(a)}`) } : {}) });
+      const blind = (provenance?.kind === "owner" || provenance?.kind === "member") && !chat.people;
+      const v: Verdict = blind ? { decision: "ask", reason: "no message of the person is in the log" } : await judge({ description, provenance: provenance!, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, ...(provenance?.kind === "derived" && provenance.by === "assistant" ? {} : { chat: chat.text }), ...(reached && isUntrusted() ? { outside: outside.map((a) => `${a}: ${chat.showed(a)}`) } : {}) });
       return { v, mark: chat.mark };
     };
     if (settings.autoApprove !== "off" && provenance && !g?.payment && (g?.kind !== "ask" || g.judge === true) && (g?.judge === true || isJudgeable(tool, input, view))) {

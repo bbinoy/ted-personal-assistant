@@ -1,46 +1,59 @@
 import { foldEdits, kindIs, ledgerEntries, withoutDeleted, type Sent } from "../core/messages.ts";
 import type { Recent } from "./approvalprompt.ts";
 import { convIdOfKey, convPaths } from "../core/convpaths.ts";
-import { isTenantKey, kindOfKey } from "../core/ownerkey.ts";
-import { tailLine } from "../core/chatline.ts";
+import { kindOfKey } from "../core/ownerkey.ts";
 import { LIMITS } from "../core/sanitize.ts";
 import { localTime } from "../core/timezone.ts";
 import { mentions } from "../policy/mailview.ts";
-import { speakerOf } from "../tenants/tenants.ts";
 
-// THE CHAT THE APPROVAL JUDGE READS (the action judge, the question writer and the check): the conversation's own log, read live when it judges, oldest first, with the speaker and the
-// time on each line, approval questions and their answers included (the answer to a question is a line like any other: it is logged on arrival, before it is looked at). The same lines a run
-// is shown (core/chatline.ts); one message in full up to LINE characters, and one that is longer ends in a mark that says so (a draft the judge cannot read to its end is no draft it may approve);
-// the whole block is bounded and the newest lines are kept. A conversation reads only its own log (convPaths): a group's lines carry the speaker's name, a friend's her name.
+// THE CHAT THE APPROVAL JUDGE READS (the action judge, the question writer and the check): the conversation's own log, read live when it judges, oldest first, approval questions and their
+// answers included (an answer is logged on arrival, before it is looked at). One JSON object per line, {at, from, kind?, text}: `from` is set by code alone ("person" in a private chat, "member"
+// in a group, "assistant", "code" for the journal's own lines), so a message that quotes a mail, or a member's profile name, cannot pose as another speaker; newlines stay escaped inside `text`.
+// `kind` marks an approval question, a reaction, an edit (shown beside the original, never folded into it: an edit is never an answer and names no recipient) and a journal line. A deleted message
+// is gone. The journal lines shown are the last few of outward actions (mail, calendar), so a yes already used can be seen to have been used. One message in full up to LINE characters, and one
+// that is longer says it is cut inside its text (a draft the judge cannot read to its end is no draft it may approve); the block is bounded and the newest lines are kept. A conversation reads only
+// its own log (convPaths).
 // `mark` says how much the people of the conversation have written (messages, reactions, edits, deletions): a verdict given on a chat that has changed since is stale (permissions.ts).
-// `said`: the person's own words in the block, for the recipient check (a group has none here: only the member whose message started the turn counts, autojudge.ts).
-// `showed`: for one address, a fact: whether a message of ours in the block showed it, when, and whether the person has written since. Nothing of ours counts as the person naming it.
+// `people`: some line of the log is a person's; with none there is nothing to judge a request against. `showed`: for one address, a fact: whether the person wrote it (in a group: a member), whether a
+// message of ours showed it, when, and whether they wrote since. Nothing of ours counts as the person naming it.
 const LINE = LIMITS.quote;
 const BLOCK = 8000;
-export interface ChatRead { text: string; mark: string; said: string; showed: (address: string) => string }
+const OUTWARD = 5; // journal lines of outward actions shown (mail, calendar)
+export interface ChatRead { text: string; mark: string; people: boolean; showed: (address: string) => string }
 const writes = (m: Sent): boolean => !kindIs(m.kind, "said") && !kindIs(m.kind, "ledger");
 
 export function readChat(key: string, now = Date.now()): ChatRead {
+  const group = kindOfKey(key) === "group";
   const raw = ledgerEntries(convPaths(convIdOfKey(key)).messages);
-  const who = speakerOf({ tenantId: isTenantKey(key) ? key.slice("tenant:".length) : undefined });
-  const all = foldEdits(withoutDeleted(raw)).filter((m) => !kindIs(m.kind, "ledger"));
+  const live = withoutDeleted(raw).filter((m) => m.kind !== "delete");
+  const acts = new Set(live.filter((m) => m.kind === "journal" && (m.cat === "mail" || m.cat === "calendar")).slice(-OUTWARD));
   const win: { m: Sent; line: string }[] = [];
-  for (let n = 0, i = all.length - 1; i >= 0; i--) {
-    const line = ((): string => { try { return tailLine(all[i]!, who, { max: LINE, label: true }); } catch { return ""; } })(); // (a line with a bad time is left out, it must not take the judge down)
-    if (!line || (win.length && n + line.length > BLOCK)) { if (line) break; continue; }
-    win.unshift({ m: all[i]!, line });
+  for (let n = 0, i = live.length - 1; i >= 0; i--) {
+    const m = live[i]!;
+    if (kindIs(m.kind, "ledger") && !acts.has(m)) continue;
+    const from = m.kind === "journal" ? "code" : kindIs(m.kind, "said") ? "assistant" : group ? "member" : "person";
+    const kind = ["approval", "reaction", "edit", "journal"].includes(m.kind) ? m.kind : undefined;
+    const text = m.text.length > LINE ? `${m.text.slice(0, LINE)}… [cut: ${m.text.length - LINE} more characters]` : m.text;
+    let line: string;
+    try { line = JSON.stringify({ at: localTime(m.at), from, ...(kind ? { kind } : {}), text }); } catch { continue; } // (a line with a bad time is left out, it must not take the judge down)
+    if (win.length && n + line.length > BLOCK) break;
+    win.unshift({ m, line });
     n += line.length + 1;
   }
-  const people = win.filter((w) => kindIs(w.m.kind, "inbound"));
+  const at = (m: Sent): string => localTime(m.at);
   return {
     text: win.length ? `now: ${localTime(new Date(now).toISOString())}\n${win.map((w) => w.line).join("\n")}` : "",
     mark: `${raw.filter(writes).length}/${raw.findLast(writes)?.ts}`,
-    said: kindOfKey(key) === "group" ? "" : people.map((w) => w.m.text).join("\n"),
+    people: raw.some((m) => kindIs(m.kind, "inbound")),
     showed: (address) => {
-      const at = win.findLastIndex((w) => kindIs(w.m.kind, "said") && mentions(w.m.text.slice(0, LINE).toLowerCase(), address));
-      if (at < 0) return "no message in the chat above shows it";
-      const later = win.slice(at + 1).filter((w) => kindIs(w.m.kind, "inbound"));
-      return `shown in the assistant's ${win[at]!.m.kind === "approval" ? "approval question" : "message"} of ${localTime(win[at]!.m.at)}; ${later.length ? `the person wrote ${later.length} message(s) after it, the last at ${localTime(later.at(-1)!.m.at)}` : "the person has written nothing since"}`;
+      const find = (flag: "inbound" | "said") => win.findLastIndex((w) => kindIs(w.m.kind, flag) && mentions(w.m.text.slice(0, LINE).toLowerCase(), address));
+      const theirs = find("inbound");
+      const ours = find("said");
+      const parts = [
+        ...(theirs >= 0 ? [`${group ? "a member" : "the person"} wrote it in a message of ${at(win[theirs]!.m)}`] : []),
+        ...(ours >= 0 ? [`shown in the assistant's ${win[ours]!.m.kind === "approval" ? "approval question" : "message"} of ${at(win[ours]!.m)}; ${(() => { const later = win.slice(ours + 1).filter((w) => kindIs(w.m.kind, "inbound")); return later.length ? `${group ? "members" : "the person"} wrote ${later.length} message(s) after it, the last at ${at(later.at(-1)!.m)}` : `${group ? "no member" : "the person"} has written nothing since`; })()}`] : []),
+      ];
+      return parts.join("; ") || "no message in the chat above shows it";
     },
   };
 }

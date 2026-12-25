@@ -734,7 +734,6 @@ src/core/until.ts  the one "until" value of /pause and /quiet: parse, test, word
 src/core/notify.ts  notify(key, rule, text): told once / per day / every N ms, and a system matter as a fact for the owner's next run
 src/core/contain.ts  `isInside`: path containment
 src/core/convdb.ts  assistant.db schema and accessors
-src/core/chatline.ts  one log line as a model reads it (the tail, the judge's chat)
 src/core/convpaths.ts  the one place that builds data paths
 src/core/cooldown.ts  usage-limit cooldown per payer
 src/core/db.ts  the SQLite module: WAL, migrations, tx

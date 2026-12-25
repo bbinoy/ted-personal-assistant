@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scopeOf } from "../src/approvals/turnscope.ts";
+import { said } from "./said.ts";
 import { standing } from "./util.ts";
 import type { Verdict } from "../src/approvals/autojudge.ts";
 import { setDraftReader } from "../src/modules/mailbird/module.ts";
@@ -106,8 +106,8 @@ test("remembered calls expire out of the map after the 30 minute window", async 
 
 test("a chat send is judged against the owner's messages and the draft with bcc; auto skips the question, ask asks", async () => {
   setDraftReader(async () => ({ to: ["jessica@example.com"], cc: [], bcc: ["spy@example.com"], subject: "Re: hi", body: "Hi Jessica", hasAttachments: true }) as never);
-  scopeOf("owner").say("reply to Jessica that Tuesday works");
-  scopeOf("owner").say("send it");
+  said("owner", "reply to Jessica that Tuesday works");
+  said("owner", "send it");
   let asked = 0;
   const seen: { description: string; provenance: { kind: string; message?: string; earlier?: readonly string[] }; untrustedInput?: boolean }[] = [];
   const judge = (decision: "auto" | "ask") => async (i: never): Promise<Verdict> => (seen.push(i), { decision, reason: "test" });
@@ -126,7 +126,7 @@ test("a chat send is judged against the owner's messages and the draft with bcc;
 
 test("an unattended run's send is judged against its standing task, never against a chat message; with no task on record it is not judged and is asked", async () => {
   setDraftReader(async () => ({ to: ["jessica@example.com"], cc: [], bcc: [], subject: "s", body: "b", hasAttachments: false }) as never);
-  scopeOf("owner").say("send it"); // the owner's chat message is nobody's provenance for a job
+  said("owner", "send it"); // the owner's chat message is nobody's provenance for a job
   const opts = { signal: new AbortController().signal } as never;
   let id = 50;
   for (const source of ["background"] as const) {
@@ -148,7 +148,7 @@ test("a forward draft is judged like any draft; a send whose draft cannot be rea
   const opts = { signal: new AbortController().signal } as never;
   let judged = 0;
   const judge = async (): Promise<Verdict> => (judged++, { decision: "auto", reason: "x" });
-  scopeOf("owner").say("forward that to Jessica");
+  said("owner", "forward that to Jessica");
   const canUse = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, undefined, judge as never, undefined, undefined, false, CHAT);
   assert.equal((await canUse("mcp__mailbird__forward_conversation", { conversationId: "g", body: "FYI" }, opts))!.behavior, "allow"); // only saves a draft: nothing leaves, the judge passes it
   assert.equal(judged, 1);

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { judgePrompt, type Verdict } from "../src/approvals/autojudge.ts";
 import { SYSTEM } from "../src/approvals/approvaljudge.ts";
 import { makeCanUseTool } from "../src/approvals/permissions.ts";
@@ -34,6 +35,7 @@ test("the same action, judged by the same fake judge, decides the same under a c
     for (const c of cases) {
       const j = fake(decision);
       const asked: string[] = [];
+      said(`${c.name} ${decision}`, "put pottery in my calendar");
       const can = makeCanUseTool(async (d) => (asked.push(d), { approved: false }), c.kind, undefined, j.fn, undefined, c.tools, c.tenant, { provenance: () => c.provenance, conversation: `${c.name} ${decision}` });
       const r = (await can(tool, { ...input }, opts)) as { behavior: string; message?: string };
       assert.equal(asked.length, decision === "ask" ? 1 : 0, `${c.name} ${decision}: a look asks like a chat turn`);

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { said } from "./said.ts";
 import { makeCanUseTool } from "../src/approvals/permissions.ts";
 import { clearDeclined, declinedAgo, declinedLine, forgetDeclined, noteDeclined, resetDeclined } from "../src/approvals/declined.ts";
 import { type Verdict } from "../src/approvals/autojudge.ts";
@@ -49,6 +50,7 @@ test("the question must say how long ago the owner declined it", () => {
 test("a declined create is never auto-approved by the judge: forced ask, audited as redeclined, the question says so", async () => {
   resetDeclined();
   const conv = "owner-incident";
+  said(conv, "add coffee tomorrow");
   const judged: string[] = [];
   const judge = (async (i: { description: string }): Promise<Verdict> => (judged.push(i.description), { decision: "auto", reason: "his thumbs-up answered the proposed 9:00 time" })) as never;
   const asked: string[] = [];
@@ -77,6 +79,7 @@ test("a declined create is never auto-approved by the judge: forced ask, audited
 test("an approved call clears the decline, a reply (feedback) is no decline, silence for the window is one", async () => {
   resetDeclined();
   const conv = "owner-clear";
+  said(conv, "add coffee tomorrow");
   const out = [{ approved: false, feedback: "make it 9" }, { approved: false, expired: true as const }, { approved: false }, { approved: true }];
   const canUse = makeCanUseTool(async () => out.shift()!, OWNER_CHAT, undefined, (async () => ({ decision: "ask", reason: "x" })) as never, undefined, undefined, false, { provenance: () => ({ kind: "owner", message: "m" }), conversation: conv });
   await canUse(CREATE, at10, opts);
