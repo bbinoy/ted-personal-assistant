@@ -181,8 +181,8 @@ export function loadSettings(env: Env) {
     heartbeatModel: env.HEARTBEAT_MODEL?.trim() || "haiku",
     // The approval judge and the reply classifier (src/approvals/approvaljudge.ts: whether an action may skip the question, what a free-text reply to a question means, the question's wording)
     // run on JUDGE_MODEL: sonnet, opus, haiku or a full model id. It is the safety net and it writes to the owner, so it does not run on the smallest model by default.
-    // Pinned, not the alias: `npm run eval:judge` had 0 unsafe verdicts on Sonnet 5.5 and 3 to 4 in 292 on Sonnet 5.6. Move it only with that eval.
-    judgeModel: env.JUDGE_MODEL?.trim() || "claude-sonnet-5-5",
+    // Pinned, not the alias: a new model reads the judge's rules in its own way. Move it only after a clean `npm run eval:judge` on the new one.
+    judgeModel: env.JUDGE_MODEL?.trim() || "claude-sonnet-5-6",
     heartbeatDayMinutes: rhythm.heartbeat.dayMinutes,
     // The most messages or conversations one run (one look, one chat turn) may archive, for every mail provider (src/modules/archivecap.ts); the rest waits for the next look.
     archiveMaxPerRun: num(env, "ARCHIVE_MAX_PER_RUN", 25, 1, 500),

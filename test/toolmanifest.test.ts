@@ -40,7 +40,7 @@ test("manifest: every entry classifies the same way for every run: not there (de
       // Read/Write/Edit also need a path inside the notes: with none the file rule denies first
       if (e.provider === "builtin" && e.action === "note-file") continue;
       const held = run.who !== "browse" || browseTools().has(e.tool); // (the browse worker holds its browser and web search, nothing else)
-      assert.equal(classify(e.tool, e.provider === "files" ? { url: "https://example.org/a.pdf" } : {}, run), !there || !held || NEVER_ACTIONS.has(e.action) ? "deny" : isFree(e.tool) ? "allow" : "ask", `${e.tool} (${name(run)})`); // (open_file is probed with a url: without one the call is free; a never-allowed action is denied wherever the tool exists)
+      assert.equal(classify(e.tool, e.provider === "files" ? { url: "https://example.org/a.pdf" } : {}, run), !there || !held || NEVER_ACTIONS.has(e.action) ? "deny" : isFree(e.tool) || e.provider === "files" ? "allow" : "ask", `${e.tool} (${name(run)})`); // (open_file is probed with a public url: free by freeWhen; a never-allowed action is denied wherever the tool exists)
     }
   }
 });
@@ -66,10 +66,10 @@ test("manifest: which tools run free and which are judged, tool by tool; the sam
     [`${N}notion-update-page`]: "judged",
     [`${N}notion-create-comment`]: "judged",
     WebSearch: "free",
-    WebFetch: "judged",
-    "mcp__files__open_file": "judged", // (a call without a url is free: freeWhen)
+    WebFetch: "judged", // (a public address is free: freeWhen)
+    "mcp__files__open_file": "judged", // (a public url or none is free: freeWhen)
     Skill: "free",
-    "mcp__browse__browse": "judged",
+    "mcp__browse__browse": "free",
     "mcp__send__send": "free",
     "mcp__memory__forget_note": "free",
   };
@@ -150,7 +150,7 @@ test("manifest: every connector tool the model is given by default (a module's `
 test("manifest: the group's rules are not flags and stay as they were", () => {
   const dir = "/nonexistent-group-dir";
   assert.equal(classify("WebSearch", { query: "x" }, GROUP_CHAT), "allow");
-  assert.equal(classify("WebFetch", { url: "https://example.com" }, GROUP_CHAT), "ask");
+  assert.equal(classify("WebFetch", { url: "https://example.com" }, GROUP_CHAT), "allow");
   assert.equal(classify(`${MB}send_message_now`, {}, GROUP_CHAT), "deny");
   assert.equal(classify(`${CAL}create_calendar_event`, {}, GROUP_CHAT), "deny");
   assert.equal(classify("Read", { file_path: `${dir}/x.md` }, GROUP_CHAT), "deny");

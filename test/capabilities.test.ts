@@ -185,11 +185,11 @@ test("capabilities: classify follows the set: the same probes for the owner, a g
   const row = (who: typeof owner) => probes.map(([t, i]) => who(t, i));
   const A = "allow";
   const D = "deny";
-  assert.deepEqual(row(owner), [A, "ask", A, D, A, A, A, A, A, A, "ask", "ask", D, A, "ask", A, A, A, D, A, D, "ask", "ask", "ask"], "owner");
-  const g = [A, "ask", A, A, A, A, A, A, A, A, D, "ask", D, D, D, D, D, D, D, D, D, D, D, D]; // (browse is judged in a group like in the owner's chat, with the member's words as provenance)
+  assert.deepEqual(row(owner), [A, A, A, D, A, A, A, A, A, A, "ask", A, D, A, "ask", A, A, A, D, A, D, "ask", "ask", "ask"], "owner");
+  const g = [A, A, A, A, A, A, A, A, A, A, D, A, D, D, D, D, D, D, D, D, D, D, D, D];
   assert.deepEqual(row(group), g, "group");
   assert.deepEqual(row(friend), g, "friend (the default record)");
-  assert.deepEqual(row(bare), [A, "ask", A, A, A, D, A, D, D, D, D, D, D, D, D, D, D, D, D, D, D, D, D, D], "chat only");
+  assert.deepEqual(row(bare), [A, A, A, A, A, D, A, D, D, D, D, D, D, D, D, D, D, D, D, D, D, D, D, D], "chat only");
   assert.deepEqual(row(all), g, "every capability at once is still a group's set, not the owner's");
 });
 
@@ -222,13 +222,13 @@ test("capabilities: every manifest row names its capability, and a group never h
   }
 });
 
-test("capabilities: opening a page is every conversation's (judged by the floor), the owner's connectors and the admin's tools are the login's alone", () => {
+test("capabilities: opening a page is every conversation's and free, the owner's connectors and the admin's tools are the login's alone", () => {
   const friend = toolsFor(resolveCapabilities(["chat", "mail", "calendar", "notion", "drive", "admin", "login"], { own: {} }), FRIEND_CHAT);
   for (const set of [toolsFor(groupCapabilities()), friend, toolsFor(groupCapabilities(), GROUP_LOOK)]) {
     assert.ok(set.has("WebFetch") && set.has("WebSearch"));
     assert.ok(![...set].some((t) => t.startsWith("mcp__claude_ai_") || t.startsWith("mcp__mailbird__") || t.startsWith("mcp__tenants__")));
   }
-  assert.equal(classify("WebFetch", { url: "https://example.com/" }, GROUP_CHAT, undefined, toolsFor(groupCapabilities())), "ask", "a plain address is judged");
+  assert.equal(classify("WebFetch", { url: "https://example.com/" }, GROUP_CHAT, undefined, toolsFor(groupCapabilities())), "allow", "a public address is free");
   assert.equal(classify("WebFetch", { url: "file:///etc/passwd" }, GROUP_CHAT, undefined, toolsFor(groupCapabilities())), "deny", "the floor still holds");
   // the login is what adds the connectors, and nothing else does
   const withLogin = toolsFor(resolveCapabilities(CAPABILITIES, { login: true }), OWNER_CHAT);

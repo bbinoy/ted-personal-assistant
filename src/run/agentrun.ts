@@ -249,7 +249,7 @@ export function buildOptions(approve: Approve, opts: RunOptions, resume: string 
     resume,
     persistSession: browsing ? false : undefined, // the browse worker's session is never written to ~/.claude: its tool calls can carry a card typed by code, and nothing resumes a browse run
     // Built-ins: Skill, and for chat Read / Write / Edit (confined to the notes folder by
-    // policy.ts) and WebSearch / WebFetch (search freely, open a page only after approval). No Bash. Everything else the agent can do is an MCP tool (Mailbird,
+    // policy.ts) and WebSearch / WebFetch (search and open public pages freely). No Bash. Everything else the agent can do is an MCP tool (Mailbird,
     // Notion, Calendar...), gated by canUseTool.
     tools: [...builtinTools(tools), ...(delegation ? ["Agent"] : [])],
     agents: opts.experts?.setup.agents,

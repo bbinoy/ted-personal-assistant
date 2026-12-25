@@ -80,7 +80,7 @@ test("the browse sub-run inherits the provenance and the conversation of the run
   const j = fake("ask");
   setAuto("auto");
   const can = makeCanUseTool(async () => ({ approved: false }), BROWSE_RUN, undefined, j.fn, undefined, undefined, false, { provenance: o.provenance, conversation: o.conversation, browseTask: guard.task, untrusted: true });
-  await can("mcp__browser__browser_navigate", { url: "https://example.com/a" }, opts);
+  await can("mcp__browser__browser_type", { target: "e5", text: "a" }, opts);
   assert.deepEqual(j.seen[0]!.provenance.kind, "derived");
   assert.equal(j.seen[0]!.provenance.browseTask, "pay Dr Strange's invoice");
   const prompt = judgePrompt(j.seen[0] as never);

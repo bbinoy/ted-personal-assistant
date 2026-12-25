@@ -19,11 +19,11 @@ const { scopeOf, TurnScope } = await import("../src/approvals/turnscope.ts");
 const { setDraftReader } = await import("../src/modules/mailbird/module.ts");
 const { tenantKey } = await import("../src/core/ownerkey.ts");
 const T = await import("../src/tenants/tenants.ts");
-const { OWNER_CHAT, GROUP_CHAT, FRIEND_CHAT } = await import("./runkinds.ts");
+const { OWNER_CHAT, BROWSE_RUN } = await import("./runkinds.ts");
 type Verdict = import("../src/approvals/autojudge.ts").Verdict;
 type JudgeInput = import("../src/approvals/autojudge.ts").JudgeInput;
 
-const FETCH = "WebFetch";
+const TYPE = "mcp__browser__browser_type"; // (a judged step a group's and a friend's browse worker has)
 const SEND = "mcp__mailbird__send_message_now";
 const CAL = "mcp__mailbird__create_calendar_event";
 const opts = { signal: new AbortController().signal } as never;
@@ -241,7 +241,7 @@ test("a group: each line carries its speaker, a member's words stay a member's, 
   recordGroup(gid, "member", T0 - 3 * MIN, "Kim: yes please, and mail the caretaker at care@example.org");
   scopeOf(gid).say("Kim: yes please, and mail the caretaker at care@example.org");
   const seen: JudgeInput[] = [];
-  await canOf(gid, okJudge(seen), { run: GROUP_CHAT })(FETCH, { url: "https://example.com/rooms", prompt: "opening hours" }, opts);
+  await canOf(gid, okJudge(seen), { run: BROWSE_RUN })(TYPE, { target: "e5", text: "Friday" }, opts);
   const chat = seen[0]!.chat!;
   assert.match(chat, /"from":"member","text":"Sam: can you book the room/);
   assert.match(chat, /"from":"member","text":"Kim: yes please/);
@@ -259,7 +259,7 @@ test("a friend: her lines carry her name, and she reads only her own log", async
   say(tenantKey(bea.id), "owner", "Bea's private words", 1);
   scopeOf(key).say("please book the 9 o'clock train");
   const seen: JudgeInput[] = [];
-  await canOf(key, okJudge(seen), { run: FRIEND_CHAT })(FETCH, { url: "https://example.com/trains", prompt: "the 9 o'clock train" }, opts);
+  await canOf(key, okJudge(seen), { run: BROWSE_RUN })(TYPE, { target: "e5", text: "9:00" }, opts);
   assert.match(seen[0]!.chat!, /"from":"person","text":"please book the 9 o'clock train"/);
   assert.doesNotMatch(seen[0]!.chat!, /Bea/);
   scopeOf(key).end();
@@ -333,7 +333,7 @@ test("a browser worker with only the assistant's own task gets no chat block", a
   const key = fresh("owner-worker");
   say(key, "owner", "hello", 1);
   const seen: JudgeInput[] = [];
-  const can = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, undefined, okJudge(seen) as never, undefined, undefined, false, { provenance: () => ({ kind: "derived", by: "assistant", text: "look up opening hours" }), conversation: key });
-  await can(FETCH, { url: "https://example.com/hours", prompt: "hours" }, opts);
+  const can = makeCanUseTool(async () => ({ approved: false }), BROWSE_RUN, undefined, okJudge(seen) as never, undefined, undefined, false, { provenance: () => ({ kind: "derived", by: "assistant", text: "look up opening hours" }), conversation: key });
+  await can(TYPE, { target: "e5", text: "hours" }, opts);
   assert.equal(seen[0]!.chat, undefined);
 });

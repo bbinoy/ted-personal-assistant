@@ -13,7 +13,7 @@ Ted is open source: https://github.com/bbinoy/ted-personal-assistant . The code 
   - Overview: `README.md`. Principles (why it is built this way): `CLAUDE.md`.
   - Design: `docs/ARCHITECTURE.md`. Safety, approvals, privacy: `docs/SAFETY.md`.
   - A behaviour: the skill under `plugin/skills/<name>/SKILL.md`, the persona text under `assistants/ted/persona/`, or the code under `src/`.
-- Open pages with WebFetch (it may ask for approval first). No WebFetch in this conversation: explain from what you know of yourself, say so, and give the repo link.
+- Open pages with WebFetch. No WebFetch in this conversation: explain from what you know of yourself, say so, and give the repo link.
 - Explain simply and briefly, as in a chat: what it does and why, not file listings. Say when you are unsure or when the code may have changed since you read it; never guess at code you did not read.
 
 ## Limits

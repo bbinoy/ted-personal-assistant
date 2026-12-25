@@ -16,10 +16,11 @@ export const builtinModule: ToolModule = {
     ...builtin("note-file", "Read Write Edit"),
     // A search query is a small channel out, accepted: every run has the tool.
     ...builtin("web-search", "WebSearch"),
-    ...builtin("web-fetch", "WebFetch"), // judged; the public-address veto is below. For every conversation, like WebSearch
+    ...builtin("web-fetch", "WebFetch"), // reading a public page is free (freeWhen below), like WebSearch, in every conversation
   ],
   free: ["web-search", "skill", "note-file"],
+  freeWhen: { "web-fetch": (input) => isPublicWebAddress(input.url) }, // (no login, port, IP or local name)
   titles: { WebFetch: { icon: "🌐", title: "Open a web page", labels: { url: "Address", prompt: "To find out" } } },
   untrusted: ["web-fetch", "web-search"], // a page and a search result are written by third parties
-  floor: { judgeVeto: { "web-fetch": (input) => isPublicWebAddress(input.url) } }, // opening a page is judged only for an address on a public host (no login, port, IP or local name); what it carries is the judge's call
+  floor: { judgeNever: ["web-fetch"] }, // any other address: the person is asked, never the judge
 };

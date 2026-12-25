@@ -174,7 +174,7 @@ test("classify is one fold: a floor can only lower, a call a module declares fre
   assert.equal(classify(`${MB}create_draft`, { to: "x@example.com", attachments: ["/home/someone/.ssh/id"] }, OWNER_CHAT), "deny");
   // the group/tenant sources: the capability set first, then the same fold
   const set = new Set(["mcp__browse__browse"]);
-  assert.equal(classify("mcp__browse__browse", { task: "x" }, GROUP_CHAT, undefined, set), "ask", "a browse task is judged in a group like in the owner's chat");
+  assert.equal(classify("mcp__browse__browse", { task: "x" }, GROUP_CHAT, undefined, set), "allow", "a browse task starts freely in a group like in the owner's chat");
   assert.equal(classify("mcp__browse__browse", { task: "x" }, GROUP_CHAT, undefined, new Set()), "deny");
 });
 
@@ -219,10 +219,10 @@ const TABLE: [string, string, string, string][] = [
   [`${N}notion-spawn-session`, "ask", "ask", "deny"],
   ["mcp__claude_ai_Interactive_Brokers_IBKR__get_account_balances", "deny", "deny", "deny"],
   ["WebSearch", "allow", "allow", "allow"],
-  ["WebFetch", "ask", "ask", "ask"],
+  ["WebFetch", "ask", "ask", "ask"], // (no public address given: the person is asked)
   ["Skill", "allow", "allow", "allow"],
   ["Bash", "ask", "ask", "deny"],
-  ["mcp__browse__browse", "ask", "ask", "ask"],
+  ["mcp__browse__browse", "allow", "allow", "allow"],
   ["mcp__send__send", "allow", "allow", "allow"],
   ["mcp__weather__get_forecast", "allow", "allow", "allow"],
   ["mcp__new_server__do_something", "ask", "ask", "deny"],

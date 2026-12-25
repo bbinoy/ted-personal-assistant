@@ -11,7 +11,18 @@ test("reaction: one emoji at the very start is a reaction; the rest is still sai
 });
 
 test("reaction: anything else is plain text, never a reaction", () => {
-  for (const s of ["Sure thing [[react: 👍]]", "[[react: ok]]", "[[react: 👍👍]]", "[[react: ]]", "[[react: 1]]", "react: 👍", "Hello"]) assert.deepEqual(splitReaction(s), { text: s }, s);
+  for (const s of ["[[react: ok]]", "[[react: 👍👍]]", "[[react: ]]", "[[react: 1]]", "react: 👍", "Hello"]) assert.deepEqual(splitReaction(s), { text: s }, s);
+});
+
+test("reaction: thinking before a marker that starts a later line is not sent, and the marker never goes out as text", () => {
+  const thinking = "This is good news, not a request. I should react and say one line.";
+  assert.deepEqual(splitReaction(`${thinking}\n\n[[react: 🙌]] Lovely work, coach!`), { reaction: "🙌", text: "Lovely work, coach!" });
+  // no words after it, or a marker inside a sentence: nothing says the words before it are thinking, so they are kept
+  assert.deepEqual(splitReaction("Moved to 15:00.\n\n[[react: 👍]]"), { reaction: "👍", text: "Moved to 15:00." });
+  assert.deepEqual(splitReaction("Sure thing [[react: 👍]] see you there"), { reaction: "👍", text: "Sure thing see you there" });
+  // an answer of several paragraphs is no thought: nothing of it is lost
+  assert.deepEqual(splitReaction("The train leaves at 9.\n\nThe next one is at 10.\n\n[[react: 👍]] Shall I book?"), { reaction: "👍", text: "The train leaves at 9.\n\nThe next one is at 10.\n\nShall I book?" });
+  assert.deepEqual(splitReaction("[[react: 👍]] ok [[react: 🙌]]"), { reaction: "👍", text: "ok" });
 });
 
 test("memory: a note write tells the model to mention it, so a reply that is only a reaction still comes with words", async () => {
