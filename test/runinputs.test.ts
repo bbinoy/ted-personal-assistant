@@ -43,7 +43,7 @@ type By = "trigger" | "conversation" | "either";
 const ALLOWED: { match: RegExp; by: By; reason: string }[] = [
   // -- the trigger table (runoptions.ts TRIGGERS) and what follows from it --
   { match: /^(model|effort)$/, by: "trigger", reason: "model: a look is a cheap model that decides and delegates (HEARTBEAT_MODEL, high effort); a chat turn is HARNESS_MODEL" },
-  { match: /^answer$/, by: "trigger", reason: "the look also hands in JSON for code (nextCheckMinutes, urgent, triage); what it writes is delivered as a chat turn's reply is" },
+  { match: /^answer$/, by: "trigger", reason: "the look also hands in JSON for code (nextCheckMinutes, triage); it speaks only with the send tool, its final text is never posted" },
   { match: /^session$/, by: "trigger", reason: "session: a chat turn resumes the conversation's session, a look starts a fresh one every time" },
   { match: /^attended$/, by: "trigger", reason: "attended: a message's person is waiting, a look's nobody" },
   // -- what the capability set and attendance decide --

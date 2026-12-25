@@ -144,7 +144,7 @@ it and a time to choose:
 On a yes, save the routine note with the time they chose (the routine rules say how:
 `routines/daily-brief.md`, `routines/evening-wrap.md`, `routines/weekly-review.md`, `routines/stay-prep.md`; the
 `when:` line, and as the body "Run the ted-personal-assistant:daily-brief skill and
-deliver the brief as it says." with the skill's name for the others; for stay prep the body is "Bring whereabouts.md up to date from the calendar and the notes. For a stretch with something waiting that starts within about 5 days, or is under way and has had no pass yet, load ted-personal-assistant:stay-in-touch and do Before a stay. When nothing waits, or the pass was already done, answer with the silent marker your brief names. Otherwise one message of at most 3 short lines; never paste the drafts."). The tool reply
+deliver the brief as it says." with the skill's name for the others; for stay prep the body is "Bring whereabouts.md up to date from the calendar and the notes. For a stretch with something waiting that starts within about 5 days, or is under way and has had no pass yet, load ted-personal-assistant:stay-in-touch and do Before a stay. When nothing waits, or the pass was already done, send nothing. Otherwise one message of at most 3 short lines; never paste the drafts."). The tool reply
 tells you how the schedule was read: tell them in a line. On a no, move on and do not
 ask again. Take edits as they come ("no pep talk", "shorter", "only on weekdays"):
 save a content wish as a page as the daily brief skill describes, and a

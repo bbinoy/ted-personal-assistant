@@ -87,7 +87,7 @@ the calendar, a draft made, an invitation, goes into the daily brief, not the ch
 of what you archived.
 
 **The decision log** (a look): for every inbox mail newly decided or changed, one row in the
-"triage" part of the final answer: id as listed, sender, subject, `archive`, `keep`, `task` or
+"triage" part of the JSON you hand in: id as listed, sender, subject, `archive`, `keep`, `task` or
 `draft`, and a short reason (for a keep: what it needs from the owner AND when that ends, e.g.
 "Eve waits for an answer, until Fri"). Code keeps it (a keep also goes into the journal, category "triage"; an archive, task or draft is
 journaled by its own call) and hands it to every later run; it is not a message.

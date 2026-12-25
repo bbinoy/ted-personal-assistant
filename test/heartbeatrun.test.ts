@@ -121,14 +121,14 @@ test("the instruction: the clock, the zone, the last look, the quiet window and 
   assert.match(text, /^Background check at /);
   // what to do in a check is the conversation's prompt (the same for a chat turn): the message holds only the time and the facts
   const rules = chatSystem();
-  assert.match(rules, /Code holds what you would post unprompted at night/);
+  assert.match(rules, /Code holds what you send unprompted at night/);
   assert.match(rules, /urgent: true/);
   assert.match(rules, /working late, tell me everything tonight/);
   assert.match(rules, /memory note/);
   assert.match(rules, /Decision log: in the "triage" part/);
   assert.match(rules, /with the send tool/);
   assert.doesNotMatch(rules + text, /at most 5 mails|never mail you have not read/, "the archive floor is gone");
-  assert.match(rules, /\[\[silent\]\]/);
+  assert.match(rules, /Your final text is private and is never sent/);
   assert.doesNotMatch(rules + text, /idle fingerprint|nextCheckMinutes|"act"/i);
   assert.match(lastLookText(undefined, DAY), /first check/);
   assert.match(lastLookText(new Date(2026, 9, 13, 9, 0).toISOString(), DAY), /an earlier day/);
@@ -573,7 +573,7 @@ test("a routine that must deliver by email is not complete without it: it fails,
     assert.deepEqual([record()!.status, record()!.owes, record()!.chatSent, record()!.attempts], ["failed", "email", true, 1], "no email send: not complete, and the chat message is on record");
     const retry = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "mailed" }, calls: [MAIL] }));
     await retry.w.look(retry.conv, new Date(2026, 9, 14, 8, 10));
-    assert.match(retry.seen.prompts[0]!, /daily-brief: due now \(every day at 07:30, the earlier attempt finished without its email\)[\s\S]*ONLY the email is owed[\s\S]*the final answer is \[\[silent\]\]/);
+    assert.match(retry.seen.prompts[0]!, /daily-brief: due now \(every day at 07:30, the earlier attempt finished without its email\)[\s\S]*ONLY the email is owed: deliver it as your brief says and send nothing else/);
     assert.deepEqual([record()!.status, record()!.owes, record()!.attempts], ["delivered", undefined, 2], "the email went out: complete, nothing owed");
     arm(); // two attempts without the email: given up, and the doctor line says what never went out
     let last = first;
