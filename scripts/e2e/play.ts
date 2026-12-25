@@ -33,6 +33,7 @@ import { setupItems } from "../../src/modules/index.ts";
 import { addItem, completeItem, dropItem, editItem, listItems, type Scope } from "../../src/tasks/store.ts";
 import { fireReminders } from "../../src/heartbeat/remindtick.ts";
 import { createHeartbeatLook } from "../../src/heartbeat/look.ts";
+import { heldPosts } from "../../src/heartbeat/notices.ts";
 import { LOGIN } from "../../src/tenants/payer.ts";
 import { dreamOver, dreamPrompt, readNoteFiles, runnerFor } from "../../src/conversation/dream.ts";
 import { walkNotes } from "../../src/memory/notes.ts";
@@ -69,6 +70,7 @@ export interface PlayResult {
   calls: Outcome["calls"];
   audit: { tool: string; decision: string; meta?: Record<string, unknown> }[]; // the run's audit rows (the judge's verdicts and reasons, the questions): the first place to look when a case fails
   notes?: Outcome["notes"]; // a dream case: the notes it left (to see what the dream wrote when a check fails)
+  look?: { sent: string[]; posted: string[]; unsent: string[] }; // a look: the texts it sent with the send tool, the texts a post delivered (none, by design: its final text is private), the words it wrote and did not send (handed to its next look)
   costUsd: number;
   latencyS: number;
   error?: string;
@@ -192,7 +194,8 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
 
   // What the chat gets from the send tool: its texts go to `said`, a file (the workbench's) is kept whole for the checks.
   const files: { name: string; bytes: Buffer }[] = [];
-  const sinkOf = (): SendSink => async (content) => (content.kind === "text" ? said.push(content.text) : content.kind === "file" && files.push({ name: content.held.name, bytes: content.held.bytes }), "Sent.");
+  const lookIo = { sent: [] as string[], posted: [] as string[], unsent: [] as string[] };
+  const sinkOf = (): SendSink => async (content) => (content.kind === "text" ? (lookIo.sent.push(content.text), said.push(content.text)) : content.kind === "file" && files.push({ name: content.held.name, bytes: content.held.bytes }), "Sent.");
   const snapshot = (message: string) => {
     turns.push({ message, messages: said });
     snapshots.push({ message, messages: said, sent: mail.sent.map((s) => ({ ...s })), drafts: mail.drafts().map((m) => ({ id: m.id, to: m.to.map((p) => p.email), subject: m.subject, body: m.body })) });
@@ -349,13 +352,17 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
           busy: () => false,
           record: () => {},
           sendWhile: (_c: unknown, run: () => Promise<unknown>) => withSend(conv.key, sink, run as never),
-          runTurn: async (_c: unknown, t: { run: (x: object) => Promise<{ text: string }> }) => ((said.push(withoutSilent((await t.run({})).text)), { spoke: true })),
+          runTurn: async (_c: unknown, t: { run: (x: object) => Promise<{ text: string }> }) => {
+            const text = withoutSilent((await t.run({})).text);
+            return (lookIo.posted.push(text), said.push(text), { spoke: true }); // (a look posts nothing any more: this is what would show it)
+          },
         };
         const hb = createHeartbeatLook({ pipeline: pipeline as never, run: (cv, payer, build, extra) => runLook(cv, payer, build, approveIn(cv.key, { background: true }), extra, { now: o.now, io: { query: realQuery } }), may: () => LOGIN, why: () => "refused", notesChangedAt: () => 0 });
         recordMessage("owner", nowMs - 3_600_000, "morning", new Date(nowMs - 3_600_000)); // (a conversation with some history, as a look finds it)
         for (const f of walkNotes(owner().notesDir).filter((x) => x.startsWith("routines/"))) liveConvDb(conv)?.run("INSERT OR IGNORE INTO routine_runs (name, since) VALUES (?, ?)", f.replace(/^.*\//, "").replace(/\.md$/, ""), nowMs - 86_400_000); // (a routine note seeded by the case has been known since yesterday, so today's slot is due)
         await fireReminders(pipeline as never, conv, o.now); // (the wake tick claims a reminder that came due, which is what wakes the look with its reason)
         const outcome = await hb.look(conv, lookState(ledgerEntries(conv.logFile)), o.now);
+        lookIo.unsent = heldPosts(conv).filter((h) => h.why === "unsent").map((h) => h.text);
         if (outcome !== "silent" && outcome !== "posted") error = `the look ended ${outcome}`;
         // A question the look asked and the owner answered with a yes ends in a continuation turn, as in a chat (handoff.ts).
         for (;;) {
@@ -400,6 +407,7 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
     calls: outcome.calls,
     audit: readAudit(() => true).map((e) => ({ tool: e.tool, decision: e.decision, ...(e.meta ? { meta: e.meta } : {}) })),
     ...(c.dream ? { notes: outcome.notes } : {}),
+    ...(c.look ? { look: lookIo } : {}),
     costUsd: o.perfect ? 0 : spentToday() + dreamCost,
     latencyS: (Date.now() - started) / 1000,
     ...(error ? { error } : {}),
