@@ -7,10 +7,11 @@ import { makeApprove } from "../src/approvals/approvalask.ts";
 import { makeCanUseTool, renderHashOf, type Approve, type CallGuard } from "../src/approvals/permissions.ts";
 import { rehydrate, setContinuation } from "../src/approvals/handoff.ts";
 import { askedRow, livePending, savePending, takeGrant } from "../src/approvals/pendingstore.ts";
+import { recordMessage } from "../src/core/messages.ts";
 import { declinedAgo } from "../src/approvals/declined.ts";
 import { lapsedIn } from "../src/approvals/approvals.ts";
 import { convDb } from "../src/core/convdb.ts";
-import { convIdOfKey, groupConvId } from "../src/core/convpaths.ts";
+import { convIdOfKey, convPaths, groupConvId } from "../src/core/convpaths.ts";
 import { buildOptions } from "../src/run/agentrun.ts";
 import { callKey } from "../src/core/callkey.ts";
 import { whyOf } from "../src/approvals/journalrender.ts";
@@ -156,6 +157,24 @@ test("a yes lasts until its continuation has run, also behind a long turn, and i
   const later = Date.now() + 40 * 60_000; // the continuation waited behind a 40 minute turn
   assert.ok(takeGrant("owner", CAL, input, hash, later), "the yes is still good after 40 minutes");
   assert.equal(takeGrant("owner", CAL, input, hash, later), undefined, "and single use");
+});
+
+test("a message after the yes takes the free pass away: the judge decides on the chat, and a later run cannot use the old yes", async () => {
+  const scope = "group-overtaken-a";
+  const input = event();
+  let judged = 0;
+  const judge = async () => (judged++, { decision: "ask", reason: "the person said no wait" });
+  const can = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, undefined, judge as never, undefined, undefined, false, { provenance: () => ({ kind: "owner", message: "no wait", at: Date.now() }), conversation: scope });
+  await canOf(scope)(CAL, input, opts);
+  answerReaction("👍", sent.at(-1)!.ts, scope);
+  await tick();
+  assert.equal(rows(scope).at(-1)!.status, "granted");
+  const ts = Date.now() + 5;
+  recordMessage("owner", ts, "no wait", new Date(ts), convPaths(convIdOfKey(scope)).messages);
+  judged = 0;
+  assert.equal(((await can(CAL, input, opts)) as { behavior: string }).behavior, "deny");
+  assert.equal(judged, 1, "judged on the live chat, not waved through");
+  assert.equal(takeGrant(scope, CAL, input, (await renderHashOf(scope, CAL, input))!, Date.now()), undefined, "the old yes is gone");
 });
 
 test("silence is no decline: the next run is told it lapsed, but the judge may approve the same call later; a real no still stands", async () => {

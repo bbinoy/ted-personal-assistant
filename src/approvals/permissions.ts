@@ -22,7 +22,7 @@ import { kindOfKey, UNSCOPED_KEY } from "../core/ownerkey.ts";
 import { callKey } from "../core/callkey.ts";
 import { OWNER, settings } from "../core/settings.ts";
 import { journalable, whyOf } from "./journalrender.ts";
-import { askedRow, renderHash, takeGrant, type Pending } from "./pendingstore.ts";
+import { askedRow, GRANT_MS, renderHash, takeGrant, type Pending } from "./pendingstore.ts";
 import { OPEN_TOOL } from "../modules/files/module.ts";
 import { heldPath } from "../modules/send/shots.ts";
 
@@ -286,7 +286,9 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     const shownHash = renderHash(rendered.description);
     if (!g) {
       const granted = takeGrant(conversation, tool, input, shownHash, Date.now());
-      if (granted) {
+      // Words written after the yes ("no wait") may have taken it back: the free pass is gone, and the judge reads the chat, where the yes and what followed both stand.
+      if (granted && wroteSince(conversation, granted.expiresAt - GRANT_MS)) log(tool, "grant-overtaken", source, { grant: granted.id });
+      else if (granted) {
         log(tool, "granted-run", source, { grant: granted.id, ...idsOf(input) }, journalable(tool, input) ? { call: { input }, why: whyOf({ conv: conversation, step: "approved", input, granted: granted.question }) } : undefined);
         if (onceOnly) remember(memo);
         if (readsUntrusted(tool, undefined, conversation)) markUntrusted();

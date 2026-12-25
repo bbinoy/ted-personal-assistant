@@ -11,7 +11,7 @@ import { kindOfKey } from "../core/ownerkey.ts";
 import { formatWait, noteLapsed, request, type Decision, type Handoff } from "./approvals.ts";
 import { clearDeclined, noteDeclined } from "./declined.ts";
 import { argsForAudit } from "./auditargs.ts";
-import { closePending, grantPending, livePending, savePending, voidGrant, type Pending } from "./pendingstore.ts";
+import { closePending, GRANT_MS, grantPending, livePending, savePending, voidGrant, type Pending } from "./pendingstore.ts";
 import { renderHashOf } from "./permissions.ts";
 import type { Change } from "../policy/policy.ts";
 import type { RunProvenance } from "./autojudge.ts";
@@ -27,7 +27,6 @@ import { prepareJudge } from "./approvaljudge.ts";
 // Payments and the browse guard's steps never come here (permissions.ts): they keep the blocking ask. The grant is the only thing a yes leaves; an approval is the chat's own answer (approvals.ts
 // scopes it), so no text a run, a mail or another conversation relays can create one. This module cannot import the conversation pipeline: main.ts hands the continuation in (setContinuation).
 
-const GRANT_MINUTES = 60; // a yes lasts until its continuation runs, which may wait behind a long turn (a run may take 40 minutes); one that nothing used in an hour is void
 let proceed: (scope: string, prompt: string, provenance?: RunProvenance) => void = () => {};
 /** main.ts (wiring.ts): how a continuation turn enters the conversation `scope`. `provenance`: what led to the turn that asked (the judge reads that, with the person's reply in words added, never the prompt below). */
 export const setContinuation = (fn: typeof proceed): void => void (proceed = fn);
@@ -61,7 +60,7 @@ export function handoffFor(a: Asked, minutes: number): Handoff {
       // A yes may come a day late: the call is rendered again now, and it runs only if what the person was shown still holds (the object still there, the arguments and the draft unchanged).
       if ((await renderHashOf(a.conv, a.tool, a.input)) !== a.renderHash) return void (closePending(a.conv, id, "declined"), row("ask-stale", { handoff: true }), proceed(a.conv, stalePrompt(a.tool, a.input), a.provenance as RunProvenance | undefined));
       const hash = d.updatedInput ? await renderHashOf(a.conv, a.tool, input) : a.renderHash; // (an edit is shown the way the run will call it)
-      if (!hash || !grantPending(a.conv, id, input, a.tool, hash, Date.now() + GRANT_MINUTES * 60_000, d.changes && { changes: d.changes })) return void console.error("approvals: a yes could not be turned into a grant, nothing is run");
+      if (!hash || !grantPending(a.conv, id, input, a.tool, hash, Date.now() + GRANT_MS, d.changes && { changes: d.changes })) return void console.error("approvals: a yes could not be turned into a grant, nothing is run");
       clearDeclined(a.conv, a.tool, a.input, Date.now());
       row(d.updatedInput ? "ask-granted-modified" : "ask-granted", { handoff: true }); // (the yes; "granted-run" is the call actually running on it, permissions.ts)
       row("approval-outcome", { approved: true, modified: !!d.updatedInput, argsEqual: callKey("", a.input) === callKey("", input), ...(d.updatedInput ? { executed: argsForAudit(input) } : {}) });
