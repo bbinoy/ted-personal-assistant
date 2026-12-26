@@ -205,11 +205,8 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .hint{margin:0;text-align:center;color:var(--on-faint);font-size:13.5px}
 .kbd{display:none}
 @media (hover:hover) and (pointer:fine){.kbd{display:block}}
-.err{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:6px;min-height:0}
-.err:empty{display:none}
-.err .note{background:rgba(242,122,98,.18);box-shadow:inset 0 0 0 1px rgba(242,122,98,.5);color:#ffe3dc;border-radius:14px;padding:8px 8px 8px 14px;display:flex;align-items:center;gap:10px;font-size:14px}
-.err .note button{min-height:44px;border:0;border-radius:12px;padding:0 14px;background:var(--cream);color:var(--coral-d);font-weight:700;cursor:pointer}
-.err .saving{color:var(--on-soft);font-size:14px}
+.away{margin:0 0 14px;text-align:center;text-wrap:balance;font-size:14px;color:var(--gold)}
+.away:empty{display:none}
 
 /* ---------- done ---------- */
 .done{display:flex;flex-direction:column;gap:18px;padding-top:12px}
@@ -315,9 +312,10 @@ canvas.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-
 const base = location.pathname.replace(/\/+$/, '');
 const KEY = 'cards:' + base + ':';
 const store = {
-  get(k, d) { try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) {} },
-  del(k) { try { localStorage.removeItem(KEY + k); } catch (e) {} },
+  mem: {}, // what the browser would not keep (no storage, or full): it lasts as long as the page
+  get(k, d) { if (k in this.mem) return this.mem[k]; try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); delete this.mem[k]; } catch (e) { this.mem[k] = v; } },
+  del(k) { delete this.mem[k]; try { localStorage.removeItem(KEY + k); } catch (e) {} },
 };
 const reduced = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 const app = document.getElementById('app');
@@ -332,33 +330,109 @@ const S = {
   count: clamp(parseInt(store.get('count', 5), 10) || 5, 1, 20),
   side: ['front', 'back'].includes(store.get('side')) ? store.get('side') : 'auto', // auto: a random side per card
   screen: 'loading', pile: null, session: null, refreshing: null,
+  away: false, // Ted could not be reached at the last try
 };
 
 /* ---------- API ---------- */
-async function api(path, opts, goneOn404) {
+async function api(path, opts) {
   let res;
-  try { res = await fetch(base + path, Object.assign({ cache: 'no-store', credentials: 'same-origin' }, opts)); }
+  const signal = AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+  try { res = await fetch(base + path, Object.assign({ cache: 'no-store', credentials: 'same-origin', signal }, opts)); }
   catch (e) { const err = new Error('network'); err.status = 0; throw err; }
-  if (res.status === 404 && goneOn404) { showGone(); const err = new Error('gone'); err.status = 404; err.gone = true; throw err; }
+  if (res.status === 404) { showGone(); const err = new Error('gone'); err.status = 404; err.gone = true; throw err; }
   if (!res.ok) { const err = new Error('http ' + res.status); err.status = res.status; throw err; }
   return res.json();
 }
 async function loadState() {
+  if (!await sync()) { const kept = keptDeck(); if (kept) return S.data = kept; } // (it has the unsent answers in it; the server's would not)
   const q = S.learner ? '?learner=' + encodeURIComponent(S.learner) + (S.typed ? '&new=1' : '') : '';
   let data;
-  try { data = await api('/state' + q, { headers: { Accept: 'application/json' } }, true); }
+  try { data = await api('/state' + q, { headers: { Accept: 'application/json' } }); }
   catch (e) {
     if (e.status === 400 && S.learner) { forgetLearner(); return loadState(); } // (a name the server does not accept: ask again, never another person's cards)
-    throw e;
+    if (e.gone) throw e;
+    S.away = true;
+    const kept = keptDeck();
+    if (!kept) throw e;
+    return S.data = kept;
   }
+  S.away = false;
   data.learners = Array.isArray(data.learners) ? data.learners.map(String) : [];
   data.cards = Array.isArray(data.cards) ? data.cards : [];
   data.name = typeof data.name === 'string' ? data.name : null;
   data.stats = data.stats || {};
   if (S.learner && S.typed && data.learners.includes(S.learner)) { S.typed = false; store.del('typed'); } // (it is a known learner now)
   S.data = data;
+  waiting().filter(a => a.learner === who()).forEach(move); // (answered while this was loading)
+  keepDeck();
   return data;
 }
+
+/* ---------- without Ted ----------
+   The deck of each person who practised here and the answers not yet delivered are kept in localStorage; the page itself is kept by the service worker (sw.js).
+   Every answer goes into the queue first and leaves it only when the server has it. It carries its time, so it counts for its own day and is never counted twice. */
+const waiting = () => store.get('answers', []);
+const deckKey = () => 'deck:' + (S.learner || '');
+const keepDeck = () => store.set(deckKey(), S.data);
+const pad = n => String(n).padStart(2, '0');
+const dayOf = (ms, plus) => { const d = new Date(ms); d.setDate(d.getDate() + (plus || 0)); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+/** The deck kept here, brought to today: what has become due since, and the day's numbers. */
+function keptDeck() {
+  const d = store.get(deckKey(), null), today = dayOf(Date.now());
+  if (!d) return null;
+  if (d.today < today) {
+    if (!(num(d.stats.today) && d.today === dayOf(Date.now(), -1))) d.stats.dayStreak = 0;
+    d.stats.today = 0; d.today = today;
+  }
+  for (const c of d.cards) c.isDue = !c.due || c.due <= today;
+  d.cards.sort((a, b) => { const x = a.due || '~', y = b.due || '~'; return x < y ? -1 : x > y ? 1 : 0; }); // most overdue first, new ones last
+  return d;
+}
+/** Moves the answered card and the numbers here, as the server will (store.ts reviewCard). */
+function move(a) {
+  const d = S.data, st = d.stats, i = d.cards.findIndex(c => c.id === a.card), c = d.cards[i];
+  if (c && (c.isDue || !a.right)) {
+    const box = a.right ? Math.min(5, num(c.box) + 1) : 1;
+    d.cards[i] = Object.assign({}, c, { box, due: dayOf(a.at, d.intervals[box - 1]), isDue: false });
+  }
+  if (!num(st.today)) st.dayStreak = num(st.dayStreak) + 1;
+  st.today = num(st.today) + 1;
+  st.rightStreak = a.right ? num(st.rightStreak) + 1 : 0;
+}
+/** Delivers the waiting answers, oldest first. False: some are still waiting. */
+let syncing = null, onSync = null;
+const sync = () => syncing || (syncing = deliver().finally(() => { syncing = null; onSync && onSync(); }));
+async function deliver() {
+  for (let a; (a = waiting()[0]);) {
+    let r = null;
+    try { r = await api('/review', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(a) }); }
+    catch (e) { if (e.status !== 400 && e.status !== 410) { S.away = !e.gone; return false; } } // (400, 410: it can never be taken, the card was archived meanwhile)
+    S.away = false;
+    store.set('answers', waiting().filter(w => w.at !== a.at || w.card !== a.card));
+    if (r && S.data && a.learner === who() && !waiting().length) {
+      const i = S.data.cards.findIndex(c => c.id === r.card.id);
+      if (i >= 0) S.data.cards[i] = r.card;
+      S.data.stats = r.stats;
+      keepDeck();
+    }
+  }
+  return true;
+}
+/** Loads the deck again (it delivers first) and redraws the home screen, unless Ted is still away. */
+function refresh() {
+  const was = S.away;
+  return S.refreshing = loadState().then(() => { if (S.screen === 'home' && !(was && S.away)) showHome(); }).catch(() => {});
+}
+function wake() {
+  if (document.hidden || !S.data || !(S.away || waiting().length)) return;
+  if (S.screen === 'home') refresh(); else if (S.screen !== 'gone') sync();
+}
+addEventListener('online', wake);
+document.addEventListener('visibilitychange', wake);
+setInterval(wake, 30000);
+const awayNote = () => h('p', { class: 'away', role: 'status' });
+const drawAway = el => { el.textContent = S.away ? 'Ted can’t be reached right now. Keep going: your answers are saved on this device and sent later.' : ''; };
+
 function forgetLearner() { S.learner = null; S.typed = false; store.del('learner'); store.del('typed'); }
 const who = () => S.learner || (S.data && S.data.learner) || null;
 
@@ -573,11 +647,7 @@ addEventListener('popstate', () => {
 function endSession() {
   const s = S.session; if (!s) return;
   S.session = null;
-  if (s.results.length) refreshAfter(s);
-}
-function refreshAfter(s) {
-  S.refreshing = s.chain.then(() => loadState()).then(() => { if (S.screen === 'home') showHome(); }).catch(() => {});
-  return S.refreshing;
+  if (s.results.length) refresh();
 }
 
 /* ---------- screens ---------- */
@@ -586,6 +656,9 @@ function showLoading() {
 }
 function showGone() {
   S.session = null;
+  try { Object.keys(localStorage).filter(k => k.startsWith(KEY + 'deck:')).forEach(k => localStorage.removeItem(k)); } catch (e) {} // a revoked link's cards do not stay here
+  if (navigator.serviceWorker) navigator.serviceWorker.getRegistration(base).then(r => r && r.unregister()).catch(() => {});
+  if (window.caches) caches.delete('cards:' + base).catch(() => {});
   show(h('section', { class: 'msg' }, art('art'),
     h('h1', null, 'This link has been replaced'),
     h('p', null, 'Ask Ted for the new one.')), 'gone');
@@ -622,7 +695,7 @@ function showTyped() {
 async function pickLearner(name, typed) {
   S.learner = name; S.typed = typed; store.set('learner', name); store.set('typed', typed);
   showLoading();
-  try { await loadState(); showHome(); } catch (e) { if (!e.gone) showLoadError(); }
+  try { await loadState(); showHome(); } catch (e) { if (!e.gone) { forgetLearner(); showLoadError(); } } // (away, and this person's cards are not kept here: Try again asks who)
 }
 function switchLearner() { forgetLearner(); S.data.learner = null; showPicker(); }
 
@@ -642,7 +715,7 @@ function statTiles(st, which) {
 }
 
 function showHome() {
-  S.session = null;
+  S.session = null; onSync = null;
   const d = S.data, name = who() || d.name || null, cards = d.cards; // (a private chat: its one person's name, for the greeting only)
   const due = cards.filter(c => c.isDue).length, fresh = cards.filter(isNew).length;
   const multi = !!d.pick;
@@ -650,9 +723,10 @@ function showHome() {
     name && multi ? h('button', { class: 'me', type: 'button', 'aria-label': 'Switch person', onclick: switchLearner }, avatar(name), icon('swap', 'swap')) : name ? avatar(name) : null,
     h('div', { class: 'hello' }, h('h1', null, greeting().replace(/ /g, '\u00a0') + (name ? ', ' + name : ''))),
     PUP.el());
+  const away = awayNote(); drawAway(away);
 
   if (!cards.length) {
-    show(h('section', null, top, h('div', { class: 'empty' }, art('art'),
+    show(h('section', null, top, away, h('div', { class: 'empty' }, art('art'),
       h('h2', null, 'No cards yet'),
       h('p', null, 'Ask Ted in the chat to add some cards. They’ll show up here, ready to practise.'))), 'home');
     return;
@@ -675,7 +749,7 @@ function showHome() {
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'More cards', onclick: step(1) }, icon('plus'))),
     sideToggle()));
   const ps = piles(cards);
-  show(h('section', null, top,
+  show(h('section', null, top, away,
     statTiles(d.stats, ['streak', 'words', 'row', 'today']),
     h('div', { class: 'panel' }, panelKids),
     h('div', { class: 'piles' }, ps.map(pileEl))), 'home');
@@ -728,18 +802,19 @@ function startSession(scope) {
   if (ahead) queue = aheadOf(pool, S.count);
   if (!queue.length) return; // (no cards at all: the page never offers a session then)
   enterSub();
-  const s = S.session = { scope, ahead, queue, asked: S.count, i: 0, results: [], flipped: false, seen: false, busy: false, chain: Promise.resolve(), stats: null, onSync: null };
+  const s = S.session = { scope, ahead, queue, asked: S.count, i: 0, results: [], flipped: false, seen: false, busy: false };
   s.bar = h('div', { class: 'segs', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': '0', 'aria-valuemax': String(queue.length) }, queue.map(() => h('span')));
   s.counter = h('span', { class: 'scount' });
   s.stage = h('div', { class: 'stage' });
   s.controls = h('div', { class: 'controls' });
-  s.err = h('div', { class: 'err', role: 'status', 'aria-live': 'polite' });
-  s.onSync = () => renderErr(s, s.err);
+  const away = awayNote();
+  onSync = () => drawAway(away);
+  onSync();
   show(h('section', { class: 'session' },
     h('header', { class: 'shead' },
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Stop practising', onclick: goHome }, icon('close')), s.bar, s.counter),
     queue.length < S.count ? h('p', { class: 'short' }, (queue.length === 1 ? 'Just 1 card' : 'Only ' + queue.length + ' cards') + ' to go. ' + (ahead ? 'That’s every card here.' : 'That’s all that’s due.')) : null,
-    s.stage, s.controls, s.err), 'session');
+    s.stage, s.controls, away), 'session');
   showCard(s);
 }
 function updateProgress(s) {
@@ -812,9 +887,12 @@ function answer(s, right, from) {
   if (S.session !== s || s.busy || !s.seen) return;
   s.busy = true;
   const c = s.queue[s.i];
-  const rec = { card: c, right, before: num(c.box), after: null, saved: false, err: null, posting: false };
-  s.results.push(rec);
-  post(s, rec);
+  s.results.push({ card: c, right, before: num(c.box) });
+  const a = { learner: who(), new: S.typed, card: c.id, right, at: Date.now() };
+  store.set('answers', waiting().concat(a));
+  move(a);
+  keepDeck();
+  sync();
   const next = () => {
     if (S.session !== s) return;
     s.i++;
@@ -832,45 +910,16 @@ function answer(s, right, from) {
   updateProgress(s);
   setTimeout(next, 360);
 }
-function post(s, rec) {
-  if (rec.posting) return;
-  rec.posting = true; rec.err = null;
-  s.chain = s.chain.then(() => api('/review', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ learner: who(), new: S.typed, card: rec.card.id, right: rec.right }),
-  }).then(r => {
-    rec.saved = true;
-    if (r && r.card) {
-      rec.after = r.card;
-      const i = S.data.cards.findIndex(c => c.id === r.card.id);
-      if (i >= 0) S.data.cards[i] = r.card;
-    }
-    if (r && r.stats) { s.stats = r.stats; S.data.stats = r.stats; }
-  }, e => { rec.err = e; }).then(() => { rec.posting = false; s.onSync && s.onSync(); }));
-  s.onSync && s.onSync();
-}
-function retry(s) { s.results.filter(r => !r.saved && r.err).forEach(r => { r.tried = true; post(s, r); }); }
-function renderErr(s, el) {
-  const failed = s.results.filter(r => !r.saved && r.err && !r.posting).length;
-  const retrying = s.results.some(r => !r.saved && r.posting && r.tried);
-  if (failed) {
-    el.replaceChildren(h('div', { class: 'note' },
-      h('span', null, failed === 1 ? 'One answer didn’t save.' : failed + ' answers didn’t save.'),
-      h('button', { type: 'button', onclick: () => retry(s) }, 'Try again')));
-  } else if (retrying) {
-    el.replaceChildren(h('span', { class: 'saving' }, 'Saving…'));
-  } else el.replaceChildren();
-}
 
 /* ---------- done ---------- */
 function showDone(s) {
   const n = s.results.length, k = s.results.filter(r => r.right).length;
   const listBox = h('div');
   const statBox = h('div');
-  const err = h('div', { class: 'err', role: 'status', 'aria-live': 'polite' });
+  const away = awayNote();
+  const boxNow = r => num((S.data.cards.find(c => c.id === r.card.id) || r.card).box);
   const renderBody = () => {
-    const ups = s.results.filter(r => r.right).map(r => ({ r, to: r.after ? num(r.after.box) : s.ahead ? r.before : Math.min(5, r.before + 1) })).filter(x => x.to > x.r.before);
+    const ups = s.results.filter(r => r.right).map(r => ({ r, to: boxNow(r) })).filter(x => x.to > x.r.before);
     const misses = s.results.filter(r => !r.right);
     const word = r => sides(r.card)[0];
     const parts = [];
@@ -879,13 +928,13 @@ function showDone(s) {
     if (misses.length) parts.push(h('h3', null, 'Not yet'), h('ul', null, misses.map(r => h('li', null,
       h('span', { class: 'mark w', 'aria-hidden': 'true' }, '↻'), h('span', { class: 'w' }, word(r)), h('span', { class: 'soon' }, 'back soon')))));
     listBox.replaceChildren(parts.length ? h('div', { class: 'list' }, parts) : '');
-    statBox.replaceChildren(statTiles(s.stats || S.data.stats, ['streak', 'row', 'today']));
-    renderErr(s, err);
+    statBox.replaceChildren(statTiles(S.data.stats, ['streak', 'row', 'today']));
+    drawAway(away);
   };
-  s.onSync = renderBody;
+  onSync = renderBody;
   const more = h('button', { class: 'btn primary big', type: 'button', onclick: async () => {
     more.disabled = true; more.style.opacity = '.7';
-    try { await (S.refreshing || refreshAfter(s)); } catch (e) {}
+    if (!S.away) await S.refreshing;
     if (S.screen !== 'done') return;
     startSession(s.scope);
   } }, icon('play'), 'Practise ' + S.count + ' more');
@@ -894,14 +943,13 @@ function showDone(s) {
   show(h('section', { class: 'done' },
     h('div', { class: 'hero' }, PUP.el({ big: true, glad: k > 0 }),
       h('h1', null, k + ' of ' + n + ' known'), h('p', null, sub)),
-    statBox, listBox, err,
+    statBox, listBox, away,
     h('div', { class: 'actions' }, more,
       h('button', { class: 'btn glass big', type: 'button', onclick: goHome }, icon('home'), 'Home'))), 'done');
   renderBody();
   celebrate(k / Math.max(1, n));
   if (k) setTimeout(() => PUP.react(k === n ? 'cheer' : 'play'), 450);
-  S.refreshing = null;
-  refreshAfter(s);
+  refresh();
 }
 
 /* ---------- confetti ---------- */
@@ -963,6 +1011,7 @@ async function boot() {
     if (S.data.pick && !S.data.learner) showPicker(); else showHome();
   } catch (e) { if (!e.gone) showLoadError(); }
 }
+if (navigator.serviceWorker) navigator.serviceWorker.register(base + '/sw.js', { scope: base }).catch(() => {}); // (no worker: the page works, but does not open while Ted is away)
 boot();
 })();
 </script>

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { cardStates, CardError, drillOrder, learnerState, pickableIn, resolveLink, reviewCard, statsOf, LIMITS, type CardState } from "../../cards/store.ts";
+import { INTERVAL_DAYS } from "../../cards/leitner.ts";
+import { cardStates, CardError, drillOrder, hasReview, learnerState, pickableIn, resolveLink, reviewCard, statsOf, LIMITS, type CardState } from "../../cards/store.ts";
+import { liveConvDb } from "../../core/convdb.ts";
 import { isGroupConv, tenantIdOfConv, type ConvId } from "../../core/convpaths.ts";
 import { emitRecord } from "../../core/events.ts";
 import { settings } from "../../core/settings.ts";
@@ -14,13 +16,14 @@ import { todayIn } from "../../tasks/when.ts";
 
 const BODY_MAX = 2048;
 const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8");
+const WORKER = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
 const sha = (s: string): string => `'sha256-${createHash("sha256").update(s).digest("base64")}'`;
 // The page's one inline style and one inline script are allowed by their hashes (computed once), nothing else is: no other script, no network but this origin.
-const CSP = `default-src 'none'; manifest-src 'self'; style-src ${sha(/<style>([\s\S]*?)<\/style>/.exec(PAGE)![1]!)}; script-src ${sha(/<script>([\s\S]*?)<\/script>/.exec(PAGE)![1]!)}; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const CSP = `default-src 'none'; manifest-src 'self'; worker-src 'self'; style-src ${sha(/<style>([\s\S]*?)<\/style>/.exec(PAGE)![1]!)}; script-src ${sha(/<script>([\s\S]*?)<\/script>/.exec(PAGE)![1]!)}; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "cross-origin-resource-policy": "same-origin", "content-security-policy": CSP, "x-robots-tag": "noindex, nofollow" };
 
 const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/i;
-const ROUTE = /^\/learn\/([A-Za-z0-9_-]{16,64})(\/|\/state|\/review|\/manifest\.webmanifest|\/icon-192\.png|\/icon-512\.png|\/icon-maskable\.png)?$/;
+const ROUTE = /^\/learn\/([A-Za-z0-9_-]{16,64})(\/|\/state|\/review|\/sw\.js|\/manifest\.webmanifest|\/icon-192\.png|\/icon-512\.png|\/icon-maskable\.png)?$/;
 // Installable as an app (Android's "Install app", iOS "Add to Home Screen"): each link has its own manifest, so the app opens that deck; its URLs are relative to the manifest's, under the link.
 const ICONS: Record<string, Buffer> = Object.fromEntries(["icon-192", "icon-512", "icon-maskable"].map((n) => [`/${n}.png`, readFileSync(new URL(`./${n}.png`, import.meta.url))]));
 const MANIFEST = JSON.stringify({
@@ -101,31 +104,33 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
     const learners = pickableIn(conv); // (a group: the names to pick from; a private chat: none, the one person is implicit)
     const learner = resolveLearner(pick, learners, asked, isNew);
     if (learner === undefined) return plain(req, res, 400);
-    if (pick && learner === null) return json(req, res, 200, { pick, learners, learner, name: null, today: todayIn(t, zone), topics: [], cards: [], stats: NO_STATS }); // (nobody chosen yet: the page asks, and shows no one's cards)
+    if (pick && learner === null) return json(req, res, 200, { pick, learners, learner, name: null, today: todayIn(t, zone), topics: [], cards: [], stats: NO_STATS, intervals: INTERVAL_DAYS }); // (nobody chosen yet: the page asks, and shows no one's cards)
     const s = learnerState(conv, learner, t, zone);
-    json(req, res, 200, { pick, learners, learner, name: nameOf(conv), today: todayIn(t, zone), topics: s.topics, cards: ordered(s.cards), stats: s.stats });
+    json(req, res, 200, { pick, learners, learner, name: nameOf(conv), today: todayIn(t, zone), topics: s.topics, cards: ordered(s.cards), stats: s.stats, intervals: INTERVAL_DAYS }); // (the intervals: the page moves a card itself while Ted is away)
   }
 
   function review(req: IncomingMessage, res: ServerResponse, conv: ConvId, raw: string): void {
-    let b: { learner?: unknown; new?: unknown; card?: unknown; right?: unknown };
+    let b: { learner?: unknown; new?: unknown; card?: unknown; right?: unknown; at?: unknown };
     try {
       b = JSON.parse(raw);
     } catch {
       return plain(req, res, 400);
     }
-    if (!b || typeof b !== "object" || (b.learner != null && typeof b.learner !== "string") || !Number.isSafeInteger(b.card) || (b.card as number) < 1 || typeof b.right !== "boolean") return plain(req, res, 400);
+    if (!b || typeof b !== "object" || (b.learner != null && typeof b.learner !== "string") || !Number.isSafeInteger(b.card) || (b.card as number) < 1 || typeof b.right !== "boolean" || (b.at !== undefined && (!Number.isSafeInteger(b.at) || (b.at as number) < 1))) return plain(req, res, 400);
     const t = now();
     const zone = zoneOf({ tenantId: tenantIdOfConv(conv) });
     const group = isGroupConv(conv);
     const learner = resolveLearner(group, pickableIn(conv), b.learner, b.new === true);
     if (learner === undefined || (group && learner === null)) return plain(req, res, 400); // (a group: the page must say who answered, and never as someone else)
+    const at = Math.min(t, (b.at as number | undefined) ?? t); // when it was answered: an answer given while Ted was away arrives later and counts for its own day
+    const again = b.at !== undefined && hasReview(conv, b.card as number, learner, at); // (sent before, but the reply was lost)
     try {
-      reviewCard(conv, b.card as number, learner, b.right, "web", t, zone);
+      if (!again) reviewCard(conv, b.card as number, learner, b.right, "web", at, zone);
     } catch (e) {
-      if (e instanceof CardError) return plain(req, res, 404); // (not a live card this learner sees: another's personal card, an archived or a missing one)
+      if (e instanceof CardError) return plain(req, res, 410); // (410, not the 404 of a dead link: the page drops this answer. Not a live card this learner sees: another's personal card, an archived or a missing one)
       throw e;
     }
-    emitRecord("cards", "review", "chat", { conversation: conv, via: "web", n: 1 }); // ids and counts only: no card text, no name
+    if (!again) emitRecord("cards", "review", "chat", { conversation: conv, via: "web", n: 1 }); // ids and counts only: no card text, no name
     const states = cardStates(conv, learner, t, zone);
     json(req, res, 200, { card: ordered(states).find((c) => c.id === b.card), stats: statsOf(conv, learner, t, zone, states) });
   }
@@ -144,6 +149,7 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
       const conv = resolveLink(token);
       const kind = m[2] ?? "";
       if (!conv) return plain(req, res, 404);
+      if (!liveConvDb(conv)) return plain(req, res, 503); // (its database is being repaired: "away", never an empty deck the page would keep over the real one)
       if (req.method === "POST" && kind === "/review") {
         const origin = req.headers.origin;
         if (origin !== undefined && !originOk(origin)) return plain(req, res, 403);
@@ -171,6 +177,7 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
       if (kind === "/review") return plain(req, res, 405, { allow: "POST" });
       if (kind === "/state") return state(req, res, conv, url.searchParams.get("learner"), url.searchParams.get("new") === "1");
       if (kind === "/manifest.webmanifest") return send(req, res, 200, "application/manifest+json", MANIFEST);
+      if (kind === "/sw.js") return send(req, res, 200, "text/javascript", WORKER, { "service-worker-allowed": `/learn/${token}` }); // (the page's own address has no slash at the end)
       const icon = ICONS[kind];
       if (icon) {
         res.writeHead(200, { ...HEADERS, "content-type": "image/png", "content-length": String(icon.length) });
