@@ -66,6 +66,23 @@ test("send: in a look the copy marker works as in a reply: [[whole]] stays one m
   assert.deepEqual(r.spoken, ["Spoken words here."]);
 });
 
+test("send: a reply marker written in the tool's text works as in a final reply and is never sent as text", async () => {
+  const r = rig({ speech: true });
+  await r.pipeline.sendWhile(owner(), async () => {
+    assert.match(await sendNow(OWNER_KEY, { text: "[[voice]] Good morning, Eve." }, true), /voice note/);
+    assert.match(await sendNow(OWNER_KEY, { text: "[[react: 👍]]" }, true), /Nothing to react to/);
+  });
+  assert.deepEqual(r.spoken, ["Good morning, Eve."]);
+  assert.deepEqual(sentOf(r), ["<attachment>"]);
+  const mute = rig(); // no speech: the words go out as text, without the marker
+  await mute.pipeline.sendWhile(owner(), async () => void (await sendNow(OWNER_KEY, { text: "[[voice]] Good morning, Eve." }, true)));
+  assert.deepEqual(sentOf(mute), ["Good morning, Eve."]);
+  const chat = rig();
+  await chat.pipeline.runTurn(owner(), { announce: false, target: TARGET, run: async () => (await sendNow(OWNER_KEY, { text: "[[react: 😂]] Ha." }), { text: "[[silent]]" }) });
+  assert.deepEqual(sentOf(chat), ["Ha."]);
+  assert.deepEqual(chat.reacted.filter((x) => x.emoji !== "👀").map((x) => x.emoji), ["😂"]);
+});
+
 test("send: a look's expert sends through the look's own sink and gate: it counts, and quiet hours hold it", async () => {
   const delivered: string[] = [];
   let counted = 0;

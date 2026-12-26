@@ -108,10 +108,14 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
         console.log(`${conv.kind} file sent (${c.id}, ${c.size} bytes)`);
         told = `Sent ${c.id} (${c.held.name}) as ${isPicture(c.held.bytes) ? "a picture" : "a file"}.`;
       } else {
-        const words = isSilent(c.text) ? "" : withoutSilent(c.text); // (a text goes out as one message per paragraph, outbound.ts reply; a voice note speaks the whole)
+        // The reply markers count here too: a model that writes [[voice]] or [[react: 👍]] in the send tool means the same, and a marker is never sent as text.
+        const chosen = splitVoice(c.text);
+        const { reaction, text } = splitReaction(chosen.text);
+        const reacted = reaction && (await send({ kind: "reaction", emoji: reaction }, more));
+        const words = isSilent(text) ? "" : withoutSilent(text); // (a text goes out as one message per paragraph, outbound.ts reply; a voice note speaks the whole)
         let spoken = false;
         let speechFailed = false;
-        if (c.voice && !!words && canSpeak() && words.length <= MAX_SPOKEN_CHARS) {
+        if ((c.voice || chosen.voice) && !!words && canSpeak() && words.length <= MAX_SPOKEN_CHARS) {
           const result = await speak(conv, stripWhole(words));
           spoken = result === "spoken";
           speechFailed = result === "failed";
@@ -121,7 +125,7 @@ export function createDelivery(deps: Pick<PipelineDeps, "messenger" | "out" | "n
           state.pieces++;
           told = "Sent as a voice note.";
         } else if (!words) {
-          return "Nothing to send.";
+          return reacted || "Nothing to send.";
         } else {
           await out.reply(speechFailed ? `${words}\n\n${VOICE_FAILED_NOTE}` : words, { kind: t.kind ?? "chat", quote: quote(), target: conv.target }); // the model may have announced a voice message
           state.spoke = true;
