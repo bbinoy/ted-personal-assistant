@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -80,7 +80,7 @@ test("state: the JSON shape, due cards first (most overdue first), then the rest
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-type")!, /^application\/json/);
     const j = await r.json();
-    assert.deepEqual(Object.keys(j).sort(), ["cards", "learner", "learners", "name", "pick", "stats", "today", "topics"]);
+    assert.deepEqual(Object.keys(j).sort(), ["cards", "intervals", "learner", "learners", "name", "pick", "stats", "today", "topics"]);
     assert.deepEqual([j.learners, j.learner, j.pick], [[], null, false], "a private chat: no picker");
     assert.match(j.today, /^2026-05-1[23]$/);
     assert.deepEqual(j.cards.map((x: { front: string }) => x.front), ["a", "b", "d", "c"], "overdue first, then new, then not yet due");
@@ -178,10 +178,10 @@ test("review: updates box, due and stats, is recorded as web, and refuses anothe
     assert.equal(wrong.stats.rightStreak, 0);
     const rows = convDb(c).all<{ learner: string; source: string; correct: number }>("SELECT learner, source, correct FROM card_reviews ORDER BY id").map((r) => ({ ...r }));
     assert.deepEqual(rows, [{ learner: "Robin", source: "web", correct: 1 }, { learner: "Robin", source: "web", correct: 0 }]);
-    assert.equal((await post(url, JSON.stringify({ learner: "Robin", card: theirs!.id, right: true }))).status, 404, "another learner's personal card");
-    assert.equal((await post(url, JSON.stringify({ learner: "Robin", card: 9999, right: true }))).status, 404);
+    assert.equal((await post(url, JSON.stringify({ learner: "Robin", card: theirs!.id, right: true }))).status, 410, "another learner's personal card");
+    assert.equal((await post(url, JSON.stringify({ learner: "Robin", card: 9999, right: true }))).status, 410, "not the 404 of a dead link: the page drops the answer");
     assert.equal((await post(url, JSON.stringify({ learner: null, card: shared!.id, right: true }))).status, 400, "two learners: who answered?");
-    for (const bad of ["not json", "[]", "null", JSON.stringify({ learner: "Robin", card: "1", right: true }), JSON.stringify({ learner: "Robin", card: 1.5, right: true }), JSON.stringify({ learner: "Robin", card: 1, right: "yes" }), JSON.stringify({ learner: 5, card: 1, right: true })]) {
+    for (const bad of ["not json", "[]", "null", JSON.stringify({ learner: "Robin", card: "1", right: true }), JSON.stringify({ learner: "Robin", card: 1.5, right: true }), JSON.stringify({ learner: "Robin", card: 1, right: "yes" }), JSON.stringify({ learner: 5, card: 1, right: true }), JSON.stringify({ learner: "Robin", card: 1, right: true, at: "now" }), JSON.stringify({ learner: "Robin", card: 1, right: true, at: -1 })]) {
       assert.equal((await post(url, bad)).status, 400, bad);
     }
     assert.equal((await post(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/review`, JSON.stringify({ learner: null, card: 1, right: true }))).status, 404);
@@ -267,7 +267,7 @@ test("page: card and topic text with HTML comes back as JSON text, under the CSP
   }
 });
 
-test("review: a link opens only its own conversation: another's card id is a 404 and nothing is recorded in either", async () => {
+test("review: a link opens only its own conversation: another's card id is a 410 and nothing is recorded in either", async () => {
   const a = priv();
   const b = priv();
   S.addCards(a, [{ front: "a1", back: "A" }], NOON);
@@ -277,7 +277,7 @@ test("review: a link opens only its own conversation: another's card id is a 404
   assert.ok(onlyInB > S.listCards(a)[0]!.id);
   const s = await serve();
   try {
-    assert.equal((await post(`${s.base}/learn/${ta}/review`, JSON.stringify({ learner: null, card: onlyInB, right: true }))).status, 404);
+    assert.equal((await post(`${s.base}/learn/${ta}/review`, JSON.stringify({ learner: null, card: onlyInB, right: true }))).status, 410);
     for (const c of [a, b]) assert.equal(convDb(c).num("SELECT COUNT(*) FROM card_reviews"), 0);
   } finally {
     s.close();
@@ -333,6 +333,47 @@ test("app: each link has its own manifest and icons, so the installed app opens 
     }
     assert.equal((await fetch(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/manifest.webmanifest`)).status, 404);
     assert.equal((await fetch(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/icon-192.png`)).status, 404);
+  } finally {
+    s.close();
+  }
+});
+
+test("review: an answer given while Ted was away counts for its own day, once, and never over a newer one", async () => {
+  const c = priv();
+  const DAY = 86_400_000;
+  S.addCards(c, [{ front: "q", back: "A" }, { front: "r", back: "B" }], NOON - 9 * DAY);
+  const [q, r] = S.listCards(c);
+  const s = await serve();
+  try {
+    const url = `${s.base}/learn/${S.cardLink(c)}/review`;
+    const send = async (card: number, right: boolean, at: number) => (await post(url, JSON.stringify({ learner: null, card, right, at }))).json();
+    let j = await send(q!.id, true, NOON - DAY);
+    assert.deepEqual([j.card.box, j.card.due, j.stats.today, j.stats.dayStreak], [1, "2026-05-12", 0, 1], "yesterday's answer: due from yesterday, not one of today's");
+    j = await send(q!.id, true, NOON - DAY);
+    assert.deepEqual([j.card.box, convDb(c).num("SELECT COUNT(*) FROM card_reviews")], [1, 1], "sent again (the reply was lost): recorded once");
+    S.reviewCard(c, r!.id, "", true, "chat", NOON - DAY, "UTC");
+    j = await send(r!.id, false, NOON - 2 * DAY);
+    assert.deepEqual([j.card.box, j.card.due, j.stats.rightStreak], [1, "2026-05-12", 2], "answered in chat since: the late one is logged, the newer one stands");
+    await send(r!.id, true, NOON + DAY);
+    assert.equal(convDb(c).num("SELECT MAX(at) FROM card_reviews"), NOON, "a clock that is ahead: now at the latest");
+  } finally {
+    s.close();
+  }
+});
+
+test("away: the page's worker is the link's own, and a database under repair is 503, never an empty deck", async () => {
+  const c = priv();
+  S.addCards(c, [{ front: "q", back: "A" }], NOON);
+  const token = S.cardLink(c);
+  const s = await serve();
+  try {
+    const w = await fetch(`${s.base}/learn/${token}/sw.js`);
+    assert.deepEqual([w.status, w.headers.get("content-type"), w.headers.get("service-worker-allowed")], [200, "text/javascript; charset=utf-8", `/learn/${token}`]);
+    assert.match(w.headers.get("content-security-policy")!, /worker-src 'self'/);
+    assert.equal((await fetch(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/sw.js`)).status, 404);
+    writeFileSync(`${convPaths(c).db}.damaged`, JSON.stringify({ at: new Date(NOON).toISOString(), keptAs: "x" }));
+    assert.equal((await fetch(`${s.base}/learn/${token}/state`)).status, 503);
+    assert.equal((await post(`${s.base}/learn/${token}/review`, JSON.stringify({ learner: null, card: 1, right: true }))).status, 503);
   } finally {
     s.close();
   }

@@ -263,7 +263,6 @@ export interface Review {
   due: string;
 }
 
-/** Records one answer (the review log and the learner's box in one transaction) and says the new box and the local day the card is due again. */
 /** Places a card in a learner's box without an answer (a move from another system): box 0 makes it new again; otherwise it is due `box`'s interval after `last` (the local day it was last practised, today when omitted). No review row, so the streaks are not touched. */
 export function setBox(conv: ConvId, card: number, learner: string | null | undefined, box: number, last: string | undefined, now: number, zone: string): Review | null {
   const me = who(learner);
@@ -285,6 +284,10 @@ export function setBox(conv: ConvId, card: number, learner: string | null | unde
   });
 }
 
+/** Whether this very answer (one card, one learner, one moment) is in the log: the page sends an answer again when it never heard that it arrived. */
+export const hasReview = (conv: ConvId, card: number, learner: string | null | undefined, at: number): boolean => !!readDb(conv)?.get("SELECT 1 FROM card_reviews WHERE at = ? AND card = ? AND learner = ?", at, card, who(learner));
+
+/** Records one answer (the review log and the learner's box in one transaction) and says the new box and the local day the card is due again. `now` is when it was answered: the page may deliver it later. */
 export function reviewCard(conv: ConvId, card: number, learner: string | null | undefined, correct: boolean, source: Source, now: number, zone: string): Review {
   const me = who(learner);
   const db = writeDb(conv);
@@ -292,11 +295,12 @@ export function reviewCard(conv: ConvId, card: number, learner: string | null | 
     const c = db.get<Row>("SELECT * FROM cards WHERE id = ?", card);
     if (!c || c.archived !== null) throw new CardError(`There is no live card #${card}.`);
     if (c.learner !== null && c.learner !== me) throw new CardError(`Card #${card} is ${c.learner}'s own card.`);
-    const was = db.get<{ box: number; due: string | null }>("SELECT box, due FROM card_progress WHERE card = ? AND learner = ?", card, me);
+    const was = db.get<{ box: number; due: string; last: number }>("SELECT box, due, last FROM card_progress WHERE card = ? AND learner = ?", card, me);
     const today = todayIn(now, zone);
     db.run("INSERT INTO card_reviews (card, learner, at, correct, source) VALUES (?, ?, ?, ?, ?)", card, me, now, correct ? 1 : 0, source);
+    if (was && was.last > now) return { box: was.box, due: was.due }; // (delivered late, and the card was answered since: the newer answer stands)
     // Practice ahead of time: a right answer before the card is due counts for the streaks and today, but keeps its box and day (the gap it was meant to bridge was not tested); a wrong one is real news and goes back to box 1.
-    if (correct && was?.due && was.due > today) return { box: was.box, due: was.due };
+    if (correct && was && was.due > today) return { box: was.box, due: was.due };
     const box = nextBox(was?.box ?? 0, correct);
     const due = dueAfter(today, box);
     db.run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, ?, ?, ?, ?) ON CONFLICT (card, learner) DO UPDATE SET box = excluded.box, due = excluded.due, last = excluded.last", card, me, box, due, now);
@@ -320,7 +324,7 @@ export function statsOf(conv: ConvId, learner: string | null | undefined, now: n
     day = addDays(day, -1);
   }
   let rightStreak = 0;
-  for (const r of db.all<{ correct: number }>("SELECT correct FROM card_reviews WHERE learner = ? ORDER BY id DESC LIMIT 1000", me)) {
+  for (const r of db.all<{ correct: number }>("SELECT correct FROM card_reviews WHERE learner = ? ORDER BY at DESC, id DESC LIMIT 1000", me)) {
     if (!r.correct) break;
     rightStreak++;
   }
