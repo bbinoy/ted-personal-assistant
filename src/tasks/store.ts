@@ -160,6 +160,9 @@ export function eventsOf(key: string, id: number): TaskEvent[] {
   return rows.map((r) => ({ id: r.id, itemId: r.item_id, at: r.at, by: r.by, action: r.action, ...(r.before ? { before: JSON.parse(r.before) as Record<string, unknown> } : {}), ...(r.after ? { after: JSON.parse(r.after) as Record<string, unknown> } : {}) }));
 }
 
+/** Whether `by` made a change at this very moment: the tasks page sends an action again when it never heard that it arrived. */
+export const hasEvent = (key: string, at: number, by: string): boolean => !!readDb(key)?.get("SELECT 1 FROM task_events WHERE at = ? AND by = ?", at, by);
+
 // ---- validation: strict, in words the model can act on ----
 
 const cleanTag = (raw: string): string => oneLine("task tag", raw, 100_000).trim().replace(/^#+/, "").trim().toLowerCase().replace(/\s+/g, "-");

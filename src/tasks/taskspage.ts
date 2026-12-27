@@ -1,9 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { liveConvDb } from "../core/convdb.ts";
+import { OWNER_CONV } from "../core/convpaths.ts";
 import { OWNER_KEY } from "../core/ownerkey.ts";
 import { systemZone } from "../core/timezone.ts";
-import { completeItem, counts, dueClass, editItem, effectiveStatus, addItem, getItem, isFocus, listItems, TaskError, type Item } from "./store.ts";
+import { completeItem, counts, dueClass, editItem, effectiveStatus, addItem, getItem, hasEvent, isFocus, listItems, TaskError, type Item } from "./store.ts";
 import { parseQuick } from "./quickdate.ts";
 import { addDays, daysBetween, localOf, parseLocal, showLocal, todayIn, wallToUtc } from "./when.ts";
 import { BUCKETS, FOCUS, groupOpen, subGroups, type Bucket } from "./render.ts";
@@ -21,15 +23,17 @@ export type Dir = "earlier" | "later";
 /**
  * Where a date button takes a task due on `due` (a date, or a date with a time; undefined when none) when today is `today`, as a date; undefined when the button does nothing. Today is the minimum:
  * no date or a past date: today (either button); today: later is tomorrow, earlier does nothing; a future date: one day later or earlier.
+ * Pure and self-contained, like parseQuick: the page's script is built from this function's own source, so a move made while the computer is off shows the date the server will give it.
  */
 export function stepDate(due: string | undefined, dir: Dir, today: string): string | undefined {
-  const date = due ? parseLocal(due)?.date : undefined;
+  const date = due?.slice(0, 10);
+  const plus = (d: string, n: number): string => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
   if (!date || date < today) return today;
-  if (dir === "later") return addDays(date, 1);
-  return date > today ? addDays(date, -1) : undefined;
+  if (dir === "later") return plus(date, 1);
+  return date > today ? plus(date, -1) : undefined;
 }
 
-/** What the page shows of a task's date and its date buttons: the words, whether it is late, and whether "earlier" does anything. The row is rendered from it, and the answer to a move carries it so the script holds no date logic. */
+/** What the page shows of a task's date and its date buttons: the words, whether it is late, and whether "earlier" does anything. */
 function dateView(it: Item, now: number, zone: string): { due: string; late: boolean; canEarlier: boolean } {
   const today = todayIn(now, zone);
   return { due: it.due ? showLocal(it.due, today) : "", late: dueClass(it, now, zone) === "overdue", canEarlier: stepDate(it.due, "earlier", today) !== undefined };
@@ -78,7 +82,7 @@ function row(it: Item, now: number, zone: string, token?: string): string {
   const pinTitle = pinned ? "Unpin from focus today" : "Pin to focus today";
   const pin = `<form class="pin" method="post" action="/tasks/${it.id}/focus"><input type="hidden" name="token" value="${esc(token ?? "")}"><button name="on" value="${pinned ? 0 : 1}" title="${pinTitle}" aria-label="${pinned ? "Unpin from" : "Pin to"} focus today: ${esc(it.title)}" aria-pressed="${pinned}">&#128204;</button></form>`;
   const move = token === undefined ? "" : `<div class="steps"><form class="step" method="post" action="/tasks/${it.id}/move"><input type="hidden" name="token" value="${esc(token)}">${step("earlier", "&#8249;", !canEarlier)}${step("later", "&#8250;")}</form>${pin}</div>`;
-  return `<li class="${[late ? "late" : "", it.urgent ? "urgent" : ""].filter(Boolean).join(" ")}"${token === undefined ? "" : ` data-id="${it.id}"`}${pills.length ? ` data-pills="${esc(JSON.stringify(pills))}"` : ""}>${tick}<div class="b"><span class="t">${esc(it.title)}</span>${due ? ` <span class="d">${esc(due)}</span>` : ""}<br>${move}<span class="m">${own.map((p) => `<span class="tag ${hue(p.id)}" data-p="${esc(p.id)}">${esc(p.label)}</span>`).join("")}</span></div></li>`;
+  return `<li class="${[late ? "late" : "", it.urgent ? "urgent" : ""].filter(Boolean).join(" ")}"${token === undefined ? "" : ` data-id="${it.id}" data-due="${esc(it.due ?? "")}"`}${pills.length ? ` data-pills="${esc(JSON.stringify(pills))}"` : ""}>${tick}<div class="b"><span class="t">${esc(it.title)}</span>${due ? ` <span class="d">${esc(due)}</span>` : ""}<br>${move}<span class="m">${own.map((p) => `<span class="tag ${hue(p.id)}" data-p="${esc(p.id)}">${esc(p.label)}</span>`).join("")}</span></div></li>`;
 }
 
 const block = (title: string, items: readonly Item[], now: number, zone: string, open: boolean, token?: string): string => {
@@ -89,9 +93,12 @@ const block = (title: string, items: readonly Item[], now: number, zone: string,
 };
 
 /**
- * The one inline script (allowed by the response's CSP nonce, nothing else may run): a tick-off posts in the background and the row fades out; a date button posts in the background and the row's date text and buttons take the server's answer (without script the forms post and the server redirects back); a pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage); Cmd+K or Ctrl+K (again: closes) or the + button by the heading opens a small search over the rows on the page (arrows, Enter jumps to the row, Escape closes) and Enter with no match adds the typed text as a task through POST /tasks/add (a date or time in the text, "tomorrow at 3pm", "bis Freitag", "12 dec", is read by parseQuick, whose own source is inlined here for the live "Enter to add: Fix bike · due tomorrow (Wed 9 Dec)" hint; the server reads the raw text again); a double click on an open row's title edits it in place (Enter or leaving the field saves through POST /tasks/<id>/edit, Escape cancels); a pin button posts normally (the row changes section, so the page reloads from the redirect) after saving the page state,
- * and the page reloads itself every minute. It registers the service worker (SW below), so an installed app still opens the last copy when the computer is off; a copy older than the reloads says so in the header line.
- * The page reloads itself every minute (not while a post is in flight or just after a date button, so a reshuffle does not jump). Both reloads keep which sections are open and where it was scrolled (sessionStorage; if that is unavailable it simply reloads).
+ * The one inline script (allowed by the response's CSP nonce, nothing else may run). Every action (a tick, a date button, a pin, a rename on double click, an add from the Cmd+K / Ctrl+K palette or its + button) goes one way, `act`:
+ * into a queue in localStorage with the moment it was made, painted on the page at once, then sent oldest first. It leaves the queue only when the server has it, so what is done while the computer is off or asleep is sent when
+ * the page next reaches it: on the next action, on opening or returning to the page, on "online" and on the page's own reload every minute (not while sending or editing, or just after a date button, so a reshuffle does not jump).
+ * The token is asked for before sending: the one in a kept page is from before a restart. parseQuick and stepDate are inlined from their own source, so the page shows what the server will do. A pin, an add and anything sent late reload the page.
+ * The pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage). A reload keeps which sections are open and where it was scrolled (sessionStorage).
+ * It registers the service worker (SW below), so an installed app still opens the last copy when the computer is off; a copy older than the reloads says so in the header line. Without script the forms post and the server redirects back.
  */
 const SCRIPT = String.raw`(()=>{
 try{navigator.serviceWorker.register("/sw.js")}catch(e){}
@@ -106,22 +113,50 @@ document.querySelectorAll("li:not(.sub)").forEach((li)=>{const h=JSON.parse(li.d
 document.querySelectorAll("details").forEach((d)=>{const n=[...d.querySelectorAll("li:not(.sub)")].filter((li)=>!li.hidden).length,s=d.querySelector("summary");d.hidden=!n;s.textContent=s.textContent.replace(/\(\d+\)$/,"("+n+")");let on=false;[...d.querySelectorAll("li")].reverse().forEach((li)=>{if(li.classList.contains("sub")){li.hidden=!on;on=false}else if(!li.hidden)on=true})});
 P.forEach((b)=>b.setAttribute("aria-pressed",sel.has(b.dataset.p)));if(A)A.setAttribute("aria-pressed",!sel.size);
 };
+const parseQuick=${parseQuick};
+const stepDate=${stepDate};
+const C=document.getElementById("cmdk"),now=()=>{const d=new Date;return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const day=(s)=>{const[y,m,d]=s.split("-").map(Number);return["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(s).getUTCDay()]+" "+d+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][m-1]+(y!==+now().slice(0,4)?" "+y:"")};
+const hint=(t)=>{const p=parseQuick(t,now());if(!p.due)return t;const[a,h]=p.due.split("T"),g=(Date.parse(a)-Date.parse(now()))/864e5,r=g===0?"today":g===1?"tomorrow":"";return p.title+" · due "+(r?r+" ("+day(a)+")":day(a))+(h?" at "+h:"")};
+let mem=[],q=0,busy=false,again=false;
+const queue=()=>{try{return JSON.parse(localStorage.getItem("tasks-queue")||"[]")}catch(e){return mem}};
+const keep=(v)=>{mem=v;try{localStorage.setItem("tasks-queue",JSON.stringify(v))}catch(e){}};
+const paint=(a)=>{const[,,id,what]=a.path.split("/");
+if(id==="add"){let d=document.getElementById("wait");if(!d){d=document.createElement("details");d.id="wait";d.open=true;d.append(document.createElement("summary"),document.createElement("ul"));H.after(d)}
+const li=document.createElement("li"),t=document.createElement("span"),b=document.createElement("div");t.className="t";t.textContent=hint(a.f.title);b.className="b";b.append(t);li.append(b);const u=d.querySelector("ul");u.append(li);d.querySelector("summary").textContent="Waiting to be added ("+u.children.length+")";return}
+const li=document.querySelector('li[data-id="'+id+'"]');if(!li)return;
+if(what==="edit")li.querySelector(".t").textContent=a.f.title;
+else if(what==="focus"){const b=li.querySelector(".pin button");b.setAttribute("aria-pressed",a.f.on==="1");b.value=a.f.on==="1"?"0":"1"}
+else if(what==="move"){const was=li.dataset.due,to=stepDate(was,a.f.dir,now());if(!to)return;const due=li.dataset.due=to+was.slice(10);
+let d=li.querySelector(".d");if(!d){d=document.createElement("span");d.className="d";li.querySelector(".t").after(" ",d)}
+d.textContent=day(to)+was.slice(10).replace("T"," ");li.classList.remove("late");li.querySelector('[value="earlier"]').disabled=!stepDate(due,"earlier",now())}
+else{const d=li.closest("details"),ul=li.parentNode;li.classList.add("gone");
+setTimeout(()=>{li.remove();ul.querySelectorAll("li.sub").forEach((h)=>{const x=h.nextElementSibling;if(!x||x.classList.contains("sub"))h.remove()});if(!ul.querySelector("li:not(.sub)"))d.remove();else apply()},300)}};
+const N=document.createElement("span");if(H)H.append(N);
+try{if(S.getItem("tasks-lost")){S.removeItem("tasks-lost");N.textContent=" · a change could not be made"}}catch(e){}
+const send=async()=>{if(busy||!queue().length)return;busy=true;
+const hit=(p,o)=>fetch(p,{cache:"no-store",redirect:"manual",signal:AbortSignal.timeout?AbortSignal.timeout(8000):undefined,...o});
+try{const r=await hit("/tasks/token");if(!r.ok)throw 0;const token=await r.text();
+for(let a;(a=queue()[0]);){const r=await hit(a.path,{method:"POST",body:new URLSearchParams({...a.f,at:a.at,token})});
+if(!r.ok&&r.type!=="opaqueredirect"){if(![400,404,409,413].includes(r.status))throw 0;if(r.status!==404)try{again=true;S.setItem("tasks-lost","1")}catch(e){}}
+keep(queue().filter((x)=>x.at!==a.at))}
+busy=false;N.textContent="";
+if(again&&!document.querySelector("input.edit")&&(!C||C.hidden)){save();location.reload()}else fetch("/tasks").catch(()=>{});
+}catch(x){busy=false;again=true;const n=queue().length;N.textContent=" · "+n+(n===1?" change":" changes")+" waiting to sync"}};
+const act=(path,f)=>{const l=queue(),a={path,f,at:Math.max(Date.now(),...l.map((x)=>x.at+1))};keep([...l,a]);if(/add$|focus$/.test(path))again=true;if(/move$/.test(path))q=Date.now();paint(a);send()};
 if(A){apply();document.addEventListener("click",(e)=>{const b=e.target.closest&&e.target.closest("button.pill,.tag[data-p]");if(!b)return;
 if(b===A)sel.clear();else if(sel.has(b.dataset.p))sel.delete(b.dataset.p);else sel.add(b.dataset.p);
 try{localStorage.setItem(W,JSON.stringify([...sel]))}catch(x){}
 apply();if(sel.size)document.querySelectorAll("details:not([hidden])").forEach((d)=>{d.open=true})})}
-const parseQuick=${parseQuick};
-const C=document.getElementById("cmdk");
 if(C){const I=C.querySelector("input"),L=C.querySelector("ul");let m=[],i=0;
-const hint=(t)=>{const p=parseQuick(t,C.dataset.today);if(!p.due)return t;const[a,h]=p.due.split("T"),[y,mo,d]=a.split("-").map(Number),u=Date.UTC(y,mo-1,d),g=Math.round((u-Date.parse(C.dataset.today))/864e5),n=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(u).getUTCDay()]+" "+d+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][mo-1]+(y!==+C.dataset.today.slice(0,4)?" "+y:""),r=g===0?"today":g===1?"tomorrow":"";return p.title+" · due "+(r?r+" ("+n+")":n)+(h?" at "+h:"")};
 const show=()=>{const t=I.value.trim(),n=t.toLowerCase();
 m=t?[...document.querySelectorAll("details li:not(.sub)")].filter((li)=>li.querySelector(".t").textContent.toLowerCase().includes(n)).slice(0,8):[];
 i=Math.max(0,Math.min(i,m.length-1));
 L.replaceChildren(...m.map((li,j)=>{const e=document.createElement("li");e.textContent=li.querySelector(".t").textContent;e.setAttribute("aria-selected",j===i);e.onclick=()=>go(j);return e}),...(t&&!m.length?[Object.assign(document.createElement("li"),{textContent:"Enter to add: "+hint(t),className:"hint"})]:[]))};
 const close=()=>{C.hidden=true};
-const go=async(j)=>{const li=m[j];if(li){close();if(li.hidden&&A)A.click();const d=li.closest("details");d.open=true;li.scrollIntoView({block:"center"});li.animate([{background:"#2e7d6b66"},{background:"transparent"}],1500);return}
+const go=(j)=>{const li=m[j];if(li){close();if(li.hidden&&A)A.click();const d=li.closest("details");d.open=true;li.scrollIntoView({block:"center"});li.animate([{background:"#2e7d6b66"},{background:"transparent"}],1500);return}
 const t=I.value.trim();if(!t)return;
-try{const r=await fetch("/tasks/add",{method:"POST",headers:{accept:"application/json"},body:new URLSearchParams({token:C.dataset.token,title:t}),redirect:"manual"});if(!r.ok&&r.type!=="opaqueredirect")throw 0;save();location.reload()}catch(x){L.replaceChildren(Object.assign(document.createElement("li"),{textContent:"Could not add that, try again.",className:"err"}))}};
+close();act("/tasks/add",{title:t})};
 const openC=()=>{C.hidden=false;I.value="";i=0;show();I.focus()};
 const plus=document.getElementById("plus");if(plus)plus.onclick=openC;
 document.addEventListener("keydown",(e)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(C.hidden)openC();else close()}else if(!C.hidden&&e.key==="Escape")close()});
@@ -130,25 +165,13 @@ I.oninput=()=>{i=0;show()};
 I.onkeydown=(e)=>{const n=m.length;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(n){i=(i+(e.key==="ArrowDown"?1:n-1))%n;show()}}else if(e.key==="Enter"){e.preventDefault();go(i)}}}
 document.addEventListener("dblclick",(e)=>{const t=e.target.closest&&e.target.closest("li[data-id] .t");if(!t||t.querySelector("input"))return;
 const was=t.textContent,f=document.createElement("input");f.className="edit";f.value=was;f.maxLength=200;f.setAttribute("aria-label","Task title");t.replaceChildren(f);f.focus();f.select();let end=false;
-const fin=async(keep)=>{if(end)return;end=true;const v=f.value.trim();if(!keep||!v||v===was){t.textContent=was;return}t.textContent=v;
-try{const r=await fetch("/tasks/"+t.closest("li").dataset.id+"/edit",{method:"POST",headers:{accept:"application/json"},body:new URLSearchParams({token:C.dataset.token,title:v})});if(!r.ok)throw 0}catch(x){t.textContent=was}};
+const fin=(ok)=>{if(end)return;end=true;const v=f.value.trim();t.textContent=was;if(ok&&v&&v!==was)act("/tasks/"+t.closest("li").dataset.id+"/edit",{title:v})};
 f.onkeydown=(k)=>{if(k.key==="Enter"){k.preventDefault();fin(true)}else if(k.key==="Escape"){k.stopPropagation();fin(false)}};f.onblur=()=>fin(true)});
-let q=0;
-setInterval(()=>{if(document.querySelector("form.busy,input.edit")||Date.now()-q<20000)return;save();location.reload()},60000);
-document.addEventListener("submit",async(e)=>{
-const f=e.target;if(f.classList&&f.classList.contains("pin")){save();return}
-if(!f.classList||!(f.classList.contains("tick")||f.classList.contains("step")))return;
-e.preventDefault();const li=f.closest("li"),bs=[...f.querySelectorAll("button")],was=bs.map((b)=>b.disabled),step=f.classList.contains("step"),p=new URLSearchParams(new FormData(f));
-if(step){p.set("dir",e.submitter.value);q=Date.now()}
-li.querySelectorAll(".err").forEach((x)=>x.remove());f.classList.add("busy");bs.forEach((b)=>b.disabled=true);
-try{const r=await fetch(f.action,{method:"POST",headers:{accept:"application/json"},body:p,redirect:"manual"});
-if(!r.ok&&r.type!=="opaqueredirect")throw 0;
-if(step){const v=await r.json();let d=li.querySelector(".d");if(!d){d=document.createElement("span");d.className="d";li.querySelector(".t").after(" ",d)}
-d.textContent=v.due;li.classList.toggle("late",v.late);bs[0].disabled=!v.canEarlier;bs[1].disabled=false;f.classList.remove("busy");q=Date.now();return}
-const d=li.closest("details"),ul=li.parentNode;li.classList.add("gone");
-setTimeout(()=>{li.remove();ul.querySelectorAll("li.sub").forEach((h)=>{const x=h.nextElementSibling;if(!x||x.classList.contains("sub"))h.remove()});if(!ul.querySelector("li:not(.sub)"))d.remove();else apply()},300);
-}catch(x){f.classList.remove("busy");bs.forEach((b,i)=>b.disabled=was[i]);const m=document.createElement("span");m.className="err";m.textContent=step?"Could not move that, try again.":"Could not tick that off, try again.";li.querySelector(".b").append(m)}
-});
+setInterval(()=>{if(busy||document.querySelector("input.edit")||Date.now()-q<20000)return;save();location.reload()},60000);
+document.addEventListener("submit",(e)=>{const f=e.target,b=e.submitter;e.preventDefault();
+if(!f.closest(".gone"))act(new URL(f.action).pathname,b&&b.name?{[b.name]:b.value}:{})});
+if(queue().length){again=true;queue().forEach(paint);send()}
+addEventListener("online",send);document.addEventListener("visibilitychange",()=>{if(!document.hidden)send()});
 })();`;
 
 /** The look both pages share (the task page and the page of what Ted did): colours that follow light and dark, one column that fits a phone, the header line and the link between the pages. */
@@ -181,7 +204,7 @@ button.pill[aria-pressed=true]{background:var(--pc,#2e7d6b);border-color:var(--p
 .steps{float:right;clear:right;display:flex;gap:.3rem;margin:.15rem 0 0 .5rem}.steps form{display:flex;gap:.3rem}.steps button{min-width:2.4rem;min-height:2.2rem;border-radius:.6rem;font-size:1.2rem;line-height:1;padding:0;border-color:#8884;color:#777}.steps button:disabled{opacity:.3;cursor:default;background:transparent;border-color:#8884}.steps .pin button{font-size:1rem;filter:grayscale(1);opacity:.7}.steps .pin button:disabled{opacity:.3}.steps .pin button[aria-pressed=true]{background:#2e7d6b;border-color:#2e7d6b;filter:none;opacity:1}
 </style></head><body><h1>Tasks${nonce && token ? ` <button type="button" id="plus" title="Find or add a task (Cmd+K)" aria-label="Find or add a task"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>` : ""}</h1>${navLink("/done")}<div class="h" data-at="${now}">${open.length} open${c.overdue ? `, ${c.overdue} overdue` : ""} · updated ${esc(localOf(now, zone).time)}</div>
 ${nonce ? pillBar([...open, ...done]) : ""}${BUCKETS.map((b) => block(b, g[b], now, zone, b === "Today" || b === FOCUS, token)).join("")}${open.length ? "" : "<p>Nothing open.</p>"}
-${block("Done in the last 7 days", done, now, zone, false)}${nonce && token ? `<div id="cmdk" data-token="${esc(token)}" data-today="${todayIn(now, zone)}" hidden><div><input type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" autocomplete="off"><ul></ul></div></div>` : ""}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
+${block("Done in the last 7 days", done, now, zone, false)}${nonce && token ? `<div id="cmdk" data-token="${esc(token)}" hidden><div><input type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" maxlength="200" autocomplete="off"><ul></ul></div></div>` : ""}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
 }
 
 /** The tab icon: a tick in a rounded square, mid-tone colours that read on light and dark tabs. Served by the page itself; nothing is loaded from outside. */
@@ -207,8 +230,8 @@ const MANIFEST = JSON.stringify({
 
 /**
  * The service worker, so the page opens when the computer is off or out of reach: each GET of a page (/tasks, /done) or its icon and manifest goes to the network first and its answer is kept in the browser's cache on the
- * device; when the network fails, or has not answered in 4 seconds, the last kept copy is shown (and the network answer, if it comes, still replaces it). Nothing else is touched: every POST goes to the network and fails
- * offline, so nothing is queued and nothing can act on a stale page. The copy stays on the device only, like the page itself.
+ * device; when the network fails, or has not answered in 4 seconds, the last kept copy is shown (and the network answer, if it comes, still replaces it). Nothing else is touched: a POST always goes to the network
+ * (the page's script queues the actions). The copy stays on the device only, like the page itself.
  */
 const SW = String.raw`const C="tasks-v1",KEEP=["/tasks","/done","/favicon.svg","/tasks.webmanifest","/icon-192.png","/icon-512.png","/icon-maskable.png"];
 self.addEventListener("install",()=>self.skipWaiting());
@@ -240,46 +263,44 @@ function hostAllowed(host: string | undefined, port: number | undefined): boolea
 /** The Origin a browser sends from this page: http on the loopback names, https on a tailnet name, always the Host the request came to. */
 const ownOrigin = (host: string): string => `${/^(127\.0\.0\.1|localhost)(:|$)/i.test(host) ? "http" : "https"}://${host.toLowerCase()}`;
 
-const BODY_MAX = 1024;
+const BODY_MAX = 4096; // (a title of 200 characters, percent-encoded)
 const sameToken = (a: string, b: string): boolean => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
 /** Adds a task with this title to the owner's list (the palette's "Add task"), as the add_task tool does. */
-function addTask(title: string, due?: string): void {
-  addItem({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", why: { text: "added on the task page" } }, { kind: "task", title, due });
+function addTask(title: string, due: string | undefined, now: number): void {
+  addItem({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", now, why: { text: "added on the task page" } }, { kind: "task", title, due });
 }
 
 /** The tick-off: completed by the store function the complete_task tool uses (repeats, events, the journal line), in the owner's conversation only. False when the id is not one of the owner's open tasks. */
-function tickOff(id: number): boolean {
-  const now = Date.now();
+function tickOff(id: number, now: number): boolean {
   const it = getItem(OWNER_KEY, id);
+  if (it?.doneAt !== undefined && it.doneAt >= now) return true; // (ticked while the computer was off, and done since in another way: a repeating task must not skip a date)
   if (!it || effectiveStatus(it, now) !== "open") return false;
   completeItem({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", now, why: { text: "ticked off on the task page" } }, id);
   return true;
 }
 
-/** Moves one of the owner's open tasks by `stepDate`'s rule, through the store function the update_task tool uses. Its time stays, its reminder moves by the same days (not into the past, where it would fire at once), and a date after today drops the focus mark. Undefined when the id is not one of the owner's open tasks. */
-function moveTask(id: number, dir: Dir): ReturnType<typeof dateView> | undefined {
-  const now = Date.now();
+/** Moves one of the owner's open tasks by `stepDate`'s rule, through the store function the update_task tool uses. Its time stays, its reminder moves by the same days (not into the past, where it would fire at once), and a date after today drops the focus mark. False when the id is not one of the owner's open tasks. */
+function moveTask(id: number, dir: Dir, now: number): boolean {
   const zone = systemZone();
   const it = getItem(OWNER_KEY, id);
-  if (!it || effectiveStatus(it, now) !== "open") return undefined;
+  if (!it || effectiveStatus(it, now) !== "open") return false;
   const today = todayIn(now, zone);
   const date = stepDate(it.due, dir, today);
-  if (!date) return dateView(it, now, zone);
+  if (!date) return true;
   const old = it.due ? parseLocal(it.due) : undefined;
   const at = it.remindAt !== undefined && old ? localOf(it.remindAt, zone) : undefined; // (a dateless task's reminder has no due to move with)
   const remindAt = at && wallToUtc(zone, addDays(at.date, daysBetween(old!.date, date)), at.time);
-  const { item } = editItem(
+  editItem(
     { key: OWNER_KEY, zone, by: "owner", origin: "owner", source: "chat", now, why: { text: "moved on the task page" } },
     id,
-    { due: old?.time ? `${date}T${old.time}` : date, ...(remindAt !== undefined && remindAt > now ? { remindAt } : {}), ...(date > today ? { focus: false } : {}) },
+    { due: old?.time ? `${date}T${old.time}` : date, ...(remindAt !== undefined && remindAt > Date.now() ? { remindAt } : {}), ...(date > today ? { focus: false } : {}) },
   );
-  return dateView(item, now, zone);
+  return true;
 }
 
 /** Renames one of the owner's open tasks (a title over the store's limit is refused there). False when the id is not one of the owner's open tasks. */
-function renameTask(id: number, title: string): boolean {
-  const now = Date.now();
+function renameTask(id: number, title: string, now: number): boolean {
   const it = getItem(OWNER_KEY, id);
   if (!it || effectiveStatus(it, now) !== "open") return false;
   if (it.title !== title) editItem({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", now, why: { text: "renamed on the task page" } }, id, { title });
@@ -287,8 +308,7 @@ function renameTask(id: number, title: string): boolean {
 }
 
 /** Pins or unpins one of the owner's open tasks (the date stays). Nothing is written, and nothing journalled, when it is already as wanted. False when the id is not one of the owner's open tasks. */
-function focusTask(id: number, on: boolean): boolean {
-  const now = Date.now();
+function focusTask(id: number, on: boolean, now: number): boolean {
   const zone = systemZone();
   const it = getItem(OWNER_KEY, id);
   if (!it || effectiveStatus(it, now) !== "open") return false;
@@ -308,12 +328,13 @@ export interface DonePage {
 }
 
 /**
- * GET /tasks (the page), GET /done (what was done, when `done` is given), GET /healthz, the app's GET /tasks.webmanifest, /sw.js and icons, HEAD likewise, and the actions POST /tasks/<id>/done, POST /tasks/<id>/move (dir=earlier|later; a JSON answer when asked for, else a redirect), POST /tasks/add (title=...; adds a task, a redirect), POST /tasks/<id>/edit (title=...; renames an open task; JSON when asked for, else a redirect), POST /tasks/<id>/focus (on=1 pins to focus today, on=0 unpins; always a redirect) and POST /done/<at>/undo; any other path is 404, any other method 405.
- * `read` renders the page for this process's CSRF token; `tick` completes one of the owner's open tasks and says whether it did; `move` moves one's date and answers with the date to show (undefined: not an open task of the owner's); `focus` pins or unpins one (false: not an open task of the owner's).
+ * GET /tasks (the page), GET /done (what was done, when `done` is given), GET /healthz, the app's GET /tasks.webmanifest, /sw.js and icons, HEAD likewise, and the actions POST /tasks/<id>/done, POST /tasks/<id>/move (dir=earlier|later), POST /tasks/add (title=...; adds a task), POST /tasks/<id>/edit (title=...; renames an open task), POST /tasks/<id>/focus (on=1 pins to focus today, on=0 unpins) and POST /done/<at>/undo, each answered with a redirect; GET /tasks/token is the token below; any other path is 404, any other method 405.
+ * `read` renders the page for this process's CSRF token; `tick` completes one of the owner's open tasks and says whether it did; `move` moves one's date (false: not an open task of the owner's); `focus` pins or unpins one (false: not an open task of the owner's).
+ * A task action may say when it was made (`at`, epoch ms): one made while the computer was off counts for its own day, and one sent again because its answer was lost is not done twice (the history has it).
  * A POST needs the right Host, an Origin equal to the page's own, a form content type, a tiny body and the token; every CSRF failure gets the same 403.
  */
-export function tasksPageServer(read: (token: string, nonce: string) => string = (t, n) => tasksPage(OWNER_KEY, Date.now(), systemZone(), t, n), tick: (id: number) => boolean = tickOff, done?: DonePage, move: (id: number, dir: Dir) => ReturnType<typeof dateView> | undefined = moveTask, focus: (id: number, on: boolean) => boolean = focusTask, add: (title: string, due?: string) => void = addTask, rename: (id: number, title: string) => boolean = renameTask): Server {
-  const token = randomBytes(32).toString("hex"); // per process: a page from before a restart posts nothing
+export function tasksPageServer(read: (token: string, nonce: string) => string = (t, n) => tasksPage(OWNER_KEY, Date.now(), systemZone(), t, n), tick: (id: number, now: number) => boolean = tickOff, done?: DonePage, move: (id: number, dir: Dir, now: number) => boolean = moveTask, focus: (id: number, on: boolean, now: number) => boolean = focusTask, add: (title: string, due: string | undefined, now: number) => void = addTask, rename: (id: number, title: string, now: number) => boolean = renameTask): Server {
+  const token = randomBytes(32).toString("hex"); // per process: a page from before a restart asks for the new one (GET /tasks/token) before it posts
   return createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!;
     const send = (status: number, type: string, body: string, extra: Record<string, string> = {}): void => {
@@ -342,30 +363,34 @@ export function tasksPageServer(read: (token: string, nonce: string) => string =
         if (over) return send(413, "text/plain", "too large", { connection: "close" });
         const form = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
         if (!sameToken(form.get("token") ?? "", token)) return forbidden();
+        if (!liveConvDb(OWNER_CONV)) return send(503, "text/plain", "that cannot be done right now"); // (its database is being repaired: the page keeps the action and sends it again)
+        const at = form.get("at");
+        if (at !== null && !/^[1-9]\d{11,12}$/.test(at)) return send(400, "text/plain", "bad request");
+        const now = at === null || Number(at) > Date.now() + 60_000 ? Date.now() : Number(at); // (a phone's clock may be a little ahead)
         try {
-          if (isAdd) {
+          if (at !== null && !u && hasEvent(OWNER_KEY, now, "owner")) {
+            // sent before, and the answer was lost
+          } else if (isAdd) {
             const raw = form.get("title")?.trim();
             if (!raw) return send(400, "text/plain", "bad request");
-            const { title, due } = parseQuick(raw, todayIn(Date.now(), systemZone())); // (the same reader as the palette's preview)
-            add(title, due);
+            const { title, due } = parseQuick(raw, todayIn(now, systemZone())); // (the same reader as the palette's preview)
+            add(title, due, now);
           } else if (m?.[2] === "move") {
             const dir = form.get("dir");
             if (dir !== "earlier" && dir !== "later") return send(400, "text/plain", "bad request");
-            const v = move(Number(m[1]), dir);
-            if (!v) return send(404, "text/plain", "not found");
-            if (req.headers.accept?.includes("application/json")) return send(200, "application/json", JSON.stringify(v));
+            if (!move(Number(m[1]), dir, now)) return send(404, "text/plain", "not found");
           } else if (m?.[2] === "edit") {
             const title = form.get("title")?.trim();
             if (!title) return send(400, "text/plain", "bad request");
-            if (!rename(Number(m[1]), title)) return send(404, "text/plain", "not found");
-            if (req.headers.accept?.includes("application/json")) return send(200, "application/json", JSON.stringify({ title }));
+            if (!rename(Number(m[1]), title, now)) return send(404, "text/plain", "not found");
           } else if (m?.[2] === "focus") {
             const on = form.get("on");
             if (on !== "1" && on !== "0") return send(400, "text/plain", "bad request");
-            if (!focus(Number(m[1]), on === "1")) return send(404, "text/plain", "not found");
-          } else if (!(m ? tick(Number(m[1])) : await done!.undo(Number(u![1])))) return send(404, "text/plain", "not found");
+            if (!focus(Number(m[1]), on === "1", now)) return send(404, "text/plain", "not found");
+          } else if (!(m ? tick(Number(m[1]), now) : await done!.undo(Number(u![1])))) return send(404, "text/plain", "not found");
         } catch (e) {
           console.error(`tasks page: ${(e as Error).message}`);
+          if (e instanceof TaskError) return send(409, "text/plain", "that cannot be done"); // (refused for good: the page drops it and says so)
           return send(500, "text/plain", "that cannot be done right now");
         }
         send(303, "text/plain", "done", { location: m ? "/tasks" : "/done" });
@@ -374,6 +399,7 @@ export function tasksPageServer(read: (token: string, nonce: string) => string =
     }
     if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "method not allowed", { allow: "GET, HEAD, POST" });
     if (path === "/favicon.svg" || path === "/favicon.ico") return send(200, "image/svg+xml", FAVICON, { "cache-control": "public, max-age=86400" }); // (browsers ask for the .ico unasked)
+    if (path === "/tasks/token") return send(200, "text/plain", token); // (as readable as the page that carries it: this Host only, and no other origin can read an answer)
     if (path === "/healthz") return send(200, "text/plain", "ok");
     if (path === "/tasks.webmanifest") return send(200, "application/manifest+json", MANIFEST);
     if (path === "/sw.js") return send(200, "text/javascript", SW, { "content-security-policy": "default-src 'none'; connect-src 'self'" }); // (the worker's own CSP: it fetches only this origin)
