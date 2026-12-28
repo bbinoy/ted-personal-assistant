@@ -172,8 +172,8 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
   // (`busy`), and the record says started, so no second look runs it.
   const started = new Set<string>();
   const finished = new Set<string>();
-  // A routine whose delivery REQUIRES a channel is complete only when that channel went out: the brief's email, by the mail provider's send-to-self tool (modules MailSlot.brief.tool; the skill's delivery line tells the run to use it).
-  // Code looks at the run's successful tool calls (an expert's too); a routine that ended without it is failed and owes the email, so the retry path runs it again (routines.ts markOwed).
+  // An emailed brief has two required parts: the email, by the mail provider's send-to-self tool (modules MailSlot.brief.tool), and the short chat message. Code looks at the run's successful tool calls (an
+  // expert's too) and its sends; a brief that ended without a part is failed and owes it, so the retry path runs it again for that part only (routines.ts markOwed).
   const emailTool = looker.own && looker.mail ? mailSlot()?.brief.tool() : undefined;
   const emailed = (r: { instruction: string }): boolean => !!emailTool && /daily-brief/.test(r.instruction);
   let selfMailed = 0; // routine emails sent to the owner: like a send, they cannot be taken back
@@ -215,9 +215,16 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
         if (end.ended) held.done(); // (a failed or called-off run leaves the held posts for the next one)
         const due = routines?.due?.routine.name;
         if (due && !end.ended) finished.delete(due); // (a routine's message is the look's answer: a look that failed or was called off leaves it for the retry)
-        const owing = routines?.due && emailed(routines.due.routine) && started.has(routines.due.routine.name) && !selfMailed ? routines.due.routine.name : undefined;
-        if (owing) (finished.delete(owing), markOwed(conv.convId, owing, "email", end.said || (end.sends ?? 0) > 0)); // (the chat may have gone out already: the retry owes only the email)
-        if (due && finished.has(due) && sends === 0 && !owing) {
+        let owes: "email" | "chat" | undefined;
+        if (due && started.has(due) && emailed(routines!.due!.routine)) {
+          const before = readRecord(conv.convId, due); // (what an earlier attempt of this period got out stays out)
+          const mailed = selfMailed > 0 || before?.owes === "chat";
+          const chatted = end.said || !!end.held || (end.sends ?? 0) > 0 || !!before?.chatSent; // (held: queued, it goes out later)
+          owes = !mailed ? "email" : chatted ? undefined : "chat";
+          if (owes) finished.delete(due);
+          markOwed(conv.convId, due, owes, chatted);
+        }
+        if (due && finished.has(due) && sends === 0) {
           console.log(`${conv.kind} routine ${due} finished and nothing was sent`); // (the expert came back and sent nothing: counts only, so we can see how often)
           emitRecord("routine", "finished-unsent", auditSource({ who: conv.kind, attended: false }));
         }
