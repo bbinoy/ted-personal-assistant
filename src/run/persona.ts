@@ -30,8 +30,9 @@ const mailSkill = (): string => {
   return skill ? `${PLUGIN}:mail, ${skill}, ` : "";
 };
 
-// How the daily brief reaches the owner is the mail provider's fact (its own words), told to the owner's chat and to its expert, who sends it. Without mail the chat message is the brief.
-const briefHow = (mail: boolean): string => `How to deliver the daily brief: ${mail ? mailSlot()!.brief.how() : "there is no email in this setup, so the chat message is the whole brief itself, in the skill's format."}`;
+// How the daily brief reaches the owner is the mail provider's fact (its own words), told to the owner's chat and to its expert, who sends it. An emailed brief has a second part, the short chat message
+// (facts.ts counts both). Without mail the chat message is the brief.
+const briefHow = (mail: boolean): string => `How to deliver the daily brief: ${mail ? `${mailSlot()!.brief.how()}${mailSlot()!.brief.tool() ? " Then send its short version in the chat: the brief is delivered only when both are out." : ""}` : "there is no email in this setup, so the chat message is the whole brief itself, in the skill's format."}`;
 
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("\n\n");
 

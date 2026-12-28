@@ -22,6 +22,7 @@ export interface Time {
 
 interface World {
   tasks?: { title: string; due?: string; details?: string; person?: string; tags?: string[]; remindAt?: number; focus?: boolean; moves?: number }[]; // open tasks of the owner's list (Ted's own tasks store, in the temp data folder; `moves`: the due date was moved that many times in the days before, a history of edited rows)
+  chat?: { from: "owner" | "assistant"; text: string; minutesAgo: number }[]; // a look: what the owner's chat already holds, oldest first (instead of the one greeting it otherwise starts with)
   calendar?: SeedEvent[];
   mail?: SeedMail[];
   mailAccounts?: string[]; // more accounts in the mail client (account 2, 3...; `account` of a seed mail picks one), by email address

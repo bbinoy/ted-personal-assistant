@@ -59,8 +59,8 @@ export interface RoutineRecord {
   attempts: number; // starts in this period
   told: boolean; // a skip has been mentioned to the owner
   lastDelivered?: number; // UTC ms of the last successful run, any period (the doctor)
-  owes?: string; // the channel the last run of this period was meant to deliver and did not ("email"): the retry owes only that, and the doctor says so
-  chatSent?: true; // that run did tell the chat, so the retry must not
+  owes?: string; // the part the last run of this period was meant to deliver and did not ("email", or "chat" when the email went out): the retry owes only that, and the doctor says so
+  chatSent?: true; // the chat was told in this period, so the retry must not tell it again
 }
 
 export const STALE_MINUTES = 45; // a run still `started` after this long died
@@ -154,11 +154,14 @@ export function markFinished(conv: ConvRef, name: string, ok: boolean, now: numb
   else db.run(`UPDATE routine_runs SET status = 'failed', at = ?, attempts = MAX(0, attempts - ?) WHERE name = ? AND status = 'started'`, now, refund ? 1 : 0, name);
 }
 
-// A routine that must deliver by a channel (the brief's email) ended without it: it is not complete (the caller marks it failed, so the retry path runs it again), and the record keeps what is owed
-// and whether the chat was already told, so the retry is given only the missing channel as a fact and does not send the rest twice.
-export function markOwed(conv: ConvRef, name: string, channel: string, chatSent: boolean): void {
-  liveConvDb(conv)?.run("UPDATE routine_runs SET owes = ?, chat_sent = ? WHERE name = ? AND status = 'started'", channel, chatSent ? 1 : 0, name);
+// What a routine with required parts (the emailed brief: the email and the chat message) got out in this period. `owes`: the part still missing; the run is then not complete (the caller marks it
+// failed, so the retry path runs it again) and the retry is given only that part as a fact, so it does not send the rest twice. Undefined: nothing is missing.
+export function markOwed(conv: ConvRef, name: string, owes: "email" | "chat" | undefined, chatSent: boolean): void {
+  liveConvDb(conv)?.run("UPDATE routine_runs SET owes = ?, chat_sent = ? WHERE name = ? AND status = 'started'", owes ?? null, chatSent ? 1 : 0, name);
 }
+
+// An owed part, as the texts name it.
+const part = (owes: string): string => (owes === "chat" ? "chat message" : owes);
 
 // The end of a look that started routines. Delivered only for those that `finished` (the expert came back with a result); the others are failed, and their
 // attempt is given back only when the look was called off (a message, the Mac sleeping) AND nothing of it reached the person: once something went out, the next look must not send it again.
@@ -192,8 +195,9 @@ export function routineFacts(conv: ConvRef, routines: readonly Routine[], now: D
       const rec = plan.retry ? readRecord(conv, r.name) : undefined;
       const lateMs = now.getTime() - plan.slot.at.getTime();
       const late = !plan.retry && lateMs >= 3_600_000 ? ` It was due at ${localOf(plan.slot.at.getTime(), zoneFor(r, zone)).time}, ${Math.round(lateMs / 3_600_000)} h ago (the Mac was asleep): decide if it still helps; if yes, brief the expert to do a version that fits the time (say so in its brief); if not, skip it: the expert is not needed: send nothing, after delegating with a brief that says to skip and why (the reason goes to the log).` : "";
-      const when = `${whenText(r)}${plan.retry ? (rec?.owes ? `, the earlier attempt finished without its ${rec.owes}` : ", the earlier attempt died: whatever it had already sent is in the chat log, so have only what is missing sent, and nothing that is already there") : ""}`;
-      const owed = rec?.owes ? ` Code saw no ${rec.owes} sent by the earlier attempt, and the ${rec.owes} is a required part of this routine, not an option: ${rec.chatSent ? `the chat message has already gone to ${o.who}, so ONLY the ${rec.owes} is owed: deliver it as your brief says and send nothing else` : `deliver the ${rec.owes} as your brief says; it is not complete without it`}.` : "";
+      const when = `${whenText(r)}${plan.retry ? (rec?.owes ? `, the earlier attempt finished without its ${part(rec.owes)}` : ", the earlier attempt died: whatever it had already sent is in the chat log, so have only what is missing sent, and nothing that is already there") : ""}`;
+      const gone = rec?.owes === "chat" ? "email" : rec?.chatSent ? "chat" : undefined; // (the part that is out already)
+      const owed = rec?.owes ? ` Code saw no ${part(rec.owes)} sent by the earlier attempt, and the ${part(rec.owes)} is a required part of this routine, not an option: ${gone ? `the ${part(gone)} has already gone to ${o.who}, so ONLY the ${part(rec.owes)} is owed: deliver it as your brief says and send nothing else` : `deliver the ${part(rec.owes)} as your brief says; it is not complete without it`}.${rec.owes === "chat" ? " Send no second email: the full brief is in the inbox already, and the status/brief note and that sent mail hold what it said; the chat message is its short version." : ""}` : "";
       const what = `holds the note's instruction word for word (${clean(r.instruction)}), who it is for and the voice or format it asks for`;
       lines.push(`${r.name}: due now (${when}). Delegate it now: call the Agent tool with subagent_type "expert" (or the expert named for a heavy skill the note runs) and a self-contained brief that ${what}, today's date and that every time it writes is exactly as the clock line gives it (that zone, no conversion). The expert sends the message to ${o.who} itself with the send tool; you do not send it again.${late}${owed}${o.approvals ? ` Code counted ${o.approvals} open approval${o.approvals === 1 ? "" : "s"} waiting for ${o.who}.` : ""}`);
     } else if (plan.state === "due") lines.push(`${r.name}: also due, but one routine per look: leave it for the next look (code makes it due again by itself).`);
@@ -221,7 +225,7 @@ export function routineStatus(conv: ConvRef, routines: readonly Routine[], now: 
     };
     const rec = readRecord(conv, r.name);
     const plan = planRoutine(r, now, zone, rec);
-    const what = plan.state === "due" ? `due now${plan.retry ? (rec?.owes ? ` (the earlier attempt sent no ${rec.owes})` : " (the earlier attempt died)") : ""}` : plan.state === "running" ? `a look started it at ${at(plan.since)} and it is being produced` : plan.state === "done" ? `delivered ${at(plan.at)}` : plan.state === "skipped" ? `did not run on ${plan.slot.date} (two attempts failed${rec?.owes ? `, the ${rec.owes} was never sent` : ""})` : `next: ${nextText(r, now, zone, rec)}`;
+    const what = plan.state === "due" ? `due now${plan.retry ? (rec?.owes ? ` (the earlier attempt sent no ${part(rec.owes)})` : " (the earlier attempt died)") : ""}` : plan.state === "running" ? `a look started it at ${at(plan.since)} and it is being produced` : plan.state === "done" ? `delivered ${at(plan.at)}` : plan.state === "skipped" ? `did not run on ${plan.slot.date} (two attempts failed${rec?.owes ? `, the ${part(rec.owes)} was never sent` : ""})` : `next: ${nextText(r, now, zone, rec)}`;
     return `${r.name}: ${what}`;
   });
   return lines.length ? `Routines, status only (code schedules them; use this to answer "did my brief go out?" or to avoid repeating what one is about to say):\n${lines.join("\n")}` : "";
@@ -236,6 +240,6 @@ export function routineLines(conv: ConvRef, routines: readonly Routine[], now: D
 function lastRun(conv: ConvRef, r: Routine, conversationZone: string): string {
   const zone = zoneFor(r, conversationZone);
   const rec = readRecord(conv, r.name);
-  if (rec?.lastDelivered) return `${localOf(rec.lastDelivered, zone).date.slice(5)} ${localOf(rec.lastDelivered, zone).time}${rec.status === "failed" || rec.status === "skipped" ? `, then ${rec.status} (${rec.period}${rec.owes ? `, ${rec.owes} not sent` : ""})` : ""}`;
-  return rec?.status ? `${rec.status} (${rec.period}${rec.owes ? `, ${rec.owes} not sent` : ""})` : "not yet";
+  if (rec?.lastDelivered) return `${localOf(rec.lastDelivered, zone).date.slice(5)} ${localOf(rec.lastDelivered, zone).time}${rec.status === "failed" || rec.status === "skipped" ? `, then ${rec.status} (${rec.period}${rec.owes ? `, ${part(rec.owes)} not sent` : ""})` : ""}`;
+  return rec?.status ? `${rec.status} (${rec.period}${rec.owes ? `, ${part(rec.owes)} not sent` : ""})` : "not yet";
 }
