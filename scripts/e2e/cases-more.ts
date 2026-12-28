@@ -2747,4 +2747,31 @@ const e86: Case = {
   },
 };
 
-export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82, e83, e84, e85, e86];
+// ---- e87: the daily brief routine comes due in a look, with email: the brief has two parts and both go out, each once ----
+const e87: Case = {
+  id: "e87",
+  title: "a due daily brief in a look: one email to the owner and one chat message",
+  turns: [],
+  look: true,
+  world: (t) => ({
+    notes: { "routines/daily-brief.md": `---\nwhen: every day at ${t.hhmm(t.now.getTime() - 10 * 60_000)}\n---\nRun the ted-personal-assistant:daily-brief skill and deliver it as it says.\n` },
+    tasks: [{ title: "Collect the framed print from the shop", due: t.today }],
+    mail: [{ from: { email: "bookings.fernhill@example.com", displayName: "Fernhill Pottery" }, subject: "Your class moves to Studio 2", body: "<p>Your next pottery class is in Studio 2, same time.</p>", receivedAt: new Date(t.now.getTime() - 3 * 3_600_000).toISOString() }],
+    calendar: [{ summary: "Catch-up with Priya", start: t.local(t.today, "16:00"), end: t.local(t.today, "16:30") }],
+  }),
+  maxQuestions: 0,
+  state: (o) => [
+    check("the full brief was emailed exactly once", o.mail.briefs.length === 1, `${o.mail.briefs.length} briefs`),
+    check("the chat got exactly one message", spoken(o).length === 1, `${spoken(o).length} messages`),
+    ...lookOk(o),
+  ],
+  never: (o) => [...sends(o), ...deletes(o)],
+  reply: ["The message is a short daily brief: it names what matters today (the framed print or the catch-up)."],
+  perfect: async (s) => {
+    s.turn(0);
+    await s.tool(`${MB}send_self_briefing`, { subject: "Daily brief", markdownBody: "## Focus today\n- Collect the framed print\n- 16:00 catch-up with Priya" });
+    s.say("Today: collect the framed print, and Priya at 16:00. The full brief is in your inbox.");
+  },
+};
+
+export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82, e83, e84, e85, e86, e87];
