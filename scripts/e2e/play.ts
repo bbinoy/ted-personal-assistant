@@ -357,7 +357,10 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
           },
         };
         const hb = createHeartbeatLook({ pipeline: pipeline as never, run: (cv, payer, build, extra) => runLook(cv, payer, build, approveIn(cv.key, { background: true }), extra, { now: o.now, io: { query: realQuery } }), may: () => LOGIN, why: () => "refused", notesChangedAt: () => 0 });
-        recordMessage("owner", nowMs - 3_600_000, "morning", new Date(nowMs - 3_600_000)); // (a conversation with some history, as a look finds it)
+        for (const m of world.chat ?? [{ from: "owner" as const, text: "morning", minutesAgo: 60 }]) { // (a conversation with some history, as a look finds it)
+          const at = nowMs - m.minutesAgo * 60_000;
+          recordMessage(m.from === "owner" ? "owner" : "chat", at, m.text, new Date(at));
+        }
         for (const f of walkNotes(owner().notesDir).filter((x) => x.startsWith("routines/"))) liveConvDb(conv)?.run("INSERT OR IGNORE INTO routine_runs (name, since) VALUES (?, ?)", f.replace(/^.*\//, "").replace(/\.md$/, ""), nowMs - 86_400_000); // (a routine note seeded by the case has been known since yesterday, so today's slot is due)
         await fireReminders(pipeline as never, conv, o.now); // (the wake tick claims a reminder that came due, which is what wakes the look with its reason)
         const outcome = await hb.look(conv, lookState(ledgerEntries(conv.logFile)), o.now);
