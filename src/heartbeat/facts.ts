@@ -214,6 +214,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
       try {
         if (end.ended) held.done(); // (a failed or called-off run leaves the held posts for the next one)
         const due = routines?.due?.routine.name;
+        if (due && sends > 0 && !started.has(due) && readRecord(conv.convId, due)?.owes === "chat") (start(due), finished.add(due)); // (the look sent the owed chat message itself, without the expert: that settles it, or every later look would send it again)
         if (due && !end.ended) finished.delete(due); // (a routine's message is the look's answer: a look that failed or was called off leaves it for the retry)
         let owes: "email" | "chat" | undefined;
         if (due && started.has(due) && emailed(routines!.due!.routine)) {

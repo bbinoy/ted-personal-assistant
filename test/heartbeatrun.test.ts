@@ -650,6 +650,11 @@ test("an emailed brief is complete only with the email and the chat message: a r
       await chat.w.look(chat.conv, new Date(2026, 9, 14, 8, 10));
       assert.match(chat.seen.prompts[0]!, /the earlier attempt finished without its chat message\)[\s\S]*the email has already gone to [\s\S]*ONLY the chat message is owed: deliver it as your brief says and send nothing else\. Send no second email/);
       assert.deepEqual([record()!.status, record()!.owes, record()!.attempts], ["delivered", undefined, 2], "the chat message went out: complete, nothing owed");
+      arm();
+      await mailOnly.w.look(mailOnly.conv, new Date(2026, 9, 14, 8, 0));
+      const itself = rig(() => ({ sentTexts: ["Morning."] }));
+      await itself.w.look(itself.conv, new Date(2026, 9, 14, 8, 10));
+      assert.deepEqual([record()!.status, record()!.owes, record()!.attempts], ["delivered", undefined, 2], "the look sent the owed message itself, without the expert: settled, not sent again");
     }
   } finally {
     liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
