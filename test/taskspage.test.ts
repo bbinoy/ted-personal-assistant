@@ -253,7 +253,7 @@ test("a tick without the right token or origin is refused, the same way, and cha
     for (const r of bad) assert.deepEqual([r.status, r.body], [403, "forbidden"]);
     assert.equal(statusOf(OWNER_KEY, id), "open");
     assert.equal((await post(port, `/tasks/${id}/done`, { token, type: "text/plain" })).status, 415);
-    assert.equal((await post(port, `/tasks/${id}/done`, { token, body: `token=${token}&x=${"a".repeat(2000)}` })).status, 413);
+    assert.equal((await post(port, `/tasks/${id}/done`, { token, body: `token=${token}&x=${"a".repeat(5000)}` })).status, 413);
     assert.equal(statusOf(OWNER_KEY, id), "open");
   });
 });
@@ -323,7 +323,7 @@ test("the script posts the tick from the page (same token, same origin) and keep
   const html = tasksPage(OWNER_KEY, NOW, ZONE, "tok", "N0NCE");
   assert.ok(html.includes('<script nonce="N0NCE">'));
   assert.ok(html.includes('class="tick" method="post"')); // (without script the form posts as before)
-  assert.match(html, /fetch\(f\.action,\{method:"POST"/);
+  assert.match(html, /act\(new URL\(f\.action\)\.pathname/); // (every form goes through the queue)
   assert.match(html, /sessionStorage/);
   assert.doesNotThrow(() => new Function(/<script nonce="N0NCE">(.*)<\/script>/s.exec(html)![1]!)); // (it at least parses)
   assert.match(html, /d\.open=v\.o\[k\(d\)\]/);
@@ -393,12 +393,12 @@ const today = () => todayIn(Date.now(), systemZone());
 const sc = (now = Date.now()) => ({ key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner" as const, source: "chat" as const, now });
 const addNow = (title: string, o: Partial<import("../src/tasks/store.ts").NewItem> = {}) => S.addItem(sc(), { kind: "task", title, ...o }).item.id;
 const dueOf = (id: number) => S.getItem(OWNER_KEY, id)!.due;
-const moveBody = async (port: number, id: number, token: string, dir: string, json = false) => {
-  const r = await fetch(`http://127.0.0.1:${port}/tasks/${id}/move`, { method: "POST", redirect: "manual", headers: { origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded", ...(json ? { accept: "application/json" } : {}) }, body: `token=${token}&dir=${dir}` });
+const moveBody = async (port: number, id: number, token: string, dir: string) => {
+  const r = await fetch(`http://127.0.0.1:${port}/tasks/${id}/move`, { method: "POST", redirect: "manual", headers: { origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded" }, body: `token=${token}&dir=${dir}` });
   return { status: r.status, location: r.headers.get("location"), text: await r.text() };
 };
 
-test("a move changes only the date, keeps the time, and answers with what to show", async () => {
+test("a move changes only the date, keeps the time, and today is the earliest", async () => {
   const t = today();
   const timed = addNow("Dentist", { due: `${addDays(t, 3)}T14:30` });
   const dateless = addNow("Sort drawer");
@@ -409,18 +409,15 @@ test("a move changes only the date, keeps the time, and answers with what to sho
     assert.deepEqual([r.status, r.location], [303, "/tasks"]);
     assert.equal(dueOf(timed), `${addDays(t, 4)}T14:30`);
     assert.equal(S.getItem(OWNER_KEY, timed)!.dueZone, systemZone());
-    r = await moveBody(port, timed, token, "earlier", true);
-    assert.equal(r.status, 200);
-    assert.deepEqual(JSON.parse(r.text), { due: JSON.parse(r.text).due, late: false, canEarlier: true });
+    r = await moveBody(port, timed, token, "earlier");
+    assert.equal(r.status, 303);
     assert.equal(dueOf(timed), `${addDays(t, 3)}T14:30`);
 
-    r = await moveBody(port, dateless, token, "later", true);
+    r = await moveBody(port, dateless, token, "later");
     assert.equal(dueOf(dateless), t); // (no date: today, with no time)
-    assert.equal(JSON.parse(r.text).canEarlier, false);
-    r = await moveBody(port, late, token, "later", true);
+    r = await moveBody(port, late, token, "later");
     assert.equal(dueOf(late), t);
-    assert.deepEqual([JSON.parse(r.text).late, JSON.parse(r.text).canEarlier], [false, false]);
-    r = await moveBody(port, todayId, token, "earlier", true); // (does nothing)
+    r = await moveBody(port, todayId, token, "earlier"); // (does nothing)
     assert.equal(dueOf(todayId), t);
     for (let i = 1; i <= 3; i++) await moveBody(port, todayId, token, "later");
     assert.equal(dueOf(todayId), addDays(t, 3)); // (three taps, three days)
@@ -589,10 +586,9 @@ test("there is no limit on pins", () => {
 
 test("the command palette is served with the script, and its add goes through a guarded POST", async () => {
   const html = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok", "N");
-  assert.match(html, /<div id="cmdk" data-token="tok" data-today="[\d-]+" hidden>/);
+  assert.match(html, /<div id="cmdk" data-token="tok" hidden>/);
   assert.match(html, /e\.metaKey\|\|e\.ctrlKey/);
   assert.match(html, /"Enter to add: "\+hint\(t\)/);
-  assert.match(html, /data-today="\d{4}-\d{2}-\d{2}"/);
   assert.match(html, /<button type="button" id="plus"/);
   assert.match(html, /if\(C\.hidden\)openC\(\);else close\(\)/);
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="cmdk"`));
@@ -694,4 +690,72 @@ test("a double click edits an open task's title in place: only open rows carry a
   } finally {
     server.close();
   }
+});
+
+// Actions made while the computer was off: the page sends them later, each with the moment it was made (`at`).
+const form = (token: string, o: Record<string, string | number>) => ({ body: String(new URLSearchParams({ token, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)])) })) });
+const DAY_MS = 86_400_000;
+
+test("a late action counts for the moment it was made: a daily task ticked yesterday is due today, 'tomorrow' is read from that day", async () => {
+  const at = Date.now() - DAY_MS;
+  const yesterday = todayIn(at, systemZone());
+  const daily = addNow("Late vitamins", { due: yesterday, repeat: "every day" });
+  const moved = addNow("Late errand", { due: yesterday });
+  await withServer(async (port, token) => {
+    assert.equal((await post(port, `/tasks/${daily}/done`, form(token, { at }))).status, 303);
+    assert.equal(dueOf(daily), today());
+    assert.equal(S.getItem(OWNER_KEY, daily)!.doneAt, at);
+    assert.equal((await post(port, `/tasks/${moved}/move`, form(token, { at: at + 1, dir: "later" }))).status, 303);
+    assert.equal(dueOf(moved), today());
+    assert.equal((await post(port, "/tasks/add", form(token, { at: at + 2, title: "Late parcel tomorrow" }))).status, 303);
+    assert.equal(S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).find((i) => i.title === "Late parcel")?.due, today());
+  });
+});
+
+test("an action sent again because its answer was lost is not done twice", async () => {
+  const at = Date.now() - 60_000;
+  const daily = addNow("Twice vitamins", { due: today(), repeat: "every day" });
+  const step = addNow("Twice moved", { due: today() });
+  await withServer(async (port, token) => {
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await post(port, `/tasks/${daily}/done`, form(token, { at }))).status, 303);
+      assert.equal((await post(port, `/tasks/${step}/move`, form(token, { at: at + 1, dir: "later" }))).status, 303);
+      assert.equal((await post(port, "/tasks/add", form(token, { at: at + 2, title: "Twice added" }))).status, 303);
+    }
+    assert.equal(dueOf(daily), addDays(today(), 1));
+    assert.equal(dueOf(step), addDays(today(), 1));
+    const added = S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).filter((i) => i.title === "Twice added");
+    assert.equal(added.length, 1);
+    S.completeItem(sc(), added[0]!.id); // (finished meanwhile: sent once more, it does not come back)
+    assert.equal((await post(port, "/tasks/add", form(token, { at: at + 2, title: "Twice added" }))).status, 303);
+    assert.equal(S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).filter((i) => i.title === "Twice added").length, 0);
+  });
+});
+
+test("a repeating task ticked late, but done since in the chat, does not skip a date", async () => {
+  const id = addNow("Both vitamins", { due: today(), repeat: "every day" });
+  S.completeItem(sc(), id);
+  await withServer(async (port, token) => assert.equal((await post(port, `/tasks/${id}/done`, form(token, { at: Date.now() - 3_600_000 }))).status, 303));
+  assert.equal(dueOf(id), addDays(today(), 1));
+});
+
+test("what can never be taken is told apart from what may be tried again; a strange moment is refused; one ahead of the clock is now", async () => {
+  const id = addNow("Odd moments", { due: today() });
+  await withServer(async (port, token) => {
+    assert.equal((await post(port, "/tasks/add", form(token, { title: "long words ".repeat(30) }))).status, 409); // (over the store's limit)
+    for (const at of ["0", "-5", "soon", "1e12", ""]) assert.equal((await post(port, `/tasks/${id}/done`, form(token, { at }))).status, 400, at);
+    assert.equal(statusOf(OWNER_KEY, id), "open");
+    assert.equal((await post(port, `/tasks/${id}/done`, form(token, { at: Date.now() + DAY_MS }))).status, 303);
+    assert.ok(S.getItem(OWNER_KEY, id)!.doneAt! <= Date.now());
+  });
+});
+
+test("the page asks for the token of the running server, on its own Host only, and the service worker never keeps it", async () => {
+  await withServer(async (port, token) => {
+    const r = await fetch(`http://127.0.0.1:${port}/tasks/token`);
+    assert.deepEqual([r.status, await r.text(), r.headers.get("cache-control"), r.headers.get("access-control-allow-origin")], [200, token, "no-store", null]);
+    const foreign = await new Promise<number>((ok, bad) => httpRequest({ host: "127.0.0.1", port, path: "/tasks/token", headers: { host: "evil.example" } }, (x) => (x.resume(), ok(x.statusCode!))).on("error", bad).end());
+    assert.equal(foreign, 421);
+    assert.ok(!(await (await fetch(`http://127.0.0.1:${port}/sw.js`)).text()).includes("/tasks/token"));
+  });
 });
