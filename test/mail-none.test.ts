@@ -77,11 +77,13 @@ test("the brief's delivery sentence is in the chat's and the expert's prompt: th
   await withMail(true, () => {
     assert.match(chatSystem(true), /How to deliver the daily brief: .*send_self_briefing/);
     assert.match(expertSystem("", { mail: true }), /How to deliver the daily brief: .*send_self_briefing/, "the expert that sends the brief sees it");
+    for (const text of [chatSystem(true), expertSystem("", { mail: true })]) assert.match(text, /How to deliver the daily brief: .*short version in the chat: the brief is delivered only when both are out/, "an emailed brief names both parts");
   });
   await withMail(false, () => {
     const none = expertSystem("", { mail: false });
     assert.doesNotMatch(none, /send_self_briefing|mailbird:/i);
     assert.match(none, /How to deliver the daily brief: there is no email in this setup, so the chat message is the whole brief itself/);
+    assert.doesNotMatch(none, /both are out/);
   });
 });
 

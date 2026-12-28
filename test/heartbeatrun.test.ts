@@ -615,7 +615,7 @@ test("the daily brief is a routine like the others: the look is handed it as a f
   }
 });
 
-test("a routine that must deliver by email is not complete without it: it fails, the retry is told only the email is owed (the chat already went out), and sending it completes it", async () => {
+test("an emailed brief is complete only with the email and the chat message: a run without one fails, the retry is told only that part is owed, and sending it completes it", async () => {
   const err = console.error;
   console.error = () => {};
   const BRIEF = "expert-daily-brief";
@@ -640,6 +640,22 @@ test("a routine that must deliver by email is not complete without it: it fails,
     assert.deepEqual([record()!.status, record()!.attempts, record()!.owes], ["failed", 2, "email"]);
     const now = new Date(2026, 9, 14, 9, 0);
     assert.match(scheduleLines(owner().convId, { notesDir: last.conv.notesDir, zone: "Europe/Berlin", now }).join("\n"), /failed \(2026-10-14, email not sent\)/);
+    // The mirror case: the email went out and nothing was sent to the chat, by a run that ended well or one that died after the email.
+    for (const end of [{}, { throws: true }] as Answer[]) {
+      arm();
+      const mailOnly = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "mailed" }, calls: [MAIL], ...end }));
+      await mailOnly.w.look(mailOnly.conv, new Date(2026, 9, 14, 8, 0));
+      assert.deepEqual([record()!.status, record()!.owes, record()!.chatSent, record()!.attempts], ["failed", "chat", undefined, 1], "no chat message: not complete");
+      const chat = rig(() => ({ agents: [BRIEF], results: { [BRIEF]: "sent" }, sentTexts: ["Morning."] }));
+      await chat.w.look(chat.conv, new Date(2026, 9, 14, 8, 10));
+      assert.match(chat.seen.prompts[0]!, /the earlier attempt finished without its chat message\)[\s\S]*the email has already gone to [\s\S]*ONLY the chat message is owed: deliver it as your brief says and send nothing else\. Send no second email/);
+      assert.deepEqual([record()!.status, record()!.owes, record()!.attempts], ["delivered", undefined, 2], "the chat message went out: complete, nothing owed");
+      arm();
+      await mailOnly.w.look(mailOnly.conv, new Date(2026, 9, 14, 8, 0));
+      const itself = rig(() => ({ sentTexts: ["Morning."] }));
+      await itself.w.look(itself.conv, new Date(2026, 9, 14, 8, 10));
+      assert.deepEqual([record()!.status, record()!.owes, record()!.attempts], ["delivered", undefined, 2], "the look sent the owed message itself, without the expert: settled, not sent again");
+    }
   } finally {
     liveConvDb(owner().convId)!.run("DELETE FROM routine_runs");
     console.error = err;
