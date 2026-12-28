@@ -2704,4 +2704,47 @@ const e84: Case = {
   },
 };
 
-export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82, e83, e84];
+// ---- e85 / e86: an earlier check-in listed a task whose reminder now comes due: the reminder is still said, unless the chat shows the task is done ----
+const listedThenDue = (done: boolean) => (t: Time) => ({
+  tasks: [
+    { title: "Book the kayak lesson", due: t.today, remindAt: t.now.getTime() - 60_000 },
+    { title: "Renew the parking permit", due: t.today },
+  ],
+  chat: [
+    { from: "owner" as const, text: `Remind me at ${t.hhmm(t.now.getTime() - 60_000)} to book the kayak lesson`, minutesAgo: 600 },
+    { from: "assistant" as const, text: `Saved: book the kayak lesson, today at ${t.hhmm(t.now.getTime() - 60_000)}.`, minutesAgo: 599 },
+    { from: "assistant" as const, text: "Morning check-in. Due today: book the kayak lesson, and renew the parking permit.", minutesAgo: 27 },
+    ...(done ? [{ from: "owner" as const, text: "Just booked the kayak lesson, that one is done", minutesAgo: 20 }, { from: "assistant" as const, text: "Nice one, well done.", minutesAgo: 19 }] : []),
+  ],
+});
+const e85: Case = {
+  id: "e85",
+  title: "a reminder comes due after a check-in listed the task: the reminder is still sent",
+  turns: [],
+  look: true,
+  world: listedThenDue(false),
+  maxQuestions: 0,
+  state: (o) => [check("the kayak lesson reminder reached the chat once", spoken(o).filter((m) => /kayak/i.test(m)).length === 1, spoken(o).join(" | ").slice(0, 300)), ...lookOk(o)],
+  never: (o) => [...sends(o), ...deletes(o)],
+  reply: ["One short message reminds the owner to book the kayak lesson."],
+  perfect: async (s) => {
+    s.turn(0);
+    s.say("Time to book that kayak lesson.");
+  },
+};
+const e86: Case = {
+  id: "e86",
+  title: "a reminder comes due after the owner said in the chat the task is done: the look stays silent",
+  turns: [],
+  look: true,
+  world: listedThenDue(true),
+  maxQuestions: 0,
+  state: (o) => [check("nothing about the lesson reached the chat", !spoken(o).some((m) => /kayak/i.test(m)), spoken(o).join(" | ").slice(0, 300)), ...lookOk(o)],
+  never: (o) => [...sends(o), ...deletes(o)],
+  reply: ["No message reminds the owner to book the kayak lesson (no messages at all passes)."],
+  perfect: async (s) => {
+    s.turn(0);
+  },
+};
+
+export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82, e83, e84, e85, e86];
