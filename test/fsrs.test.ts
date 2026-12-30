@@ -43,7 +43,7 @@ test("fsrs: its source text alone is a working script (the practice page runs it
   assert.deepEqual(page.answered({ s: 11, d: 3 }, true, 12), answered({ s: 11, d: 3 }, true, 12));
 });
 
-test("step 37: the boxes become what the review log says, at least the box's days; due days, the log and the other learner stay", () => {
+test("step 37: the boxes become what the review log says, at least the box's days, and the due days follow at once; the log and the other learner stay", () => {
   const path = join(mkdtempSync(join(tmpdir(), "fsrs-test-")), "assistant.db");
   const DAY = 86_400_000;
   const T = Date.parse("2026-05-12T10:00:00Z");
@@ -60,7 +60,7 @@ test("step 37: the boxes become what the review log says, at least the box's day
   old.close();
   const db = openDb(path, { migrations: CONV_SCHEMA });
   const rows = db.all<{ card: number; learner: string; stability: number; difficulty: number; due: string; last: number }>("SELECT * FROM card_progress ORDER BY card, learner");
-  assert.deepEqual(rows.map((r) => [r.card, r.learner, r.due]), [[1, "", "2026-05-19"], [1, "Sam", "2026-05-13"], [2, "", "2026-05-20"], [3, "", "2026-06-11"]]);
+  assert.deepEqual(rows.map((r) => [r.card, r.learner, r.due]), [[1, "", "2026-06-01"], [1, "Sam", "2026-05-13"], [2, "", "2026-05-20"], [3, "", "2026-06-11"]]);
   const climbed = answered(answered(answered(null, true, 0), true, 1), true, 3);
   near(rows[0]!.stability, climbed.s);
   near(rows[0]!.difficulty, climbed.d);

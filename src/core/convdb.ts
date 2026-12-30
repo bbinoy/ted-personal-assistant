@@ -380,11 +380,11 @@ export const CONV_SCHEMA: readonly Migration[] = [
   { version: 37, name: "learning cards: how well a card is known (FSRS) instead of a Leitner box, worked out from the review log", up: boxesToMemory },
 ];
 
-/** Step 37: replays each learner's answers. A card is known at least as well as its box said, which also covers one placed in a box by hand (no answers in the log). Due days stay as they were. */
+/** Step 37: replays each learner's answers. A card is known at least as well as its box said, which also covers one placed in a box by hand (no answers in the log). Every card gets its new due day at once, counted from its last answer: never sooner than its box had it. */
 function boxesToMemory(db: Db): void {
   const DAY = 86_400_000;
   const dayNo = (ms: number): number => Math.floor(ms / DAY - new Date(ms).getTimezoneOffset() / 1440); // (this machine's days: a step knows no conversation's zone)
-  const { answered } = fsrs();
+  const { answered, waitDays } = fsrs();
   const rows = db.all<{ card: number; learner: string; box: number; due: string }>("SELECT card, learner, box, due FROM card_progress");
   db.exec(`
     DROP TABLE card_progress;
@@ -406,7 +406,9 @@ function boxesToMemory(db: Db): void {
       last = a.at;
     }
     m ??= answered(undefined, true, 0);
-    db.run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, ?, ?, ?, ?, ?)", r.card, r.learner, Math.max(m.s, waited), m.d, r.due, last);
+    m = { s: Math.max(m.s, waited), d: m.d };
+    const due = new Date((dayNo(last) + waitDays(m)) * DAY).toISOString().slice(0, 10);
+    db.run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, ?, ?, ?, ?, ?)", r.card, r.learner, m.s, m.d, due, last);
   }
 }
 
