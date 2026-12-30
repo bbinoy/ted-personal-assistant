@@ -4,6 +4,7 @@ import { conversationsDir, convPaths, isConvId, layout, type ConvId, type ConvPa
 import { Db, LedgerCorruptError, moveCorruptAside, openDb, schemaVersion, type Migration } from "./db.ts";
 import { DatabaseSync } from "node:sqlite";
 import { isInside } from "./contain.ts";
+import { fsrs, type Memory } from "./fsrs.ts";
 import { instanceDb } from "./instancedb.ts";
 import { writeFileAtomic } from "./state.ts";
 
@@ -19,7 +20,7 @@ import { writeFileAtomic } from "./state.ts";
 //   meetings / meeting_calls   the upcoming meetings the heartbeat look recorded, the prep sent for each, and when the look last reported (tasks/meetings.ts)
 //   routine_runs     the last period of each routine (a routine note): once per occurrence, retries, skips (src/tasks/routines.ts)
 //   items / task_events   the tasks (src/tasks/store.ts): a to-do, a promise either way; nothing is deleted (triggers), every change is a task_events row. User data: no retention.
-//   cards / card_progress / card_reviews / card_link   the learning cards (src/cards/store.ts): the deck, each learner's Leitner box, the review log (2 years, a retention rule) and the practice page's link token. User data: cards are archived, never deleted.
+//   cards / card_progress / card_reviews / card_link   the learning cards (src/cards/store.ts): the deck, how well each learner knows a card (FSRS, core/fsrs.ts), the review log (2 years, a retention rule) and the practice page's link token. User data: cards are archived, never deleted.
 //   lapsed_approvals questions that were declined or nobody answered in time, until the next run is told (7 days at most, a retention rule)
 //   pending_actions  a call waiting for a person's yes after its turn ended, and the single-use grant a yes leaves (src/approvals/pendingstore.ts; pruned after 7 days)
 //   told             what was told once, or at most once a day / in a while, about this conversation: `group-reminder:<member>` = a group member told that a reminder said in the group is the group's (core/told.ts, src/tasks/grouptasks.ts).
@@ -355,7 +356,7 @@ export const CONV_SCHEMA: readonly Migration[] = [
       CREATE TABLE card_progress (
         card    INTEGER NOT NULL REFERENCES cards (id),
         learner TEXT NOT NULL,                                      -- '' = the one implicit learner of a private chat, or an unnamed one
-        box     INTEGER NOT NULL CHECK (box BETWEEN 1 AND 5),       -- Leitner box (src/cards/leitner.ts)
+        box     INTEGER NOT NULL CHECK (box BETWEEN 1 AND 5),       -- Leitner box, until step 37
         due     TEXT NOT NULL CHECK (due GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),  -- the local day it is due again
         last    INTEGER NOT NULL,                                   -- UTC ms of the last review
         PRIMARY KEY (card, learner)
@@ -376,7 +377,38 @@ export const CONV_SCHEMA: readonly Migration[] = [
       );
     `,
   },
+  { version: 37, name: "learning cards: how well a card is known (FSRS) instead of a Leitner box, worked out from the review log", up: boxesToMemory },
 ];
+
+/** Step 37: replays each learner's answers. A card is known at least as well as its box said, which also covers one placed in a box by hand (no answers in the log). Due days stay as they were. */
+function boxesToMemory(db: Db): void {
+  const DAY = 86_400_000;
+  const dayNo = (ms: number): number => Math.floor(ms / DAY - new Date(ms).getTimezoneOffset() / 1440); // (this machine's days: a step knows no conversation's zone)
+  const { answered } = fsrs();
+  const rows = db.all<{ card: number; learner: string; box: number; due: string }>("SELECT card, learner, box, due FROM card_progress");
+  db.exec(`
+    DROP TABLE card_progress;
+    CREATE TABLE card_progress (
+      card       INTEGER NOT NULL REFERENCES cards (id),
+      learner    TEXT NOT NULL,                                   -- '' = the one implicit learner of a private chat, or an unnamed one
+      stability  REAL NOT NULL CHECK (stability > 0),             -- the days until the chance to remember it has dropped to 90% (core/fsrs.ts)
+      difficulty REAL NOT NULL CHECK (difficulty BETWEEN 1 AND 10),
+      due        TEXT NOT NULL CHECK (due GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),  -- the local day it is due again
+      last       INTEGER NOT NULL,                                -- UTC ms of the last answer
+      PRIMARY KEY (card, learner)
+    );`);
+  for (const r of rows) {
+    const waited = [1, 3, 7, 14, 30][r.box - 1]!;
+    let m: Memory | undefined;
+    let last = Date.parse(`${r.due}T12:00:00Z`) - waited * DAY;
+    for (const a of db.all<{ at: number; correct: number }>("SELECT at, correct FROM card_reviews WHERE card = ? AND learner = ? ORDER BY at, id", r.card, r.learner)) {
+      m = answered(m, a.correct === 1, dayNo(a.at) - dayNo(last));
+      last = a.at;
+    }
+    m ??= answered(undefined, true, 0);
+    db.run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, ?, ?, ?, ?, ?)", r.card, r.learner, Math.max(m.s, waited), m.d, r.due, last);
+  }
+}
 
 // ---- the connections: one per conversation, opened at first use, closed when idle, when the conversation is forgotten, and at exit ----
 

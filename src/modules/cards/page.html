@@ -169,6 +169,7 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 .txt .t{font-family:var(--round);font-weight:700;line-height:1.2;overflow-wrap:anywhere;word-break:break-word;hyphens:auto;-webkit-hyphens:auto;white-space:pre-line}
 .mcard .t.xl{font-size:25px}.mcard .t.l{font-size:21px}.mcard .t.m{font-size:17px}.mcard .t.s{font-size:14.5px}.mcard .t.xs{font-size:12.5px;font-weight:600}
 .foot{display:flex;align-items:center;justify-content:space-between;min-height:16px;gap:6px}
+.known{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700;color:var(--ink-soft)}
 .dots{display:inline-flex;gap:4px}
 .dots i{width:8px;height:8px;border-radius:50%;background:var(--line);box-shadow:inset 0 0 0 1px rgba(23,51,49,.15)}
 .dots i.on{background:var(--teal);box-shadow:none}
@@ -323,6 +324,11 @@ const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const num = x => (Number.isFinite(+x) ? +x : 0);
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
 
+/* ---------- how well a card is known (src/core/fsrs.ts, put in by the server) ---------- */
+const { answered, waitDays, level, LEVELS } = ({{fsrs}})();
+const lv = c => level(c.memory);
+const word = n => LEVELS[n][0].toUpperCase() + LEVELS[n].slice(1);
+
 const S = {
   data: null,
   learner: typeof store.get('learner', null) === 'string' ? store.get('learner', null) : null,
@@ -391,9 +397,9 @@ function keptDeck() {
 /** Moves the answered card and the numbers here, as the server will (store.ts reviewCard). */
 function move(a) {
   const d = S.data, st = d.stats, i = d.cards.findIndex(c => c.id === a.card), c = d.cards[i];
-  if (c && (c.isDue || !a.right)) {
-    const box = a.right ? Math.min(5, num(c.box) + 1) : 1;
-    d.cards[i] = Object.assign({}, c, { box, due: dayOf(a.at, d.intervals[box - 1]), isDue: false });
+  if (c) {
+    const last = dayOf(a.at), memory = answered(c.memory, a.right, c.last ? (Date.parse(last) - Date.parse(c.last)) / 864e5 : 0);
+    d.cards[i] = Object.assign({}, c, { memory, last, due: dayOf(a.at, waitDays(memory)), isDue: false });
   }
   if (!num(st.today)) st.dayStreak = num(st.dayStreak) + 1;
   st.today = num(st.today) + 1;
@@ -574,7 +580,7 @@ function show(el, name) {
 /* ---------- card helpers ---------- */
 const topicOf = c => String(c.topic || '').trim();
 const pileOf = c => topicOf(c) || 'Other';
-const isNew = c => !c.isDue && num(c.box) === 0;
+const isNew = c => !c.isDue && !c.memory;
 const sides = (c, side) => { const f = String(c.front == null ? '' : c.front), b = String(c.back == null ? '' : c.back); return side === 'back' ? [b, f] : [f, b]; };
 function sizeClass(t) { const L = t.length; return L <= 10 ? 'xl' : L <= 22 ? 'l' : L <= 50 ? 'm' : L <= 110 ? 's' : 'xs'; }
 function piles(cards) {
@@ -583,30 +589,29 @@ function piles(cards) {
     const p = pileOf(c);
     if (!m.has(p)) m.set(p, { name: p, cards: [], due: 0, fresh: 0, known: 0 });
     const g = m.get(p); g.cards.push(c);
-    if (c.isDue) g.due++; else if (num(c.box) === 0) g.fresh++;
-    if (num(c.box) >= 4) g.known++;
+    if (c.isDue) g.due++; else if (!c.memory) g.fresh++;
+    if (lv(c) >= 3) g.known++;
   }
   return [...m.values()].sort((a, b) => (a.name === 'Other') - (b.name === 'Other') || (b.due > 0) - (a.due > 0) || a.name.localeCompare(b.name));
 }
 function queueFor(cards, n) {
   return cards.filter(c => c.isDue).concat(cards.filter(isNew)).slice(0, n);
 }
-// Practice ahead, when nothing is due or new: the weakest boxes first, shuffled within a box. (The server keeps a card's box and day on an early right answer.)
+// Practice ahead, when nothing is due or new: the least known first, shuffled within a level.
 function aheadOf(cards, n) {
-  return cards.filter(c => !c.isDue).map(c => [num(c.box), Math.random(), c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(x => x[2]);
+  return cards.filter(c => !c.isDue).map(c => [lv(c), Math.random(), c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(x => x[2]);
 }
-function dots(box, upFrom) {
-  box = clamp(num(box), 0, 5);
-  const d = h('span', { class: 'dots', role: 'img', 'aria-label': box + ' of 5' });
-  for (let i = 0; i < 5; i++) d.append(h('i', { class: i < box ? (upFrom != null && i >= upFrom ? 'up' : 'on') : null }));
-  return d;
+function dots(n, upFrom) {
+  const d = h('span', { class: 'dots', 'aria-hidden': 'true' });
+  for (let i = 0; i < 5; i++) d.append(h('i', { class: i < n ? (upFrom != null && i >= upFrom ? 'up' : 'on') : null }));
+  return h('span', { class: 'known' }, d, word(n));
 }
-function boxMark(c) { return num(c.box) === 0 ? h('span', { class: 'newtag' }, 'new') : dots(c.box); }
+function mark(c) { return lv(c) ? dots(lv(c)) : h('span', { class: 'newtag' }, 'new'); }
 function face(text, which, c, label) {
   return h('div', { class: 'face ' + which },
     h('div', { class: 'lab' + (which === 'back' ? ' back-lab' : '') }, label),
     h('div', { class: 'txt' }, h('div', { class: 't ' + sizeClass(text), lang: 'mul' }, text)),
-    h('div', { class: 'foot' }, boxMark(c), c.isDue ? h('span', { class: 'duetag' }, 'due') : null));
+    h('div', { class: 'foot' }, mark(c), c.isDue ? h('span', { class: 'duetag' }, 'due') : null));
 }
 function fit(box) {
   const t = box.firstElementChild; if (!t) return;
@@ -887,7 +892,7 @@ function answer(s, right, from) {
   if (S.session !== s || s.busy || !s.seen) return;
   s.busy = true;
   const c = s.queue[s.i];
-  s.results.push({ card: c, right, before: num(c.box) });
+  s.results.push({ card: c, right, before: lv(c) });
   const a = { learner: who(), new: S.typed, card: c.id, right, at: Date.now() };
   store.set('answers', waiting().concat(a));
   move(a);
@@ -917,16 +922,16 @@ function showDone(s) {
   const listBox = h('div');
   const statBox = h('div');
   const away = awayNote();
-  const boxNow = r => num((S.data.cards.find(c => c.id === r.card.id) || r.card).box);
+  const levelNow = r => lv(S.data.cards.find(c => c.id === r.card.id) || r.card);
   const renderBody = () => {
-    const ups = s.results.filter(r => r.right).map(r => ({ r, to: boxNow(r) })).filter(x => x.to > x.r.before);
+    const ups = s.results.filter(r => r.right).map(r => ({ r, to: levelNow(r) })).filter(x => x.to > x.r.before);
     const misses = s.results.filter(r => !r.right);
-    const word = r => sides(r.card)[0];
+    const text = r => sides(r.card)[0];
     const parts = [];
-    if (ups.length) parts.push(h('h3', null, 'Moved up'), h('ul', null, ups.map(x => h('li', null,
-      h('span', { class: 'mark r', 'aria-hidden': 'true' }, '✓'), h('span', { class: 'w' }, word(x.r)), dots(x.to, x.r.before)))));
+    if (ups.length) parts.push(h('h3', null, 'Getting stronger'), h('ul', null, ups.map(x => h('li', null,
+      h('span', { class: 'mark r', 'aria-hidden': 'true' }, '✓'), h('span', { class: 'w' }, text(x.r)), dots(x.to, x.r.before)))));
     if (misses.length) parts.push(h('h3', null, 'Not yet'), h('ul', null, misses.map(r => h('li', null,
-      h('span', { class: 'mark w', 'aria-hidden': 'true' }, '↻'), h('span', { class: 'w' }, word(r)), h('span', { class: 'soon' }, 'back soon')))));
+      h('span', { class: 'mark w', 'aria-hidden': 'true' }, '↻'), h('span', { class: 'w' }, text(r)), h('span', { class: 'soon' }, 'back soon')))));
     listBox.replaceChildren(parts.length ? h('div', { class: 'list' }, parts) : '');
     statBox.replaceChildren(statTiles(S.data.stats, ['streak', 'row', 'today']));
     drawAway(away);
