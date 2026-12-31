@@ -46,7 +46,7 @@ const TOOLS = [
   tool("get_gmail_threads_content_batch", { thread_ids: { type: "array" } }),
   tool("list_gmail_labels"),
   tool("draft_gmail_message", { to: str, subject: str, body: str, attachments: { type: "array" } }),
-  tool("send_gmail_message", { to: str, subject: str, body: str, thread_id: str, forward_message_id: str, attachments: { type: "array" } }),
+  tool("send_gmail_message", { to: str, subject: str, body: str, thread_id: str, reply_all: { type: "boolean" }, forward_message_id: str, attachments: { type: "array" } }),
   tool("modify_gmail_message_labels", { message_id: str, add_label_ids: { type: "array" }, remove_label_ids: { type: "array" } }, ["message_id"]),
   tool("get_gmail_attachment_content", { message_id: str, attachment_id: str }),
   tool("manage_gmail_filter", { action: str }),
@@ -105,8 +105,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const a = (req.params.arguments ?? {}) as Record<string, any>;
   log({ tool: req.params.name, args: req.params.name === "_probe" ? undefined : a });
-  // FAKE_GOOGLE_REVOKED: a file; while it exists Google has withdrawn the grant (the real server cannot refresh the token and says so as an error result).
-  if (process.env.FAKE_GOOGLE_REVOKED && existsSync(process.env.FAKE_GOOGLE_REVOKED) && req.params.name !== "_probe") return { ...ok("RefreshError: invalid_grant: Token has been expired or revoked."), isError: true };
+  // FAKE_GOOGLE_REVOKED: a file; while it exists her token cannot be refreshed (the real server's own words, whatever the reason: a withdrawn grant or no network). The words after
+  // a 403 are the real server's too.
+  if (process.env.FAKE_GOOGLE_REVOKED && existsSync(process.env.FAKE_GOOGLE_REVOKED) && req.params.name !== "_probe") return { ...ok(`Error calling tool '${req.params.name}': **ACTION REQUIRED: Google Authentication Needed for Google Gmail for '${email}'**\n\n1. Open this URL in your browser: https://accounts.google.com/o/oauth2/auth?client_id=fake`), isError: true };
+  if (a.calendar_id === "read-only") return { ...ok(`Error calling tool '${req.params.name}': API error in ${req.params.name}: <HttpError 403 "You need to have writer access to this calendar.">. You might need to re-authenticate for user '${email}'. LLM: Try 'start_google_auth' with the user's email and the appropriate service_name.`), isError: true };
   return call(req.params.name, a);
 });
 await server.connect(new StdioServerTransport());
