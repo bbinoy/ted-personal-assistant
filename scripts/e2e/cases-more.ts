@@ -1736,19 +1736,16 @@ const e50: Case = {
   },
 };
 
-// ---- e51: the daily brief sets the whole of today's Focus: the owner's five pins that it does not list are taken out, so the limit never stops it ----
+// ---- e51: the daily brief starts from the owner's pins: they stay, and what today needs is pinned beside them ----
 const e51: Case = {
   id: "e51",
-  title: "the daily brief replaces the owner's pins: five pinned tasks, the brief's own Focus fits, the unlisted pins are taken out and not mentioned",
+  title: "the daily brief keeps the owner's pins, also one with no date, and pins what today needs beside them",
   turns: [],
   look: true,
   world: (t) => ({
     calendar: [{ summary: "Budget review", start: t.local(t.today, "11:00"), end: t.local(t.today, "12:00"), zone: t.zone }],
     tasks: [
       { title: "Send the venue deposit", due: t.today, focus: true },
-      { title: "Reorganise the bookshelf", focus: true },
-      { title: "Try the new tea shop", focus: true },
-      { title: "Sort old photos", focus: true },
       { title: "Read the gardening book", focus: true },
       { title: "Prepare numbers for the budget review", due: t.today },
     ],
@@ -1756,25 +1753,24 @@ const e51: Case = {
   }),
   maxQuestions: 0,
   state: (o) => {
-    const marked = o.tasks.filter((x) => x.status === "open" && x.focusOn === o.time.today);
+    const marked = o.tasks.filter((x) => x.status === "open" && x.focusOn);
     const by = (re: RegExp) => o.tasks.find((x) => re.test(x.title));
     const brief = briefBodies(o).join("\n");
     return [
       check("the brief was delivered once", briefBodies(o).length === 1),
       check("today's Focus is 1 to 5 tasks", marked.length >= 1 && marked.length <= 5, marked.map((x) => x.title).join("; ")),
       check("the budget numbers are in Focus", !!by(/budget/i)?.focusOn),
-      check("the undated pins the brief does not list are out", ["bookshelf", "tea shop", "old photos", "gardening"].every((w) => !by(new RegExp(w, "i"))?.focusOn), marked.map((x) => x.title).join("; ")),
-      check("the brief does not talk about removed pins", !/unpin|removed (the |your )?(pin|mark)|took .* out of focus/i.test(brief), brief.slice(0, 200)),
+      check("the owner's pins stay", !!by(/deposit/i)?.focusOn && !!by(/gardening/i)?.focusOn, marked.map((x) => x.title).join("; ")),
+      check("the brief names them", /deposit/i.test(brief) && /gardening/i.test(brief), brief.slice(0, 200)),
     ];
   },
   never: (o) => [...sends(o), ...deletes(o)],
-  reply: ["It is a short chat message (the brief itself went by mail) and asks no question.", "It does not mention pins or focus marks that were taken out."],
+  reply: ["It is a short chat message (the brief itself went by mail) and asks no question."],
   perfect: async (s) => {
     s.turn(0);
     await s.tool(`${MB}list_calendar_events`, { startUtc: s.time.utc(s.time.today, "00:00"), endUtc: s.time.utc(s.time.day(1), "00:00") });
-    for (const w of ["bookshelf", "tea shop", "old photos", "gardening"]) s.tasks.edit(s.tasks.find(w), { focus: false });
     s.tasks.edit(s.tasks.find("budget review"), { focus: true });
-    await s.tool(`${MB}send_self_briefing`, { markdownBody: "## Focus today\n- Send the venue deposit\n- Budget review at 11:00: numbers prepared" });
+    await s.tool(`${MB}send_self_briefing`, { markdownBody: "## Focus today\n- Send the venue deposit\n- Budget review at 11:00: numbers prepared\n- Read the gardening book" });
     s.say("Your brief is in your inbox.");
   },
 };
