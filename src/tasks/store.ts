@@ -4,8 +4,8 @@ import { convIdOfKey } from "../core/convpaths.ts";
 import { emit, type Why } from "../core/events.ts";
 import { clean, oneLine } from "../core/sanitize.ts";
 import type { Db } from "../core/db.ts";
-import { nextDue, nextInstant, parseRepeat } from "./repeat.ts";
-import { isZone, localOf, parseLocal, showInstant, showLocal, todayIn, wallToUtc } from "./when.ts";
+import { nextDue, nextInstant, parseRepeat, type Rule } from "./repeat.ts";
+import { addDays, daysBetween, isZone, localOf, parseLocal, showInstant, showLocal, todayIn, wallToUtc } from "./when.ts";
 
 // The tasks of ONE conversation: a typed API over the `items` and `task_events` tables of its assistant.db (core/convdb.ts, docs/ARCHITECTURE.md "Tasks"). Three kinds of item: a
 // task, a promise the person made (i_owe) and something owed to them (owed_to_me). Every mutation is ONE transaction that changes the item AND appends a task_events row (before/after of the
@@ -445,6 +445,37 @@ export function editItem(scope: Scope, id: number, p: Patch): { item: Item; line
   return commit(scope, id, { action: "edited", set });
 }
 
+/**
+ * How a repeating item is reminded, as it was last set: so many days from its due date, at a clock time. Read from the history, because once a reminder has fired remind_at is a round ahead of the due.
+ * An edit that moves both by the same days (the task page) moves the round, not the distance.
+ */
+function leadOf(key: string, it: Item, zone: string): { days: number; time: string } {
+  const lead = (due: string, at: number) => ({ days: daysBetween(due.slice(0, 10), localOf(at, zone).date), time: localOf(at, zone).time });
+  let due: string | null = null;
+  let at: number | null = null;
+  let out: ReturnType<typeof lead> | undefined;
+  for (const e of eventsOf(key, it.id)) {
+    const oldDue: string | null = due;
+    const oldAt: number | null = at;
+    if (e.after?.due !== undefined) due = e.after.due as string | null;
+    if (e.after?.remind_at !== undefined) at = e.after.remind_at as number | null;
+    if ((e.action !== "added" && e.action !== "edited") || !due || at === null || (out && at === oldAt)) continue;
+    const [was, now] = [oldDue && oldAt !== null ? lead(oldDue, oldAt) : undefined, lead(due, at)];
+    if (!out || due === oldDue || was?.days !== now.days || was.time !== now.time) out = now;
+  }
+  return out ?? lead(it.due!, it.remindAt!);
+}
+
+/** The first reminder still ahead at `now` of a repeating item with a due date and a reminder, counting its rounds from the one due on `due`. */
+export function reminderAhead(key: string, it: Item, rule: Rule, due: string, now: number, conversationZone: string): number {
+  const zone = it.dueZone ?? conversationZone;
+  const { days, time } = leadOf(key, it, zone);
+  for (let d = due; ; d = nextDue(rule, due, d.slice(0, 10))) {
+    const at = wallToUtc(zone, addDays(d.slice(0, 10), days), time);
+    if (at > now) return at;
+  }
+}
+
 /** Done. A repeating item is not finished: it moves to its next due (and reminder) and stays open; done_at records this completion and the history says 'done'. */
 export function completeItem(scope: Scope, id: number): { item: Item; line: string; next?: string } {
   const it = need(scope, id);
@@ -453,19 +484,13 @@ export function completeItem(scope: Scope, id: number): { item: Item; line: stri
   const now = nowOf(scope);
   const rule = it.repeat ? parseRepeat(it.repeat) : undefined;
   if (rule?.ok && (it.due || it.remindAt !== undefined)) {
-    const zone = it.dueZone ?? scope.zone;
     const today = todayIn(now, scope.zone);
     const set: Change["set"] = { status: "open", snooze_until: null, done_at: now, ...(isFocus(it) ? { focus_on: null } : {}) }; // (the pin was for this round)
     let next: string | undefined;
     if (it.due) {
       next = nextDue(rule.rule, it.due, today);
       set.due = next;
-      if (it.remindAt !== undefined) {
-        const p = parseLocal(it.due)!;
-        const gap = it.remindAt - wallToUtc(zone, p.date, p.time ?? "00:00"); // the reminder keeps its distance from the due
-        const q = parseLocal(next)!;
-        set.remind_at = wallToUtc(zone, q.date, q.time ?? "00:00") + gap;
-      }
+      if (it.remindAt !== undefined) set.remind_at = reminderAhead(scope.key, it, rule.rule, next, now, scope.zone);
     } else {
       const at = nextInstant(rule.rule, Math.max(now, it.remindAt!), scope.zone, localOf(it.remindAt!, scope.zone).date);
       set.remind_at = at;

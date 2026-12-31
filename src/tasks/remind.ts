@@ -1,8 +1,8 @@
 import { peekConvDb } from "../core/convdb.ts";
 import type { ConvId } from "../core/convpaths.ts";
 import { nextDue, nextInstant, parseRepeat } from "./repeat.ts";
-import { activeItems, type Item } from "./store.ts";
-import { addDays, localOf, parseLocal, showLocal, todayIn, wallToUtc } from "./when.ts";
+import { activeItems, reminderAhead, type Item } from "./store.ts";
+import { addDays, localOf, parseLocal, showLocal, todayIn } from "./when.ts";
 
 // REMINDERS ON TIME (docs/ARCHITECTURE.md "Tasks"): the pure part, WHEN. The tick that claims them is heartbeat/remindtick.ts, and the conversation's look says them (CLAUDE.md: Ted speaks, code doesn't).
 // On every wake tick each conversation that HAS an assistant.db (none is created) is asked what is due:
@@ -98,34 +98,24 @@ export function reminderFacts(waiting: readonly { item: Item; fireAt: number }[]
 
 // ---- what an item does after it has fired ----
 
-const wall = (it: Item, due: string, zone: string): number => {
-  const p = parseLocal(due)!;
-  return wallToUtc(it.dueZone ?? zone, p.date, p.time ?? "00:00");
-};
-
 /** The item's remind_at after a reminder fired at `now`: unchanged when it is still ahead; cleared for a one-off; the next occurrence for a repeating item (one live item, never a pile of copies). */
-export function remindAtAfter(it: Item, now: number, zone: string): number | null {
+export function remindAtAfter(key: string, it: Item, now: number, zone: string): number | null {
   if (it.remindAt === undefined) return null;
   if (it.remindAt > now) return it.remindAt;
   const rule = it.repeat ? parseRepeat(it.repeat) : undefined;
   if (!rule?.ok) return null;
-  if (it.due) return wall(it, nextDue(rule.rule, it.due, todayIn(now, zone)), zone) + (it.remindAt - wall(it, it.due, zone)); // the reminder keeps its distance from the due
+  if (it.due) return reminderAhead(key, it, rule.rule, it.due, now, zone); // (it keeps its distance from the due)
   const at = localOf(it.remindAt, zone);
   return nextInstant(rule.rule, Math.max(now, it.remindAt), zone, at.date, at.time); // (a rule without a time of its own keeps the reminder's clock time)
 }
 
-/** A repeating item whose due DAY is over moves to its next due (its reminder with it): the missed occurrence stays in the history, the list shows one item. Returns the new due, or undefined. */
-export function rolledDue(it: Item, now: number, zone: string): { due: string; remindAt?: number } | undefined {
+/** The new due of a repeating item whose due DAY is over: its first round from today on (the missed ones stay in the history, the list shows one item), or undefined. Its reminder moves by itself when it fires (remindAtAfter). */
+export function rolledDue(it: Item, now: number, zone: string): string | undefined {
   if (it.status !== "open" || !it.repeat || !it.due) return undefined;
-  const p = parseLocal(it.due)!;
   const today = todayIn(now, zone);
-  if (p.date >= today) return undefined;
+  if (parseLocal(it.due)!.date >= today) return undefined;
   const rule = parseRepeat(it.repeat);
-  if (!rule.ok) return undefined;
-  const due = nextDue(rule.rule, it.due, today);
-  if (it.remindAt === undefined) return { due };
-  const moved = wall(it, due, zone) + (it.remindAt - wall(it, it.due, zone));
-  return { due, ...(it.remindAt < moved ? { remindAt: moved } : {}) };
+  return rule.ok ? nextDue(rule.rule, it.due, addDays(today, -1)) : undefined;
 }
 
 /** For /status: when the next reminder goes, in words ("Fri 24 Oct 15:00 (#3 Call Sam)"), or undefined when none is scheduled. */
