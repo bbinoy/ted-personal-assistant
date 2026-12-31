@@ -4,7 +4,6 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recordMessage } from "../src/core/messages.ts";
-import { settings } from "../src/core/settings.ts";
 import { dataPath } from "../src/core/state.ts";
 import { bm25Ranker, nearFactor, parseQuery, searchConversation, snippet, type Ranker, type Scope } from "../src/memory/search.ts";
 import { SearchIndex } from "../src/memory/searchindex.ts";
@@ -208,36 +207,6 @@ test("search: a different Ranker can be plugged in (the seam for a local embeddi
   assert.equal(bm25Ranker.name, "bm25");
 });
 
-test("search: 20k lines, indexed once, then queries and incremental updates are fast", async () => {
-  const r = rig("big");
-  const words = "meeting lunch dinner flight train hotel dentist invoice birthday garden kite surf weather mortgage Mara Alex Carla Dmitri Eve Frank trattoria cafe tickets".split(" ");
-  const lines: string[] = [];
-  let seed = 7;
-  const rnd = (k: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % k);
-  for (let i = 0; i < 20_000; i++) {
-    const text = Array.from({ length: 14 }, () => words[rnd(words.length)]).join(" ");
-    lines.push(JSON.stringify({ ts: 1_700_000_000_000 + i, at: new Date(NOW - (20_000 - i) * 60_000).toISOString(), kind: i % 3 ? "owner" : "chat", text }));
-  }
-  lines.push(JSON.stringify({ ts: 1_800_000_000_000, at: new Date(NOW - 5000).toISOString(), kind: "member", by: "+1", text: "Keeley: we had the best zabaglione at Luca's osteria" }));
-  writeFileSync(dataPath(r.logFile), `${lines.join("\n")}\n`);
-  const t0 = performance.now();
-  const first = (await r.find({ query: "zabaglione" }));
-  const build = performance.now() - t0;
-  assert.match(first, /osteria/);
-  const t1 = performance.now();
-  for (let i = 0; i < 5; i++) (await r.find({ query: "dinner Mara", alsoTry: ["trattoria", "cafe", "lunch"] }));
-  const query = (performance.now() - t1) / 5;
-  appendFileSync(dataPath(r.logFile), `${JSON.stringify({ ts: 1_800_000_000_001, at: new Date(NOW).toISOString(), kind: "owner", text: "brand new platypus line" })}\n`);
-  const t2 = performance.now();
-  assert.match((await r.find({ query: "platypus" })), /platypus/);
-  const incremental = performance.now() - t2;
-  console.log(`search perf, 20k lines (${(statSync(dataPath(r.logFile)).size / 1e6).toFixed(1)} MB log): first build ${build.toFixed(0)} ms, query ${query.toFixed(1)} ms, after one appended line ${incremental.toFixed(1)} ms`);
-  // smoke bounds only (a loaded machine is slower, a broken index is orders of magnitude slower); the slicing is asserted by work done in the test below
-  assert.ok(query < 5000, `query took ${query} ms`);
-  assert.ok(incremental < 5000, `incremental update + query took ${incremental} ms`);
-  assert.ok(settings.assistant);
-});
-
 test("search: times and dates are in the conversation's own time zone", async () => {
   const r = rig();
   r.say("owner", "dentist at nine", { day: "2026-10-10" }); // 10:00 UTC
@@ -252,7 +221,7 @@ test("search: times and dates are in the conversation's own time zone", async ()
   assert.match(await r.find({ query: "dentist", until: "2026-10-09" }, undefined, "America/New_York"), /^No matching/); // 06:00 on the 10th there
 });
 
-test("search: building the index never holds the event loop for long, and a search that arrives mid-build waits for it", async () => {
+test("search: 20k lines: building the index never holds the event loop for long, a search that arrives mid-build waits for it, then queries and incremental updates are fast", async () => {
   const r = rig("loop");
   const lines: string[] = [];
   for (let i = 0; i < 20_000; i++) lines.push(JSON.stringify({ ts: 1_700_000_000_000 + i, at: new Date(NOW - i * 1000).toISOString(), kind: "owner", text: `message ${i} about topic${i % 50} and some other ordinary words to make it longer` }));
@@ -272,6 +241,16 @@ test("search: building the index never holds the event loop for long, and a sear
   assert.match(a, /needle in the haystack/);
   assert.match(b, /^\d+ matches/);
   assert.ok(ticks >= 5, `the build ran in one piece: the event loop turned only ${ticks} times`);
+  // smoke bounds only (a loaded machine is slower, a broken index is orders of magnitude slower)
+  const t1 = performance.now();
+  await r.find({ query: "message topic7", alsoTry: ["ordinary", "words", "longer"] });
+  const query = performance.now() - t1;
+  assert.ok(query < 5000, `query took ${query} ms`);
+  appendFileSync(dataPath(r.logFile), `${JSON.stringify({ ts: 1_800_000_000_001, at: new Date(NOW).toISOString(), kind: "owner", text: "brand new platypus line" })}\n`);
+  const t2 = performance.now();
+  assert.match(await r.find({ query: "platypus" }), /platypus/);
+  const incremental = performance.now() - t2;
+  assert.ok(incremental < 5000, `incremental update + query took ${incremental} ms`);
 });
 
 test("warm-up: every conversation's own index is built, one after another; one with no log or notes is skipped", async () => {

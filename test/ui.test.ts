@@ -22,9 +22,13 @@ test("ui: the task page, its PIN form and what was done carry the shared stylesh
   assert.match(read("modules/cards/page.html"), /<style>\n\{\{ui\}\}[\s\S]*const ICONS = \{\{icons\}\};/);
 });
 
+test("ui: the setup pages (Connect Notion, a card) are built on the shared stylesheet too", () => {
+  assert.match(read("intake/intakeserver.ts"), /pageStart\(title, STYLE, \{ nonce, ask: true \}\)/);
+});
+
 test("ui: a page's own styles redefine none of the shared colours; the sheet loads nothing and cannot end the <style> it sits in", () => {
   const tokens = [...UI_CSS.matchAll(/(--[a-z0-9-]+):/g)].map((m) => m[1]!);
-  for (const p of ["tasks/taskspage.css", "conversation/donepage.ts", "modules/cards/page.html"]) for (const t of tokens) assert.ok(!read(p).includes(`${t}:`), `${p} redefines ${t}`);
+  for (const p of ["tasks/taskspage.css", "conversation/donepage.ts", "modules/cards/page.html", "intake/intakeserver.ts"]) for (const t of tokens) assert.ok(!read(p).includes(`${t}:`), `${p} redefines ${t}`);
   assert.doesNotMatch(UI_CSS, /<\/?style|url\(|@import/);
 });
 

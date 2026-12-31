@@ -306,18 +306,16 @@ test("google: the chat tool offers the google purpose only with the capability a
   await createIntakeServer({ id: bea.id }, links, capsOf).instance.connect(a);
   const client = new Client({ name: "t", version: "1" });
   await client.connect(b);
-  const text = async (name: string, purpose: string) => ((await client.callTool({ name, arguments: { purpose } })) as { content: { text: string }[] }).content[0]!.text;
-  const link = await text("get_setup_link", "google");
-  assert.match(link, /http:\/\/127\.0\.0\.1:9\/i\/[A-Za-z0-9_-]{22}/);
+  const text = async (name: string, purpose?: string) => ((await client.callTool({ name, arguments: { purpose } })) as { content: { text: string }[] }).content[0]!.text;
+  const link = await text("get_setup_link");
+  assert.match(link, /http:\/\/127\.0\.0\.1:9\/connect\/[A-Za-z0-9_-]{22}/);
   assert.match(link, /Connect Google/);
   assert.match(await text("setup_status", "google"), /Not yet|Nothing saved/);
   L.recordDone(bea.id, "google", [{ name: "google connection", chars: 16 }]);
   const status = await text("setup_status", "google");
   assert.match(status, /Google is connected/);
   assert.doesNotMatch(status, /token|mara@/i);
-  assert.match(await text("get_setup_link", "profile"), /cannot set up/);
-  const bad = await client.callTool({ name: "get_setup_link", arguments: { purpose: "google" } });
-  assert.ok(bad);
+  assert.match(await text("setup_status", "profile"), /cannot set up/);
 });
 
 test("google: the write-only intake token cannot read the grant; the app's token can read a friend's Google item and no other item of hers; one friend cannot read another's", async () => {

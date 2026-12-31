@@ -32,6 +32,7 @@ import { prepareFile, type AudioTools } from "./conversation/document.ts";
 import { createOutbound } from "./conversation/outbound.ts";
 import { Ledger } from "./modules/browse/payments.ts";
 import { startCardsPage } from "./modules/cards/cardspage.ts";
+import { startConnectPage } from "./modules/intake/pageserver.ts";
 import { startTasksPage } from "./modules/tasks/pageserver.ts";
 import { applyCredentialMode, mask, settings, signalIdentity } from "./core/settings.ts";
 import { checkHideSettings } from "./modules/index.ts";
@@ -213,6 +214,7 @@ messenger.onDeletion((d) => {
 // MAIL_PROVIDER=none: no mail client is made at all, so there is no proposer either.
 if (settings.mail) mailRuntime()?.start();
 if (settings.tasksPagePort) startTasksPage(settings.tasksPagePort, settings.mail ? mailRuntime()?.restore : undefined); // every conversation's task list as a page on 127.0.0.1, behind the tunnel at /tasks, each under its own link and PIN, with what was done there and undo (docs/SETUP.md "The task page")
+if (settings.connectPagePort) startConnectPage(settings.connectPagePort); // a friend's connections page on 127.0.0.1, behind the tunnel at /connect, under its own link and PIN (docs/SETUP.md "The intake page")
 if (settings.cardsPagePort) startCardsPage(settings.cardsPagePort); // the learning cards' practice page on 127.0.0.1, behind the tunnel at /learn (docs/SETUP.md "The learning cards page")
 
 // A 👍 / 👎 on the pending approval message answers it (the pipeline checks); any other reaction of the

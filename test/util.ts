@@ -1,5 +1,6 @@
 // Small helpers several test files used to define for themselves.
 
+import type { TestContext } from "node:test";
 import { rmSync } from "node:fs";
 import { convIdOfKey, convPaths } from "../src/core/convpaths.ts";
 import { endTurn } from "../src/modules/send/shots.ts";
@@ -35,3 +36,15 @@ export const dropFiles = (key: string): void => {
   rmSync(convPaths(convIdOfKey(key)).files, { recursive: true, force: true });
   endTurn(key);
 };
+
+/** Awaits `p` while the test's mocked clock (setTimeout and Date) is moved `ms` on in small steps, so nothing really waits. Fails if `p` is still open then. */
+export async function within<T>(t: TestContext, ms: number, p: Promise<T>): Promise<T> {
+  let open = true;
+  const end = () => void (open = false);
+  p.then(end, end);
+  const turn = () => new Promise<void>((r) => setImmediate(r));
+  await turn();
+  for (let at = 0; open && at < ms; at += 10) (t.mock.timers.tick(10), await turn());
+  if (open) throw new Error(`still open after ${ms} ms`);
+  return p;
+}

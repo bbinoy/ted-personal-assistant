@@ -399,6 +399,23 @@ export const CONV_SCHEMA: readonly Migration[] = [
     name: "a task pinned to focus today stays pinned until somebody takes it out: the marks of past days, which had lapsed, are cleared",
     up: `UPDATE items SET focus_on = NULL WHERE focus_on < date('now', 'localtime');`,
   },
+  {
+    version: 40,
+    name: "a page's link without a list of the pages in the schema: core/pagelinks.ts says which there are",
+    up: `
+      ALTER TABLE page_link RENAME TO page_link_old;
+      CREATE TABLE page_link (
+        page    TEXT PRIMARY KEY,
+        token   TEXT NOT NULL,                                      -- kept so the same link can be posted again
+        created INTEGER NOT NULL,
+        pin     TEXT,                                               -- salt:scrypt in hex; null until somebody chose one
+        key     TEXT,                                               -- signs the unlocked devices' cookies; made with the PIN
+        tries   INTEGER NOT NULL DEFAULT 0                          -- wrong PINs in a row
+      );
+      INSERT INTO page_link (page, token, created, pin, key, tries) SELECT page, token, created, pin, key, tries FROM page_link_old;
+      DROP TABLE page_link_old;
+    `,
+  },
 ];
 
 /** Step 37: replays each learner's answers. A card is known at least as well as its box said, which also covers one placed in a box by hand (no answers in the log). Every card gets its new due day at once, counted from its last answer: never sooner than its box had it. */
