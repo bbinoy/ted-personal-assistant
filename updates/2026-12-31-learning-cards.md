@@ -15,8 +15,8 @@ Things to try:
 - send a PDF, a photo or a voice note and say "make cards from this"
 - then "quiz me", any time
 
-And Ted got a companion: a fluffy white puppy with a red scarf, who keeps you company while you learn. It lives on the practice page, smiles when a round went well and cheers when you got everything right. Tap it to throw it the ball. It is the one in the picture, so introduce it: it is the charming part of this news.
+And Ted got a companion: a fluffy white puppy with a little scarf, who keeps you company while you learn. It lives on the practice page, smiles when a round went well and cheers when you got everything right. Tap it to throw it the ball. It is the one in the picture, so introduce it: it is the charming part of this news.
 
-The practice page is where you flip through the cards on the phone, and it can go on the home screen like an app. Its link is private to this chat: get it with the cards tool (`link`) and post it with the update; if the tool says the page is not set up, leave the page and the puppy out.
+The practice page is where you flip through the cards on the phone, and it can go on the home screen like an app. Its link is private to this chat: get it with the cards tool (`link`) and post it with the update.
 
 In a group everyone shares the deck, and each person has their own progress.
