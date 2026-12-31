@@ -32,7 +32,7 @@ export function tailLine(m: Sent, who: string = OWNER): string {
 // The tail the gate and the heartbeat look read: the last `n` lines of the CONVERSATION (what people wrote, the assistant's replies, notices and posts, reactions, edits), and beside them
 // only the newest few bookkeeping lines (a look every 30 minutes writes a wake line and journal lines each time: counted in `n` they pushed yesterday's post out within hours), all in
 // time order. What its author took back is not shown.
-const JOURNAL_IN_TAIL = 12; // what Ted did on his own (journal, and the older "acted without posting" lines); the journal tool has the rest
+const JOURNAL_IN_TAIL = 20; // what Ted did on his own (journal, and the older "acted without posting" lines); the journal tool has the rest
 const WAKES_IN_TAIL = 3; // when he looked and planned to look again
 const BOOKKEEPING: ReadonlySet<Sent["kind"]> = new Set(["wake", "journal", "action"]);
 export const logTail = (conv: Pick<Conversation, "logFile" | "tenantId">, n = 40): string[] => {
