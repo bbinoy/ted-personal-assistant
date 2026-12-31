@@ -403,7 +403,7 @@ test("tasks: /tasks in the owner's chat and a friend's own chat, phone-sized, gr
   // the same buckets as the task page, from the one grouping function
   const page = tasksPage(k, NOW, ZONE);
   for (const [b, xs] of Object.entries(groupOpen(S.listItems(k, { status: "open", limit: 200 }, NOW, ZONE), NOW, ZONE))) {
-    if (xs.length) assert.ok(page.includes(`<summary>${b} (${xs.length})</summary>`), b);
+    if (xs.length) assert.ok(page.includes(`data-k="${b}"`) && page.includes(`<span class="n">${xs.length}</span>`), b);
   }
   assert.ok(tasksText(k, NOW, ZONE).split("\n").every((l) => l.length <= 60), "phone width");
   // urgent is marked in text; the link is the conversation's own

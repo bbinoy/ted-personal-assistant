@@ -4,7 +4,7 @@ import { dayIn, timeIn } from "../core/timezone.ts";
 import type { Sent } from "../core/messages.ts";
 import { archiveItems, journalCounts, journalSelect, splitJournal } from "../memory/journalread.ts";
 import { dropItem, effectiveStatus, getItem, reopenItem, type Scope } from "../tasks/store.ts";
-import { BASE_CSS, esc, navLink, NOINDEX } from "../tasks/taskspage.ts";
+import { esc, navLink, pageHead } from "../tasks/taskspage.ts";
 
 // The second page behind a conversation's task page link and PIN (modules/tasks/pageserver.ts): what the assistant did on its own there, from that conversation's journal (the lines the `journal` tool and /today read), newest first, by day. An entry whose reversal code
 // can do without a model gets an undo button: an archived mail goes back to the inbox (the same function as `npm run restore`), a completed or dropped task is reopened, a task it added is dropped. Every
@@ -66,6 +66,10 @@ const s=document.createElement("span");s.className="m";s.textContent="undone";f.
 });
 })();`;
 
+// What only this page has; the rest is core/ui.css.
+const CSS = `.list li{align-items:flex-start}.tm{min-width:40px;padding-top:1px;font-size:13px;font-variant-numeric:tabular-nums}.tm,.c,.m{color:var(--sheet-soft)}.b{flex:1;min-width:0;overflow-wrap:anywhere}.c{font-size:13px;font-weight:600}.m{font-size:13px}
+.undo{margin:0}.undo button{min-height:44px;margin:-10px -10px -10px 0;padding:0 12px;border:0;border-radius:12px;background:none;color:var(--accent);font-weight:700;font-size:14px;cursor:pointer}.undo button:hover{background:var(--sheet-hover)}`;
+
 const dayTitle = (day: string, today: string, yesterday: string): string =>
   day === today ? "Today" : day === yesterday ? "Yesterday" : new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -87,21 +91,14 @@ export function donePage(who: Whose, now: number, canRestore: boolean, token?: s
     const u = undoOf(m, ctx);
     const done = m.cat === "archive" && !u && archiveItems([m])[0]?.ids.some((i) => ctx.restored.has(i));
     const act = u && token !== undefined ? `<form class="undo" method="post" action="${base}/done/${m.ts}/undo"><input type="hidden" name="token" value="${esc(token)}"><button title="Undo this" aria-label="Undo: ${esc(p.what)}">Undo</button></form>` : done ? '<span class="m">undone</span>' : !u && p.undo ? '<span class="m">ask me to undo</span>' : "";
-    return `<li><span class="tm">${esc(timeIn(new Date(m.at), zone))}</span><div class="b"><span class="c">${esc(labelOf(m, p.what))}</span> ${esc(p.what)}${p.why ? `<br><span class="m">${esc(p.why)}</span>` : ""}</div>${act}</li>`;
+    return `<li><span class="tm">${esc(timeIn(new Date(m.at), zone))}</span><div class="b"><span class="c">${esc(labelOf(m, p.what))}</span><br>${esc(p.what)}${p.why ? `<br><span class="m">${esc(p.why)}</span>` : ""}</div>${act}</li>`;
   };
   const sections = [...days].map(([day, list]) => {
     const counts = journalCounts(list).map(([k, n]) => `${n} ${k}`).join(", ");
-    return `<details data-k="${esc(day)}"${day === today || day === yesterday ? " open" : ""}><summary>${esc(dayTitle(day, today, yesterday))} <span class="m">${esc(counts)}</span></summary><ul>${list.map(entry).join("")}</ul></details>`;
+    return `<details class="sec" data-k="${esc(day)}"${day === today || day === yesterday ? " open" : ""}><summary>${esc(dayTitle(day, today, yesterday))} <span class="n">${esc(counts)}</span></summary><ul class="sheet list">${list.map(entry).join("")}</ul></details>`;
   });
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><noscript><meta http-equiv="refresh" content="60"></noscript>${NOINDEX}<title>What was done</title><link rel="icon" href="${base}/favicon.svg" type="image/svg+xml"><style>
-${BASE_CSS}
-.h{color:#777;margin-bottom:1rem}summary{font-weight:600;margin:.8rem 0 .3rem}ul{list-style:none;padding:0;margin:0}summary .m{font-weight:400}
-li{display:flex;gap:.6rem;align-items:center;padding:.45rem 0;border-top:1px solid #8884}.tm{color:#777;font-size:.85rem;min-width:2.8rem}.b{flex:1;min-width:0}form{margin:0}
-.c{display:inline-block;font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border:1px solid #8886;border-radius:4px;padding:0 .35rem;margin-right:.3rem;color:#777}
-.m{color:#777;font-size:.85rem}button{font:inherit;min-height:2.4rem;padding:0 .8rem;border:1px solid #8886;border-radius:1.2rem;background:transparent;color:inherit;cursor:pointer}
-button:hover,button:focus-visible{background:#2e7d6b26;border-color:#2e7d6b}button:focus-visible{outline:2px solid #2e7d6b;outline-offset:2px}
-</style></head><body><h1>What was done</h1>${navLink(base || "/", "Tasks")}<div class="h">${lines.length} action${lines.length === 1 ? "" : "s"} in the last ${DAYS} days · updated ${esc(timeIn(new Date(now), zone))}</div>
-${sections.join("") || "<p>Nothing done on my own yet.</p>"}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
+  return `${pageHead("What was done", CSS, base, `<p>${lines.length} action${lines.length === 1 ? "" : "s"} in the last ${DAYS} days</p>`, navLink(base || "/", "Tasks"))}
+${sections.join("") || '<p class="empty">Nothing done on my own yet.</p>'}</main>${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
 }
 
 /**

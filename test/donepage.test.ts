@@ -51,7 +51,7 @@ test("entries are grouped by day in the owner's zone, newest first, older days c
   assert.ok(!html.includes("Kept a mail from Sam")); // (the per-mail triage log is not an action)
   assert.ok(!html.includes("FRIEND SECRET"));
   assert.ok(html.includes("&#60;b&#62;lunch")); // (escaped)
-  assert.ok(donePage(OWNER, NOW, true, undefined, undefined, BASE).includes(`<a class="nav" href="${BASE}">`));
+  assert.ok(donePage(OWNER, NOW, true, undefined, undefined, BASE).includes(`<a class="link" href="${BASE}">`));
 });
 
 test("an entry with an undo the code cannot do says to ask, with no button", () => {

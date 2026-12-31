@@ -95,6 +95,19 @@ export function showLocal(local: string, today: string): string {
   return `${weekdayName(weekdayOf(p.date))} ${d.day} ${monthName(d.month)}${year}${p.time ? ` ${p.time}` : ""}`;
 }
 
+/**
+ * A due date as the page says it on `today`: "Today 16:00", "Tomorrow", "Yesterday", "3 days ago", else "Fri 23 Oct" (with the year only when it is most of a year away).
+ * Pure and self-contained, like stepDate (taskspage.ts): the page's script says it in the same words.
+ */
+export function dueLabel(due: string, today: string): string {
+  const [date, time] = due.split("T") as [string, string | undefined];
+  const d = new Date(date);
+  const n = Math.round((Date.parse(date) - Date.parse(today)) / 864e5);
+  if (n < -1) return `${-n} days ago`;
+  const far = `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]} ${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]}${n < 300 ? "" : ` ${date.slice(0, 4)}`}`;
+  return (["Yesterday", "Today", "Tomorrow"][n + 1] ?? far) + (time ? ` ${time}` : "");
+}
+
 /** An instant as "Fri 24 Oct 09:00" in the zone. */
 export function showInstant(ms: number, zone: string, now: number): string {
   const l = localOf(ms, zone);

@@ -8,6 +8,7 @@ import { emitRecord } from "../../core/events.ts";
 import { fsrs } from "../../core/fsrs.ts";
 import { ownOrigin } from "../../core/pagelinks.ts";
 import { settings } from "../../core/settings.ts";
+import { ICONS, PUP_ART, PUP_JS, UI_CSS } from "../../core/ui.ts";
 import { clientIpOf, limitServer, SERVER_OPTIONS, Window } from "../../intake/intakeserver.ts";
 import { tenantById, zoneOf } from "../../tenants/tenants.ts";
 import { todayIn } from "../../tasks/when.ts";
@@ -16,7 +17,7 @@ import { todayIn } from "../../tasks/when.ts";
 // by the public tunnel. The link token in the path is the only credential: 128 random bits, found by its sha256 (core/pagelinks.ts), and it opens ONE conversation's deck, nothing else. Code, no model.
 
 const BODY_MAX = 2048;
-const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
+const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{ui}}", () => UI_CSS).replace("{{pup}}", () => PUP_ART).replace("{{pupjs}}", () => PUP_JS).replace("{{icons}}", () => JSON.stringify(ICONS)).replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
 const WORKER = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
 const sha = (s: string): string => `'sha256-${createHash("sha256").update(s).digest("base64")}'`;
 // The page's one inline style and one inline script are allowed by their hashes (computed once), nothing else is: no other script, no network but this origin.
@@ -25,7 +26,7 @@ const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer",
 
 const ROUTE = /^\/learn\/([A-Za-z0-9_-]{16,64})(\/|\/state|\/review|\/sw\.js|\/manifest\.webmanifest|\/icon-192\.png|\/icon-512\.png|\/icon-maskable\.png)?$/;
 // Installable as an app (Android's "Install app", iOS "Add to Home Screen"): each link has its own manifest, so the app opens that deck; its URLs are relative to the manifest's, under the link.
-const ICONS: Record<string, Buffer> = Object.fromEntries(["icon-192", "icon-512", "icon-maskable"].map((n) => [`/${n}.png`, readFileSync(new URL(`./${n}.png`, import.meta.url))]));
+const APP_ICONS: Record<string, Buffer> = Object.fromEntries(["icon-192", "icon-512", "icon-maskable"].map((n) => [`/${n}.png`, readFileSync(new URL(`./${n}.png`, import.meta.url))]));
 const MANIFEST = JSON.stringify({
   id: "./",
   start_url: "./",
@@ -171,7 +172,7 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
       if (kind === "/state") return state(req, res, conv, url.searchParams.get("learner"), url.searchParams.get("new") === "1");
       if (kind === "/manifest.webmanifest") return send(req, res, 200, "application/manifest+json", MANIFEST);
       if (kind === "/sw.js") return send(req, res, 200, "text/javascript", WORKER, { "service-worker-allowed": `/learn/${token}` }); // (the page's own address has no slash at the end)
-      const icon = ICONS[kind];
+      const icon = APP_ICONS[kind];
       if (icon) {
         res.writeHead(200, { ...HEADERS, "content-type": "image/png", "content-length": String(icon.length) });
         return void res.end(req.method === "HEAD" ? undefined : icon);
