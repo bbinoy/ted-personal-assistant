@@ -466,12 +466,18 @@ function leadOf(key: string, it: Item, zone: string): { days: number; time: stri
   return out ?? lead(it.due!, it.remindAt!);
 }
 
-/** The first reminder still ahead at `now` of a repeating item with a due date and a reminder, counting its rounds from the one due on `due`. */
-export function reminderAhead(key: string, it: Item, rule: Rule, due: string, now: number, conversationZone: string): number {
+/** For an item with a due date and a reminder: the reminder of the round due on a given date. */
+export function reminderOf(key: string, it: Item, conversationZone: string): (due: string) => number {
   const zone = it.dueZone ?? conversationZone;
   const { days, time } = leadOf(key, it, zone);
+  return (due) => wallToUtc(zone, addDays(due.slice(0, 10), days), time);
+}
+
+/** The first reminder still ahead at `now` of a repeating item with a due date and a reminder, counting its rounds from the one due on `due`. */
+export function reminderAhead(key: string, it: Item, rule: Rule, due: string, now: number, conversationZone: string): number {
+  const of = reminderOf(key, it, conversationZone);
   for (let d = due; ; d = nextDue(rule, due, d.slice(0, 10))) {
-    const at = wallToUtc(zone, addDays(d.slice(0, 10), days), time);
+    const at = of(d);
     if (at > now) return at;
   }
 }

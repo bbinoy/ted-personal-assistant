@@ -6,7 +6,7 @@ import { pageLink } from "../../core/pagelinks.ts";
 import { kindOfKey, sourceOfKey } from "../../core/ownerkey.ts";
 import { settings } from "../../core/settings.ts";
 import { parseQuick } from "../../tasks/quickdate.ts";
-import { addItem, completeItem, editItem, effectiveStatus, getItem, hasEvent, isFocus, TaskError, type Scope } from "../../tasks/store.ts";
+import { addItem, completeItem, editItem, effectiveStatus, getItem, hasEvent, isFocus, reminderOf, TaskError, type Scope } from "../../tasks/store.ts";
 import { stepDate, tasksPage, type Dir } from "../../tasks/taskspage.ts";
 import { addDays, daysBetween, localOf, parseLocal, todayIn, wallToUtc } from "../../tasks/when.ts";
 
@@ -37,7 +37,7 @@ function tickOff(s: Scope, id: number): boolean {
   return true;
 }
 
-/** Moves a task by `stepDate`'s rule. Its time stays, its reminder moves by the same days (a late task moves from today; not into the past, where it would fire at once), and a date after today takes the pin off. */
+/** Moves a task by `stepDate`'s rule. Its time stays, its reminder moves by the same days (a late task moves from today; not into the past, where it would fire at once), and a date after today takes the pin off. A repeating task whose reminder went out has the next round's: the new day gets its own again. */
 function moveTask(s: Scope, id: number, dir: Dir): boolean {
   if (!isOpen(s.key, id, s.now!)) return false;
   const it = getItem(s.key, id)!;
@@ -46,7 +46,8 @@ function moveTask(s: Scope, id: number, dir: Dir): boolean {
   if (!date) return true;
   const old = it.due ? parseLocal(it.due) : undefined;
   const at = it.remindAt !== undefined && old ? localOf(it.remindAt, s.zone) : undefined; // (a dateless task's reminder has no due to move with)
-  const remindAt = at && wallToUtc(s.zone, addDays(at.date, daysBetween(old!.date < today ? today : old!.date, date)), at.time);
+  const own = at && it.repeat ? reminderOf(s.key, it, s.zone)(date) : 0;
+  const remindAt = own > Date.now() ? own : at && wallToUtc(s.zone, addDays(at.date, daysBetween(old!.date < today ? today : old!.date, date)), at.time);
   editItem({ ...s, why: { text: "moved on the task page" } }, id, { due: old?.time ? `${date}T${old.time}` : date, ...(remindAt !== undefined && remindAt > Date.now() ? { remindAt } : {}), ...(date > today ? { focus: false } : {}) });
   return true;
 }
