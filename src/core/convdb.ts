@@ -394,6 +394,11 @@ export const CONV_SCHEMA: readonly Migration[] = [
       DROP TABLE card_link;
     `,
   },
+  {
+    version: 39,
+    name: "a task pinned to focus today stays pinned until somebody takes it out: the marks of past days, which had lapsed, are cleared",
+    up: `UPDATE items SET focus_on = NULL WHERE focus_on < date('now', 'localtime');`,
+  },
 ];
 
 /** Step 37: replays each learner's answers. A card is known at least as well as its box said, which also covers one placed in a box by hand (no answers in the log). Every card gets its new due day at once, counted from its last answer: never sooner than its box had it. */

@@ -4,13 +4,16 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Focus today: a task carries the local day it is a focus item for; it is "focus today" only on that day in the conversation's zone (src/tasks/store.ts, render.ts, the page and /tasks).
+// Focus today: a pinned task shows first and stays pinned until it is done or somebody takes it out; it carries the local day it was pinned (src/tasks/store.ts, render.ts, the page and /tasks).
 process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "focus-test-"));
 
 const S = await import("../src/tasks/store.ts");
-const { groupOpen, tasksText } = await import("../src/tasks/render.ts");
+const { groupOpen, itemLine, tasksFacts, tasksText } = await import("../src/tasks/render.ts");
 const { tasksPage } = await import("../src/tasks/taskspage.ts");
 const { createTasksServer } = await import("../src/modules/tasks/tasktools.ts");
+
+const { openDb } = await import("../src/core/db.ts");
+const { CONV_SCHEMA } = await import("../src/core/convdb.ts");
 
 const ZONE = "Europe/Berlin";
 const NOW = Date.parse("2026-10-22T10:00:00Z"); // Thu 22 Oct 12:00 in Berlin
@@ -35,13 +38,35 @@ test("a focus item shows first, not under Today, in time order; the other groups
   assert.deepEqual(g["No date"], []);
 });
 
-test("a focus mark from yesterday is not focus today, with no cleanup", () => {
+test("a pin from days ago is still a pin; a run is told of it, with the day it was pinned, also when it is pinned again", () => {
   const k = fresh();
-  const id = add(k, "Old focus", { due: "2026-10-22" });
-  S.editItem(scope(k, NOW - DAY), id, { focus: true });
-  const g = groupOpen(S.listItems(k, {}, NOW, ZONE), NOW, ZONE);
-  assert.deepEqual([g["🎯 Focus today"].length, g.Today.length], [0, 1]);
-  assert.ok(!tasksText(k, NOW, ZONE).includes("Focus today"));
+  assert.doesNotMatch(tasksFacts(k, NOW, ZONE), /Pinned/);
+  const id = add(k, "Old focus");
+  add(k, "Not pinned");
+  S.editItem(scope(k, NOW - 2 * DAY), id, { focus: true });
+  S.editItem(scope(k), id, { focus: true });
+  assert.deepEqual(groupOpen(S.listItems(k, {}, NOW, ZONE), NOW, ZONE)["🎯 Focus today"].map((i) => i.title), ["Old focus"]);
+  assert.match(itemLine(S.getItem(k, id)!, NOW, ZONE), /focus today \(pinned Tue 20 Oct\)/);
+  assert.match(tasksFacts(k, NOW, ZONE), /^Pinned to "Focus today".*\n#\d+ \[task\] Old focus \| focus today \(pinned Tue 20 Oct\)$/);
+});
+
+test("ticking off a repeating task takes its pin off: the next round is another day's", () => {
+  const k = fresh();
+  const id = add(k, "Water plants", { due: "2026-10-22", repeat: "every day" });
+  S.editItem(scope(k), id, { focus: true });
+  S.completeItem(scope(k), id);
+  assert.deepEqual([S.getItem(k, id)!.status, S.getItem(k, id)!.focusOn], ["open", undefined]);
+});
+
+test("the update clears the marks that had lapsed before pins stayed, and keeps today's", () => {
+  const db = openDb(join(process.env.HARNESS_DATA_DIR!, "old.db"), { migrations: CONV_SCHEMA.filter((s) => s.version < 39) });
+  const put = (title: string, day: string) => db.run(`INSERT INTO items (kind, title, status, origin, source_kind, created_at, updated_at, focus_on) VALUES ('task', ?, 'open', 'owner', 'message', 1, 1, ${day})`, title);
+  put("old", "date('now', 'localtime', '-3 days')");
+  put("today", "date('now', 'localtime')");
+  db.close();
+  const now = openDb(join(process.env.HARNESS_DATA_DIR!, "old.db"), { migrations: CONV_SCHEMA });
+  assert.deepEqual(now.all<{ title: string }>("SELECT title FROM items WHERE focus_on IS NOT NULL").map((r) => r.title), ["today"]);
+  now.close();
 });
 
 test("there is no limit on focus items; a done item leaves the list", () => {
@@ -62,8 +87,6 @@ test("the day is the conversation's: late evening where UTC is already tomorrow"
   S.editItem(scope(k, late, LA), id, { focus: true });
   assert.equal(S.getItem(k, id)!.focusOn, "2026-10-22");
   assert.equal(groupOpen(S.listItems(k, {}, late, LA), late, LA)["🎯 Focus today"].length, 1);
-  const morning = Date.parse("2026-10-23T08:00:00Z"); // Fri 23 Oct 01:00 there
-  assert.equal(groupOpen(S.listItems(k, {}, morning, LA), morning, LA)["🎯 Focus today"].length, 0);
 });
 
 test("the page and /tasks show the same focus list first", () => {
