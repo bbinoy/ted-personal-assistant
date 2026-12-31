@@ -8,7 +8,7 @@ import { FRIEND_CHAT, GROUP_CHAT, GROUP_LOOK, OWNER_CHAT } from "./runkinds.ts";
 // record's. The tables below are pinned; adding a capability to a record must change exactly its tools and skills and nothing else.
 process.env.INTAKE_BASE_URL = "";
 const { settings } = await import("../src/core/settings.ts");
-const { CAPABILITIES } = await import("../src/tenants/tenants.ts");
+const { CAPABILITIES, FRIEND_CAPABILITIES } = await import("../src/tenants/tenants.ts");
 type Capability = (typeof CAPABILITIES)[number];
 const { groupCapabilities, resolveCapabilities, toolsFor } = await import("../src/policy/capabilities.ts");
 const tenantTools = (ctx: { config: any; capabilities: readonly any[] }) => toolsFor(resolveCapabilities(ctx.capabilities, { own: ctx.config }), FRIEND_CHAT);
@@ -32,14 +32,14 @@ const tenant = (...capabilities: Capability[]) => ({ config: {}, capabilities })
 const caps = (...c: Capability[]) => resolveCapabilities(c);
 
 test("capabilities: what a group, a friend and a person with less have, pinned (tools and skills come from the same set)", () => {
-  const full = sorted([...CHAT, "mcp__browse__browse", "mcp__draw__draw", "mcp__memory__undo_dream", "mcp__send__check_again", "mcp__voice__voice", ...WEATHER, ...TASKS, "mcp__cards__cards"]);
-  const shared = [P("research-booking"), P("web-research"), P("how-ted-works"), P("surf-conditions"), P("draw"), P("cards")];
+  const full = sorted([...CHAT, "mcp__browse__browse", "mcp__draw__draw", "mcp__memory__undo_dream", "mcp__send__check_again", "mcp__voice__voice", ...WEATHER, ...TASKS, "mcp__cards__cards", "mcp__shell__run"]);
+  const shared = [P("research-booking"), P("web-research"), P("how-ted-works"), P("surf-conditions"), P("draw"), P("cards"), P("workbench")];
   assert.deepEqual(sorted(toolsFor(groupCapabilities())), full);
   assert.deepEqual(skillsFor(groupCapabilities()), shared);
   // its look: the same set (the notes, memory and list tools are every run's)
   assert.deepEqual(sorted(toolsFor(groupCapabilities(), GROUP_LOOK)), full);
   // a new friend's record is the same set as a group's
-  const friend = caps("chat", "browse", "voice", "heartbeat", "dream", "wake", "weather", "draw", "tasks", "learn");
+  const friend = caps("chat", "browse", "voice", "heartbeat", "dream", "wake", "weather", "draw", "tasks", "learn", "shell");
   assert.deepEqual(sorted(toolsFor(friend)), full);
   assert.deepEqual(skillsFor(friend), shared);
   // chat alone: the basics and the web-research skill (so the Skill tool)
@@ -66,7 +66,7 @@ test("capabilities: adding one capability to a record changes exactly its tools 
     draw: { tools: ["mcp__draw__draw"], skills: [P("draw")] },
     tasks: { tools: TASKS, skills: [] }, // the conversation's own list: on for the owner, every friend and every group
     learn: { tools: ["mcp__cards__cards"], skills: [P("cards")] }, // the learning cards: on for the owner, every friend and every group
-    shell: { tools: [], skills: [] }, // the workbench: only where her tenant.json grants it (the next test), never by the record alone
+    shell: { tools: ["mcp__shell__run"], skills: [P("workbench")] }, // the workbench: on for the owner, every friend and every group
     notes: { tools: [], skills: [] },
     intake: { tools: [], skills: [] }, // its tools also need INTAKE_BASE_URL and a purpose (below)
     // the owner's login and the admin's powers: never a tool or a skill of an isolated conversation, whatever a record lists
@@ -90,18 +90,16 @@ test("capabilities: adding one capability to a record changes exactly its tools 
   }
   // everything at once is still only the sum of the free ones
   assert.deepEqual(sorted(toolsFor(caps(...CAPABILITIES))), sorted(toolsFor(groupCapabilities())));
-  assert.deepEqual(skillsFor(caps(...CAPABILITIES)), skillsFor(groupCapabilities()));
+  assert.deepEqual(sorted(skillsFor(caps(...CAPABILITIES))), sorted(skillsFor(groupCapabilities())));
 });
 
-test("capabilities: the workbench is the owner's, a friend's only when her tenant.json says shell: true, never a group's, and the instance can switch it off", () => {
+test("capabilities: every conversation has the workbench, and the instance can switch it off", () => {
   const tools = (...a: Parameters<typeof resolveCapabilities>) => toolsFor(resolveCapabilities(...a));
   const SHELL = "mcp__shell__run";
   assert.ok(tools(CAPABILITIES, { login: true }).has(SHELL) && skillsFor(resolveCapabilities(CAPABILITIES, { login: true })).includes(P("workbench")), "the owner has it");
-  assert.ok(!tools(["chat", "shell"]).has(SHELL), "a friend without the grant");
-  assert.ok(!tools(["chat", "shell"], { own: { shell: false } }).has(SHELL));
-  assert.ok(tools(["chat", "shell"], { own: { shell: true } }).has(SHELL), "with the grant");
-  assert.deepEqual(skillsFor(resolveCapabilities(["chat", "shell"], { own: { shell: true } })).filter((s) => s === P("workbench")), [P("workbench")]);
-  assert.ok(!toolsFor(groupCapabilities()).has(SHELL), "a group never has it");
+  assert.ok(tools(FRIEND_CAPABILITIES).has(SHELL), "a friend has it");
+  assert.ok(skillsFor(resolveCapabilities(FRIEND_CAPABILITIES)).includes(P("workbench")));
+  assert.ok(toolsFor(groupCapabilities()).has(SHELL), "a group has it");
   const f = settings as unknown as { workbench: boolean };
   const was = f.workbench;
   try {
@@ -194,7 +192,7 @@ test("capabilities: classify follows the set: the same probes for the owner, a g
 });
 
 test("capabilities: no private skill and no tool of the owner's login is ever offered, by any set or any name", () => {
-  const everything = resolveCapabilities([...CAPABILITIES], { own: { shell: true } }); // (the workbench is a shared skill once granted)
+  const everything = resolveCapabilities([...CAPABILITIES]);
   for (const set of [everything, groupCapabilities(), caps("chat")]) {
     const skills = skillsFor(set).map((s) => s.slice(s.indexOf(":") + 1));
     assert.deepEqual(skills.filter((s) => PRIVATE_SKILLS.includes(s)), []);

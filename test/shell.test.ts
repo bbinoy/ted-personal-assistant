@@ -7,7 +7,6 @@ import { adoptFile, listHeld, loadFile } from "../src/modules/send/shots.ts";
 import { withSend } from "../src/modules/send/send.ts";
 import { classify } from "../src/policy/policy.ts";
 import { readAudit } from "../src/core/audit.ts";
-import { parseTenantConfig } from "../src/tenants/tenants.ts";
 import { OWNER_CHAT } from "./runkinds.ts";
 
 // The workbench with a fake `container` CLI: what the code asks of the VM (its flags, the checks before anything runs, the caps), how bytes move, what is audited, who may call the tool.
@@ -190,11 +189,6 @@ test("only the workbench expert may call the tool: the main run and the other ex
   assert.match((await call({})).hookSpecificOutput?.permissionDecisionReason ?? "", /expert-workbench/);
   assert.equal((await call({ agent_id: "a", agent_type: "expert" })).hookSpecificOutput?.permissionDecision, "deny", "the general expert");
   assert.deepEqual(await call({ agent_id: "b", agent_type: "expert-workbench" }), {}, "its own expert");
-});
-
-test("tenant.json: shell: true grants the workbench, anything else is a problem", () => {
-  assert.equal(parseTenantConfig({ shell: true }).config.shell, true);
-  assert.deepEqual(parseTenantConfig({ shell: "yes" }).problems, ["shell must be true or false"]);
 });
 
 test("doctor: off, no CLI, no service, no image, a box that has a network, and a good box are each said plainly", async () => {
