@@ -1,4 +1,4 @@
-/* The one design system of Ted's web pages: the learning cards, the task list and "What was done" (core/ui.ts puts it into each page's one inline style).
+/* The one design system of Ted's web pages: the learning cards, the task list, "What was done", the PIN page and the setup links (core/ui.ts puts it into each page's one inline style).
    A page adds only what no other page has. The ground is deep teal; things to act on sit on it as paper: .sheet (surfaces, dark at night) or --cream (cards, always paper).
    Text on the ground uses --on*, text on a sheet --sheet-*. */
 :root{
@@ -58,7 +58,7 @@ h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:bala
 
 /* ---------- buttons ---------- */
 .btn{min-height:52px;border:0;border-radius:16px;padding:0 22px;display:inline-flex;align-items:center;justify-content:center;gap:10px;
-  font-weight:700;font-size:17px;cursor:pointer;transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,opacity .2s}
+  font-weight:700;font-size:17px;text-decoration:none;cursor:pointer;transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,opacity .2s}
 .btn:active{transform:scale(.97);transition-duration:.08s}
 .btn svg{width:20px;height:20px;flex:none}
 .btn.primary{background:linear-gradient(180deg,#fffaf1,var(--cream2));color:var(--teal-d);box-shadow:var(--shadow)}
@@ -110,6 +110,18 @@ a.link{display:inline-flex;align-items:center}
 .sec summary .n{color:var(--on-soft);font-weight:600;font-size:14px;font-variant-numeric:tabular-nums}
 .sec .peek{flex:1;margin-left:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--on-soft);font:400 13.5px/1.3 system-ui,sans-serif}
 .sec[open] .peek{visibility:hidden}
+
+/* ---------- a page that asks for one thing: a title, why, the fields, one button, a note ---------- */
+#app.ask{max-width:440px;padding-top:calc(var(--st) + 11vh)}
+.ask h1{font-size:28px;line-height:1.2;margin-bottom:8px;overflow-wrap:anywhere}
+.ask p{margin:0 0 18px;color:var(--on)}
+.ask label,.ask .help{display:block;font-size:14px}
+.ask label{font-weight:600}
+.ask .help{color:var(--on-soft)}
+.ask .field{margin:6px 0 14px}
+.ask .btn{margin-top:6px}
+.ask .err{padding:12px 16px;border-radius:14px;background:var(--sheet);color:var(--warn);font-weight:600}
+.ask .n{margin-top:20px;font-size:14px}
 
 /* ---------- the pup ----------
    Adapted from the pup "Catch" in Fetch (github.com/ionmesca/fetch, pup/scenes.html and app/play.mjs), Apache License 2.0.

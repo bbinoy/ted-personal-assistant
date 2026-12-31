@@ -262,6 +262,19 @@ test("the task_page tool posts the conversation's link, and renews it when asked
   assert.equal(journalable("mcp__tasks__task_page", { renew: true }), false);
 });
 
+test("a page's link, PIN and unlocked devices outlive the step that lets the schema hold any page", async () => {
+  const { openDb } = await import("../src/core/db.ts");
+  const { CONV_SCHEMA } = await import("../src/core/convdb.ts");
+  const path = join(mkdtempSync(join(tmpdir(), "pagelinks-pin-")), "conv.db");
+  const old = openDb(path, { migrations: CONV_SCHEMA.filter((m) => m.version <= 38) });
+  old.run("INSERT INTO page_link (page, token, created, pin, key, tries) VALUES ('tasks', 'tok', 5, 'salt:hash', 'key', 3)");
+  old.close();
+  const db = openDb(path, { migrations: CONV_SCHEMA });
+  db.run("INSERT INTO page_link (page, token, created) VALUES ('connect', 'new', 6)");
+  assert.deepEqual(db.all("SELECT * FROM page_link ORDER BY created").map((r) => ({ ...r })), [{ page: "tasks", token: "tok", created: 5, pin: "salt:hash", key: "key", tries: 3 }, { page: "connect", token: "new", created: 6, pin: null, key: null, tries: 0 }]);
+  db.close();
+});
+
 test("the move of the cards page's links keeps every link working", async () => {
   const { openDb } = await import("../src/core/db.ts");
   const { CONV_SCHEMA } = await import("../src/core/convdb.ts");

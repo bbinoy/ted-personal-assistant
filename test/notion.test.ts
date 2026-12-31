@@ -424,7 +424,7 @@ test("notion: a token that expired meanwhile is renewed before the run's next ca
   }
 });
 
-test("notion: expired, revoked or never connected: the run is still shown her tools, and using one says plainly to tell her and to make a new link (purpose notion); no token in it", async () => {
+test("notion: expired, revoked or never connected: the run is still shown her tools, and using one says plainly to tell her and to make a new link (get_setup_link); no token in it", async () => {
   await connect(mara.id);
   expireIn(mara.id, 1000);
   fake.mode.refresh = "revoked";
@@ -437,7 +437,7 @@ test("notion: expired, revoked or never connected: the run is still shown her to
     assert.equal(res.isError, true);
     assert.equal(res.content[0]!.text, RECONNECT_TEXT);
     assert.match(res.content[0]!.text, /get_setup_link/);
-    assert.match(res.content[0]!.text, /purpose "notion"/);
+    assert.match(res.content[0]!.text, /call get_setup_link/);
     assert.equal(fake.mcpCalls.filter((c) => c.tool === "notion-search" && c.bearer === grantOf(mara.id)!.access_token).length, 0, "nothing was sent to Notion with a dead token");
     const nobody = await runClient(h, plain.id);
     assert.equal((await nobody.call("notion-search")).content[0]!.text, RECONNECT_TEXT);
@@ -584,8 +584,8 @@ test("notion: get_setup_link and setup_status know notion: 'Notion is connected'
   await createIntakeServer({ id: cat.id }, links, capsOf).instance.connect(a);
   const client = new Client({ name: "t", version: "1" });
   await client.connect(b);
-  const text = async (name: string, purpose: string) => ((await client.callTool({ name, arguments: { purpose } })) as { content: { text: string }[] }).content[0]!.text;
-  assert.match(await text("get_setup_link", "notion"), /Connect Notion/);
+  const text = async (name: string, purpose?: string) => ((await client.callTool({ name, arguments: { purpose } })) as { content: { text: string }[] }).content[0]!.text;
+  assert.match(await text("get_setup_link"), /Connect Notion/);
   assert.match(await text("setup_status", "notion"), /Not yet|Nothing saved/);
   await connect(cat.id);
   L.recordDone(cat.id, "notion", [{ name: "notion connection", chars: 40 }]);
@@ -594,8 +594,8 @@ test("notion: get_setup_link and setup_status know notion: 'Notion is connected'
   assert.doesNotMatch(status, /fake-notion|token/i);
   await new Promise((r) => setTimeout(r, 5));
   L.markNeedsReconnect(cat.id, "notion");
-  assert.match(await text("setup_status", "notion"), /no longer works.*connect again: make her a new link/);
-  assert.match(await text("get_setup_link", "notion"), /Connect Notion/, "and a new link can be made");
+  assert.match(await text("setup_status", "notion"), /no longer works.*connect again: send her the link/);
+  assert.match(await text("get_setup_link"), /Connect Notion/, "and the page is offered again");
 });
 
 test("notion: the secret store: the write-only token cannot read the grant; the app's token reads and writes back a friend's Notion item and no other item of hers; no friend reaches another's", async () => {

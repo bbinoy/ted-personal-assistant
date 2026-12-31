@@ -11,7 +11,7 @@ import { gmailModule } from "./gmail/module.ts";
 import { ibkrModule } from "./ibkr.ts";
 import { googleModule } from "./google/module.ts";
 import { notionHostedModule } from "./notion/module.ts";
-import { intakeModule } from "./intake.ts";
+import { intakeModule } from "./intake/module.ts";
 import { mailbirdCalendarModule } from "./mailbird/calendar.ts";
 import { mailbirdModule } from "./mailbird/module.ts";
 import { memoryModule } from "./memory/module.ts";

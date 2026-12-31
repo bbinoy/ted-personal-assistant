@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-// The design system of Ted's web pages, shared by the learning cards (modules/cards/page.html), the task list (tasks/taskspage.ts) and what was done (conversation/donepage.ts): one stylesheet (ui.css), one icon set and one pup.
+// The design system of Ted's web pages, shared by the learning cards (modules/cards/page.html), the task list (tasks/taskspage.ts), what was done (conversation/donepage.ts), the PIN page (core/pageapp.ts) and the setup links (intake/intakeserver.ts): one stylesheet (ui.css), one icon set and one pup.
 // A page inlines them, since its CSP loads nothing from outside.
 
 export const UI_CSS = readFileSync(new URL("./ui.css", import.meta.url), "utf8");
@@ -31,6 +31,6 @@ export const icon = (name: keyof typeof ICONS): string => `<svg viewBox="0 0 24 
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The start of a page the server renders, for the link `base`: the shared look (ui.css) and the page's own `css`. Search engines are told not to list it (the server says so in a header too). `live`: without script it refreshes itself. */
-export const pageStart = (title: string, css: string, base: string, live: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">${live ? '<noscript><meta http-equiv="refresh" content="60"></noscript>' : ""}<meta name="robots" content="noindex, nofollow, noarchive"><title>${title}</title><link rel="icon" href="${esc(base)}/favicon.svg" type="image/svg+xml"><link rel="manifest" href="${esc(base)}/manifest.webmanifest"><link rel="apple-touch-icon" href="${esc(base)}/icon-192.png"><meta name="theme-color" content="#0f6c6c" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#062224" media="(prefers-color-scheme: dark)"><style>
-${UI_CSS}${css}</style></head><body data-base="${esc(base)}"><main id="app">`;
+/** The start of every page the server renders: the shared look and the page's own `css`. Search engines are told not to list it (the server says so in a header too). `base`: the link's path, for a page that is installed as an app (its icon and manifest); `live`: without script it refreshes itself; `nonce`: for a CSP that wants one on the style; `ask`: a page that asks for one thing (.ask in ui.css). */
+export const pageStart = (title: string, css: string, o: { base?: string; live?: boolean; nonce?: string; ask?: boolean }): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">${o.live ? '<noscript><meta http-equiv="refresh" content="60"></noscript>' : ""}<meta name="robots" content="noindex, nofollow, noarchive"><title>${esc(title)}</title>${o.base === undefined ? "" : `<link rel="icon" href="${esc(o.base)}/favicon.svg" type="image/svg+xml"><link rel="manifest" href="${esc(o.base)}/manifest.webmanifest"><link rel="apple-touch-icon" href="${esc(o.base)}/icon-192.png">`}<meta name="theme-color" content="#0f6c6c" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#062224" media="(prefers-color-scheme: dark)"><style${o.nonce ? ` nonce="${o.nonce}"` : ""}>
+${UI_CSS}${css}</style></head><body${o.base === undefined ? "" : ` data-base="${esc(o.base)}"`}><main id="app"${o.ask ? ' class="ask"' : ""}>`;

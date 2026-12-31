@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { PUP_ART, pageStart } from "../core/ui.ts";
 import { settings } from "../core/settings.ts";
 import { emitRecord } from "../core/events.ts";
 import { LINK_CODE, LinkStore, recordDone } from "./intakelinks.ts";
@@ -101,12 +102,9 @@ export interface IntakeDeps {
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-const STYLE = `body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1c1c1c}main{max-width:30rem;margin:0 auto;padding:1.5rem 1rem 3rem}
-h1{font-size:1.35rem;margin:0 0 .5rem}p{margin:.5rem 0}label{display:block;font-weight:600;margin-top:1rem}.help{font-weight:400;color:#555;font-size:.9rem;margin:.1rem 0 .3rem}
-input,select{box-sizing:border-box;width:100%;font:inherit;padding:.55rem;border:1px solid #888;border-radius:6px;background:#fff;color:inherit}
-a.button{display:inline-block;margin-top:1.5rem;font:inherit;font-weight:600;padding:.65rem 1.2rem;border-radius:6px;background:#1c4fd8;color:#fff;text-decoration:none}button{margin-top:1.5rem;font:inherit;font-weight:600;padding:.65rem 1.2rem;border:0;border-radius:6px;background:#1c4fd8;color:#fff}.error{background:#fde8e8;border:1px solid #c33;border-radius:6px;padding:.6rem}.note{color:#555;font-size:.85rem;margin-top:2rem}
-.nf{text-align:center;padding-top:12vh}.nf .mark{font-size:3.4rem;font-weight:700;letter-spacing:.06em;color:#1c4fd8;margin:0}.nf .note{margin-top:1.75rem}
-@media (prefers-color-scheme:dark){body{background:#161616;color:#eee}input,select{background:#222;border-color:#777}.help,.note{color:#aaa}.error{background:#3a1c1c}.nf .mark{color:#8fb0ff}}`;
+// The look is the shared one (core/ui.css); only these pages show the pup without a script: sitting still and smiling, when something was saved.
+const STYLE = ".pup{width:132px;margin:0 0 14px -8px;cursor:auto;--smile:1;--awake:0;--joy:.5}.list{padding:4px 16px;margin-bottom:18px}";
+const PUP = `${PUP_ART}<span class="pup"><svg viewBox="0 0 96 72" aria-hidden="true"><use href="#s-watch"/></svg></span>`;
 
 const cspFor = (nonce: string): string => `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 const BASE_HEADERS = { "Cache-Control": "no-store", Pragma: "no-cache", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Cross-Origin-Resource-Policy": "same-origin" };
@@ -116,20 +114,20 @@ function sendText(res: ServerResponse, status: number, body: string, extra: Reco
 }
 
 function sendPage(res: ServerResponse, status: number, title: string, body: string, extra: Record<string, string> = {}, nonce = randomBytes(16).toString("base64")): void {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main></body></html>`;
+  const html = `${pageStart(title, STYLE, { nonce, ask: true })}${body}</main></body></html>`;
   res.writeHead(status, { ...BASE_HEADERS, "Content-Security-Policy": cspFor(nonce), "Content-Type": "text/html; charset=utf-8", ...extra }).end(html);
 }
 
 // The one answer for every path, code and method that is not a thing here: an expired, a used and a never-existing link look exactly alike (so the page tells nobody which),
 // and it says what a person who followed a real link most likely needs: setup links work once and only for a short time, ask the assistant for a new one.
-const NOT_FOUND_BODY = `<div class="nf"><p class="mark" aria-hidden="true">404</p><h1>This link doesn't work</h1><p>It may have expired, or it was already used. Setup links work only once, and only for a short time.</p><p>Go back to your chat with the assistant and ask for a new one. It takes a few seconds.</p><p class="note">If you did not expect to be here, you can close this page.</p></div>`;
+const NOT_FOUND_BODY = `<h1>This link doesn't work</h1><p>It may have expired, or it was already used. Setup links work only once, and only for a short time.</p><p>Go back to your chat with the assistant and ask for a new one. It takes a few seconds.</p><p class="n">If you did not expect to be here, you can close this page.</p>`;
 // A fixed style nonce: the page has no input and no script, and every answer must be the same bytes (the tests compare them).
 const NOT_FOUND_NONCE = "bm90LWZvdW5kLXBhZ2U=";
 const notFound = (res: ServerResponse): void => sendPage(res, 404, "Link not available", NOT_FOUND_BODY, {}, NOT_FOUND_NONCE);
 
 const input = (f: Field): string => {
-  const common = `name="${esc(f.name)}" id="f-${esc(f.name)}" maxlength="${f.max}" ${f.required ? "required" : ""}`;
-  const help = f.help ? `<p class="help">${esc(f.help)}</p>` : "";
+  const common = `class="field" name="${esc(f.name)}" id="f-${esc(f.name)}" maxlength="${f.max}"${f.required ? " required" : ""}${f.help ? ` aria-describedby="h-${esc(f.name)}"` : ""}`;
+  const help = f.help ? `<span class="help" id="h-${esc(f.name)}">${esc(f.help)}</span>` : "";
   const control = f.type === "select" ? `<select ${common}>${(f.options ?? []).map((o) => `<option value="${esc(o)}">${esc(o === "auto" ? "Detail" : o)}</option>`).join("")}</select>` : `<input type="${f.type}" ${common} autocomplete="off" autocapitalize="off" spellcheck="false">`;
   return `<label for="f-${esc(f.name)}">${esc(f.label)}</label>${help}${control}`;
 };
@@ -229,7 +227,7 @@ export class IntakeServer {
       return sendPage(res, 503, "Try again later", `<h1>Try again later</h1><p>${esc(e instanceof OAuthProblem ? e.message : "Something went wrong.")}</p>`);
     }
     // The binding cookie ties the flow to THIS browser: the callback is refused from any other (a consent address passed on to someone else finishes nothing).
-    sendPage(res, 200, purpose.title, `<h1>${esc(purpose.title)}</h1><p>${esc(purpose.intro)}</p><p><a class="button" href="${esc(started.url)}" rel="noreferrer">${esc(purpose.title)}</a></p><p class="note">This page is private to you and the link works once. Press the button in this same browser.</p>`, { "Set-Cookie": bindingCookie(id, started.binding, flows.secure(), flows.ttlSeconds) });
+    sendPage(res, 200, purpose.title, `<h1>${esc(purpose.title)}</h1><p>${esc(purpose.intro)}</p><a class="btn primary wide" href="${esc(started.url)}" rel="noreferrer">${esc(purpose.title)}</a><p class="n">This page is private to you and the link works once. Press the button in this same browser.</p>`, { "Set-Cookie": bindingCookie(id, started.binding, flows.secure(), flows.ttlSeconds) });
   }
 
   // The service sends her browser here with ?code=...&state=... (or ?error=... when she said no). The state is used up by this call and must belong to a link that is
@@ -261,7 +259,7 @@ export class IntakeServer {
       const stored = [{ name: `${provider.name.toLowerCase()} connection`, chars: grant.chars }];
       noteDone(flow.tenant, id, stored);
       emitRecord("intake_store", "stored", "background", { tenant: flow.tenant, purpose: id, items: stored });
-      sendPage(res, 200, "Connected", `<h1>${esc(provider.name)} is connected${grant.account ? ` as ${esc(grant.account)}` : ""}</h1><p>${grant.account ? "If that is not your account, tell the person who runs the assistant. " : ""}You can close this page and go back to the chat.</p>`);
+      sendPage(res, 200, "Connected", `${PUP}<h1>${esc(provider.name)} is connected${grant.account ? ` as ${esc(grant.account)}` : ""}</h1><p>${grant.account ? "If that is not your account, tell the person who runs the assistant. " : ""}You can close this page and go back to the chat.</p>`);
     } catch (e) {
       claim.release(); // the same link works again until it expires
       if (e instanceof OAuthProblem) return sendPage(res, 400, "Not connected", `<h1>Not connected</h1><p>${esc(e.message)}</p>`);
@@ -273,7 +271,7 @@ export class IntakeServer {
 
   private form(res: ServerResponse, code: string, purpose: Purpose, tenant: string, problem?: string, status = 200): void {
     const fields = purpose.fields(tenant).map(input).join("");
-    sendPage(res, status, purpose.title, `<h1>${esc(purpose.title)}</h1><p>${esc(purpose.intro)}</p>${problem ? `<p class="error" role="alert">${esc(problem)}</p>` : ""}<form method="post" action="/i/${code}" autocomplete="off"><input type="hidden" name="csrf" value="${this.csrf(code)}">${fields}<button type="submit">Save</button></form><p class="note">This page is private to you and the link works once. Nothing you type here goes through the chat.</p>`);
+    sendPage(res, status, purpose.title, `<h1>${esc(purpose.title)}</h1><p>${esc(purpose.intro)}</p>${problem ? `<p class="err" role="alert">${esc(problem)}</p>` : ""}<form method="post" action="/i/${code}" autocomplete="off"><input type="hidden" name="csrf" value="${this.csrf(code)}">${fields}<button class="btn primary wide">Save</button></form><p class="n">This page is private to you and the link works once. Nothing you type here goes through the chat.</p>`);
   }
 
   private async submit(req: IncomingMessage, res: ServerResponse, code: string, ip: string, purpose: Purpose, who: { tenant: string; purpose: string }): Promise<void> {
@@ -305,7 +303,7 @@ export class IntakeServer {
       claim.burn();
       noteDone(who.tenant, who.purpose, stored);
       emitRecord("intake_store", "stored", "background", { tenant: who.tenant, purpose: who.purpose, items: stored });
-      sendPage(res, 200, "Saved", `<h1>Saved</h1><ul>${stored.map((s) => `<li>${esc(s.name)} (${s.chars} characters)</li>`).join("")}</ul><p>You can close this page and go back to the chat.</p>`);
+      sendPage(res, 200, "Saved", `${PUP}<h1>Saved</h1><ul class="sheet list">${stored.map((s) => `<li>${esc(s.name)} (${s.chars} characters)</li>`).join("")}</ul><p>You can close this page and go back to the chat.</p>`);
     } catch (e) {
       claim.release(); // the same link works again until it expires
       if (e instanceof Invalid) return this.form(res, code, purpose, who.tenant, e.message, 400);
