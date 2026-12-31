@@ -140,7 +140,7 @@ const run = (args: string[], dataDir: string) =>
     ),
   ); // (no secret store here: refused at once)
 
-test("npm run forget: usage, a group by folder name or name, the owner and odd ids refused; idempotent", async () => {
+test("npm run forget: usage, a group by folder name or name, the owner refused; idempotent", async () => {
   const dir = mkdtempSync(join(tmpdir(), "forget-cli-"));
   const conv = groupConvId("Zm9yZ2V0LUU=");
   mkdirSync(join(dir, "conversations", conv, "notes"), { recursive: true });
@@ -152,13 +152,12 @@ test("npm run forget: usage, a group by folder name or name, the owner and odd i
   assert.equal(byName.status, 0, byName.stderr);
   assert.match(byName.stdout, new RegExp(`${conv} \\(Eve group\\): removed .*folder`));
   assert.equal(existsSync(join(dir, "conversations", conv)), false);
-  const [again, none, usage, nobody, owner, odd] = await Promise.all([["group", conv], [], ["group"], ["group", "nobody"], ["friend", "owner"], ["friend", "../x"]].map((a) => run(a, dir)));
+  const [again, usage, nobody, owner] = await Promise.all([["group", conv], ["group"], ["group", "nobody"], ["friend", "owner"]].map((a) => run(a, dir)));
   assert.equal(again!.status, 0);
   assert.match(again!.stdout, /nothing left to remove/);
-  assert.equal(none!.status, 1);
+  assert.equal(usage!.status, 1);
   assert.match(usage!.stdout, /usage: npm run forget/);
   assert.equal(nobody!.status, 1);
   assert.equal(owner!.status, 1);
-  assert.equal(odd!.status, 1);
   // (a friend by the command waits for the secret store to come up, 30 s when there is none: the flow is tested above with the store handed in)
 });

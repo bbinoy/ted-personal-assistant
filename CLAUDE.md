@@ -2,6 +2,8 @@
 
 Read this before you design or change anything. `CONTRIBUTING.md` has the mechanics (commit style, gates, tests); this file is how we decide *what* to build. When a change would break one of these principles, say so and ask the owner first.
 
+**In a Claude Code cloud session, use Node 24:** run `export PATH=/opt/node24/bin:$PATH` in the same command as every `npm` or `node` call (shell state does not carry over). The container defaults to Node 22, where about 15 tests are cancelled with "Promise resolution is still pending but the event loop has already resolved". That is the wrong Node version, not a broken or local-only test: on Node 24 the whole suite passes there, so look into any failure that remains.
+
 ## 1. Model judgement over code
 
 - **In doubt, trust the model.** Let it make the judgement call, and keep things safe with backups, logs, caps and easy undo instead of strict rules or code limits. Limits stay only where a model cannot be trusted: the §5 invariants. Notes, standing rules included, may come from any source and any run: the model leans on the person's own words, is careful with mail and web content, trusts the owner's own address and known contacts more than unknown senders, and saves nothing as a rule when in doubt. A note never grants a permission: the code floor and the judge gate every action.

@@ -26,8 +26,9 @@ const alive = (pid: number) => {
     return true; // no /proc (macOS): the signal test alone
   }
 };
+// (returns at the first success: a second look can find the zombie half reaped, which reads as alive)
 const until = async (f: () => boolean, ms = 20_000) => {
-  for (const end = Date.now() + ms; Date.now() < end && !f(); ) await new Promise((r) => setTimeout(r, 25));
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (f()) return true;
   return f();
 };
 

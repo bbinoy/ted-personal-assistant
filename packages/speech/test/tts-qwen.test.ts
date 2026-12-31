@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,7 @@ after(() => (stopQwen(), rmSync(tmp, { recursive: true, force: true })));
 const fake = join(tmp, "fake.mjs");
 writeFileSync(fake, `
 import http from "node:http";
+import fs from "node:fs";
 const mode = process.argv[2];
 if (mode === "crash") { console.error("boom: no model"); process.exit(3); }
 if (mode === "hang") setInterval(() => {}, 1000);
@@ -47,7 +48,7 @@ else {
     });
   });
   const up = () => srv.listen(0, "127.0.0.1", () => console.log("READY " + srv.address().port));
-  if (mode === "cold") setTimeout(up, 1300); else up(); // "cold": a slow start (the model loads)
+  if (mode === "cold") setTimeout(() => (fs.writeFileSync(process.argv[3], ""), up()), 100); else up(); // "cold": a slow start (the model loads), which leaves a file when it is over
   process.stdin.on("end", () => process.exit(0)); process.stdin.resume();
 }
 `);
@@ -109,8 +110,8 @@ test("qwen: a slow answer times out, and a server error is named", { skip }, asy
 // "hold": the fake server answers a text only when the test releases it, so no timing decides the order of events.
 const traced = (log: string[]) => ((u: string, init: RequestInit) => (log.push(`${new URL(u).port}:${JSON.parse(String(init.body)).text}`), fetch(u, init))) as typeof fetch;
 const until = async (f: () => boolean, ms = 20_000) => {
-  for (const end = Date.now() + ms; Date.now() < end && !f(); ) await new Promise((r) => setTimeout(r, 10));
-  assert.ok(f(), "condition was not reached");
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (f()) return;
+  assert.fail("condition was not reached");
 };
 const release = async (log: string[]) => void (await fetch(`http://127.0.0.1:${log[0]!.split(":")[0]}/release`, { method: "POST", body: "{}" }));
 
@@ -170,8 +171,11 @@ test("qwen: an idle server is stopped, the next reply starts a new one", { skip 
 });
 
 test("qwen: a slow cold start does not take time from the generation", { skip }, async () => {
-  // the generation limit (1 s here) is shorter than the start (1.3 s): counted from the call, the request would have timed out
-  const f = await synthesizeQwen("Hi.", cfg("cold", { generationMs: () => 1000 }));
+  // the generation limit is asked for (and its clock started) only once the server is up
+  const loaded = join(tmp, "loaded");
+  const asked: boolean[] = [];
+  const f = await synthesizeQwen("Hi.", cfg("cold", { command: [process.execPath, fake, "cold", loaded], generationMs: () => (asked.push(existsSync(loaded)), 5000) }));
+  assert.deepEqual(asked, [true]);
   assert.ok(f.endsWith("voice.m4a"));
   gone(f);
 });
