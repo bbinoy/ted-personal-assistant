@@ -594,8 +594,10 @@ function piles(cards) {
   }
   return [...m.values()].sort((a, b) => (a.name === 'Other') - (b.name === 'Other') || (b.due > 0) - (a.due > 0) || a.name.localeCompare(b.name));
 }
+const shuffled = cards => cards.map(c => [Math.random(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+// What to practise now: what is due, then new ones, both shuffled, so the topics mix.
 function queueFor(cards, n) {
-  return cards.filter(c => c.isDue).concat(cards.filter(isNew)).slice(0, n);
+  return shuffled(cards.filter(c => c.isDue && c.memory)).concat(shuffled(cards.filter(c => !c.memory))).slice(0, n);
 }
 // Practice ahead, when nothing is due or new: the least known first, shuffled within a level.
 function aheadOf(cards, n) {
