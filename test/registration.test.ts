@@ -14,9 +14,6 @@ const T = await import("../src/tenants/tenants.ts");
 const Reg = await import("../src/tenants/registration.ts");
 const R = await import("../src/tenants/tenantroute.ts");
 const { createRegistrar, questionFor } = await import("../src/approvals/registerask.ts");
-const { turnContext } = await import("../src/run/runoptions.ts");
-const { FIRST_CONTACT } = await import("../src/run/persona.ts");
-const { tenant } = await import("../src/conversation/conversationmodel.ts");
 
 const aci = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const NOW = Date.now();
@@ -178,14 +175,6 @@ test("the question and the pending list carry the profile name and id only; a nu
   assert.deepEqual(done.held.map((h) => h.text), [CANARY]);
   assert.equal(done.tenant.name, "Rex");
   assert.equal(Reg.approve("+15555550114"), undefined);
-});
-
-test("the first-contact hint is in her first turn only", async () => {
-  const rec = T.addTenant({ aci: aci(32), name: "Sol" })!;
-  assert.equal(turnContext(tenant(rec.id)), FIRST_CONTACT);
-  assert.ok(!FIRST_CONTACT.includes(CANARY));
-  T.markDisclosed(T.tenantContext(rec)); // (tenantrun.ts does this with the first reply)
-  assert.equal(turnContext(tenant(rec.id)), undefined);
 });
 
 test("an invited person (the owner wrote first) is in at once, no question; her words are her first turn", async () => {

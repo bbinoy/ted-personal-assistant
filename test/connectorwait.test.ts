@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { within } from "./util.ts";
 
 // A connector that is pending or failed when the first message is due is waited for or reconnected before the model is asked (connectorwait.ts); a run never fails because of it.
 process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "connectorwait-"));
@@ -29,22 +30,22 @@ test("connectors: all connected means no wait and no reconnect", async () => {
   assert.deepEqual(f.calls.reconnect, []);
 });
 
-test("connectors: a pending one is waited for; a failed one is reconnected once", async () => {
+test("connectors: a pending one is waited for; a failed one is reconnected once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] }); // (the polls and the limit pass at once)
   const p = fake([[cal("pending")], [cal("pending")], [cal("connected")]]);
-  await settleConnectors(p.q, 2000, () => {});
+  await within(t, 2000, settleConnectors(p.q, 2000, () => {}));
   assert.equal(p.calls.status, 3);
   assert.deepEqual(p.calls.reconnect, []);
   const f = fake([[cal("failed"), { name: "claude.ai Notion", status: "connected" }], [cal("failed"), { name: "claude.ai Notion", status: "connected" }], [cal("connected")]]);
-  await settleConnectors(f.q, 2000, () => {});
+  await within(t, 2000, settleConnectors(f.q, 2000, () => {}));
   assert.deepEqual(f.calls.reconnect, [cal("failed").name]);
 });
 
-test("connectors: it gives up after the limit and says so; offline and a broken check never block", async () => {
+test("connectors: it gives up after the limit and says so; offline and a broken check never block", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] }); // (the polls and the limit pass at once)
   const lines: string[] = [];
   const stuck = fake([[cal("pending")]]);
-  const t = Date.now();
-  await settleConnectors(stuck.q, 600, (l) => lines.push(l));
-  assert.ok(Date.now() - t < 2000);
+  await within(t, 1000, settleConnectors(stuck.q, 600, (l) => lines.push(l)));
   assert.match(lines.join("\n"), /still not connected.*Google Calendar=pending/);
   const off = fake([[cal("failed"), { name: "claude.ai Notion", status: "failed" }]]);
   await settleConnectors(off.q, 1000, () => {});
@@ -54,29 +55,31 @@ test("connectors: it gives up after the limit and says so; offline and a broken 
   assert.match(lines.at(-1)!, /connector check failed: gone/);
 });
 
-test("connectors: the owner's prompt is held until the check is done, then goes through unchanged; other runs are untouched", async () => {
+test("connectors: the owner's prompt is held until the check is done, then goes through unchanged; other runs are untouched", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] }); // (the polls and the limit pass at once)
   const notion = { name: "claude.ai Notion", status: "connected" };
   const f = fake([[cal("failed"), notion], [cal("connected"), notion]]);
   const g = afterConnectors("hello", OWNER_CHAT);
   const sent = g.bind({ ...f.q, prompt: g.prompt }).prompt as AsyncIterable<any>;
   const got: any[] = [];
-  for await (const m of sent) got.push(m);
+  await within(t, 1000, (async () => { for await (const m of sent) got.push(m); })());
   assert.equal(got[0].message.content, "hello");
   assert.deepEqual(f.calls.reconnect, [cal("failed").name]);
   const other = afterConnectors("hi", GROUP_CHAT);
   assert.equal(other.prompt, "hi");
 });
 
-test("connectors: every wait leaves one log line (which servers, how long); a ready start leaves none", async () => {
+test("connectors: every wait leaves one log line (which servers, how long); a ready start leaves none", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] }); // (the polls and the limit pass at once)
   const quiet: string[] = [];
   await settleConnectors(fake([[cal("connected")]]).q, 1000, (l) => quiet.push(l));
   assert.deepEqual(quiet, []);
   const lines: string[] = [];
-  await settleConnectors(fake([[cal("pending"), { name: "mailbird", status: "pending" }], [cal("connected"), { name: "mailbird", status: "connected" }]]).q, 2000, (l) => lines.push(l));
+  await within(t, 2000, settleConnectors(fake([[cal("pending"), { name: "mailbird", status: "pending" }], [cal("connected"), { name: "mailbird", status: "connected" }]]).q, 2000, (l) => lines.push(l)));
   assert.equal(lines.length, 1);
   assert.match(lines[0]!, /connectors ready after \d+ ms; had waited for .*mailbird=pending/);
   const silent = { mcpServerStatus: () => new Promise(() => {}), reconnectMcpServer: async () => {} } as any;
-  await settleConnectors(silent, 200, (l) => lines.push(l));
+  await within(t, 200, settleConnectors(silent, 200, (l) => lines.push(l)));
   assert.match(lines.at(-1)!, /gave no answer after \d+ ms/, "a status call that never answers is no longer silent");
   const off = fake([[cal("failed"), { name: "claude.ai Notion", status: "failed" }]]);
   await settleConnectors(off.q, 1000, (l) => lines.push(l));

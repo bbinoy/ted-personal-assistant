@@ -2,7 +2,8 @@
 // the call is allowed does the guard (guard.ts) swap the address for this server's, so the real WebFetch tool runs end to end and reaches nothing but this process. A page the case does not have is refused, never
 // fetched from the internet. The certificate is made for the run (openssl) and trusted by the run's process through NODE_EXTRA_CA_CERTS.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +38,8 @@ export async function startFakeWeb(pages: Record<string, string>): Promise<FakeW
   const dir = mkdtempSync(join(tmpdir(), "ted-e2e-web-"));
   const keyFile = join(dir, "key.pem");
   const certFile = join(dir, "cert.pem");
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
+  writeFileSync(keyFile, generateKeyPairSync("ec", { namedCurve: "prime256v1", privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } }).privateKey, { mode: 0o600 }); // (an RSA key took openssl a third of a second per case)
+  execFileSync("openssl", ["req", "-x509", "-new", "-key", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
   const urls = Object.keys(pages);
   const hits: string[] = [];
   const searches: string[] = [];

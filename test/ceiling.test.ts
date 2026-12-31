@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { defer, sleep } from "./util.ts";
+import { defer, sleep, within } from "./util.ts";
 import { pausing, RunSlept, RunTimeout, withCeiling, type Ceiling } from "../src/run/ceiling.ts";
 import { prepare, runConversation } from "../src/run/agent.ts";
 import { runAgent } from "../src/run/agentrun.ts";
@@ -174,27 +174,26 @@ test("a run is called off when the Mac sleeps (the signal it took), like a timeo
   assert.ok(aborted, "the query is aborted too");
 });
 
-test("idle: a run with no progress is cut early; a busy one runs on; a pause holds it; a nested run of the same scope keeps its parent alive", async () => {
+test("idle: a run with no progress is cut early; a busy one runs on; a pause holds it; a nested run of the same scope keeps its parent alive", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] }); // (time is moved by hand: nothing really waits)
+  const busy = async (c: Ceiling, times: number) => {
+    for (let i = 0; i < times; i++) (await sleep(20), c.touch());
+  };
+  const idle = (e: unknown) => e instanceof RunTimeout && e.idle && /without progress/.test(e.message);
   // stuck: nothing for 60 ms, the ceiling is far off
-  await assert.rejects(withCeiling(60_000, () => never(), undefined, undefined, 60), (e: unknown) => e instanceof RunTimeout && e.idle && /without progress/.test(e.message));
+  await assert.rejects(within(t, 60, withCeiling(60_000, () => never(), undefined, undefined, 60)), idle);
   // busy: progress every 20 ms for 200 ms
-  assert.equal(await withCeiling(60_000, async (c) => {
-    for (let i = 0; i < 10; i++) (await sleep(20), c.touch());
-    return "done";
-  }, undefined, undefined, 60), "done");
+  assert.equal(await within(t, 200, withCeiling(60_000, async (c) => (await busy(c, 10), "done"), undefined, undefined, 60)), "done");
   // an approval wait longer than the idle time
-  assert.equal(await withCeiling(60_000, async (c) => (await pausing(c, () => sleep(150))(), "ok"), undefined, undefined, 60), "ok");
+  assert.equal(await within(t, 150, withCeiling(60_000, async (c) => (await pausing(c, () => sleep(150))(), "ok"), undefined, undefined, 60)), "ok");
   // a browse run working inside the parent's tool call (same scope): the parent stays alive, also while the nested run waits for an approval
-  assert.equal(await withCeiling(60_000, () => withCeiling(60_000, async (inner) => {
-    for (let i = 0; i < 6; i++) (await sleep(20), inner.touch());
+  assert.equal(await within(t, 270, withCeiling(60_000, () => withCeiling(60_000, async (inner) => {
+    await busy(inner, 6);
     await pausing(inner, () => sleep(150))();
     return "parent";
-  }, "scope-a", undefined, 60), "scope-a", undefined, 60), "parent");
+  }, "scope-a", undefined, 60), "scope-a", undefined, 60)), "parent");
   // a run in another scope does not
-  await assert.rejects(withCeiling(60_000, () => withCeiling(60_000, async (inner) => {
-    for (let i = 0; i < 10; i++) (await sleep(20), inner.touch());
-    return never();
-  }, "scope-b", undefined, 1_000), "scope-c", undefined, 60), (e: unknown) => e instanceof RunTimeout && e.idle);
+  await assert.rejects(within(t, 60, withCeiling(60_000, () => withCeiling(60_000, async (inner) => (await busy(inner, 10), never()), "scope-b", undefined, 1_000), "scope-c", undefined, 60)), idle);
 });
 
 test("settings: RUN_IDLE_MINUTES is 5 by default and validated", () => {

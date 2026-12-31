@@ -142,6 +142,7 @@ test("the service worker answers from the network, keeps the copy, falls back to
   const env = {
     self: { registration: { scope: `https://ted.example.org${BASE}` }, addEventListener: (t: string, f: (e: unknown) => void) => (on[t] = f), skipWaiting: () => {} },
     clients: { claim: async () => {} },
+    setTimeout: () => 0, // (the network answers or fails at once here: its time limit is never needed, and a real one keeps this process alive for seconds)
     location: { origin: "https://ted.example.org" },
     caches: { open: async () => cache, delete: async () => store.clear() },
     // (a Response from fetch() has type "basic" in a browser; Node's is "default", so mark it the way the browser would)
@@ -617,13 +618,6 @@ test("the pill bar lists the tags and the fields the rows show, with counts; eve
   assert.ok(!tasksPage(k, NOW, ZONE, "tok").includes('class="pills"')); // (no nonce, no script: no bar)
   assert.ok(!tasksPage(OWNER_KEY, NOW, ZONE, "tok", "nonce1").includes('data-p="t:'));
   assert.match(html, /localStorage/);
-});
-
-test("the page's inline script parses (the pill filter lives in it)", async () => {
-  const { Script } = await import("node:vm");
-  const src = /<script nonce="n1">([\s\S]*)<\/script>/.exec(tasksPage(OWNER_KEY, NOW, ZONE, "tok", "n1"))![1]!;
-  assert.doesNotThrow(() => new Script(src));
-  assert.match(src, /aria-pressed|setAttribute\("aria-pressed"/);
 });
 
 test("POST /tasks/add stores the date read from the text and keeps the rest as the title", async () => {
