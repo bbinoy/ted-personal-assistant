@@ -1,4 +1,4 @@
-import { activeItems, addedByLooks, closedLately, counts, tagCounts, dueClass, effectiveStatus, isFocus, listItems, slidingItems, type Item } from "./store.ts";
+import { addedByLooks, closedLately, counts, tagCounts, dueClass, effectiveStatus, isFocus, listItems, slidingItems, type Item } from "./store.ts";
 import { addDays, dueLabel, localOf, parseLocal, showInstant, showLocal, todayIn, weekdayOf } from "./when.ts";
 
 // How tasks are SHOWN, always in the conversation's own clock: one item as a compact line (the tool replies and lists), and the phone-sized /tasks answer. Pure over the store's reads.
@@ -23,7 +23,7 @@ export function itemLine(it: Item, now: number, zone: string): string {
   if (it.assignee) parts.push(`for ${it.assignee}`);
   if (it.remindAt !== undefined) parts.push(`remind ${showInstant(it.remindAt, zone, now)}`);
   if (it.repeat) parts.push(`repeats ${it.repeat}`);
-  if (isFocus(it)) parts.push(`focus today${it.focusOn! < todayIn(now, zone) ? ` (pinned ${showLocal(it.focusOn!, todayIn(now, zone))})` : ""}`);
+  if (isFocus(it, todayIn(now, zone))) parts.push("focus today");
   const status = effectiveStatus(it, now);
   if (status === "snoozed" && it.snoozeUntil !== undefined) parts.push(`snoozed until ${showInstant(it.snoozeUntil, zone, now)}`);
   else if (status !== "open") parts.push(status);
@@ -64,11 +64,12 @@ function bucketOf(it: Item, now: number, zone: string): Bucket {
   return parseLocal(it.due)!.date <= addDays(todayIn(now, zone), WEEK) ? "This week" : "Later";
 }
 
-/** THE grouping of open items, shared by the task page and /tasks: Focus today (the pinned items, in the order given, i.e. time order; in no other group), Today (overdue first, then due today), This week (up to 7 days on), Later, No date. */
+/** THE grouping of open items, shared by the task page and /tasks: Focus today (the items marked for today's date in the conversation's zone, in the order given, i.e. time order; in no other group), Today (overdue first, then due today), This week (up to 7 days on), Later, No date. */
 export function groupOpen(open: readonly Item[], now: number, zone: string): Record<Bucket, Item[]> {
   const late = (i: Item): boolean => dueClass(i, now, zone) === "overdue";
+  const day = todayIn(now, zone);
   const out: Record<Bucket, Item[]> = { [FOCUS]: [], Today: [], "This week": [], Later: [], "No date": [] };
-  for (const i of open) out[isFocus(i) ? FOCUS : bucketOf(i, now, zone)].push(i);
+  for (const i of open) out[isFocus(i, day) ? FOCUS : bucketOf(i, now, zone)].push(i);
   out.Today = [...out.Today.filter(late), ...out.Today.filter((i) => !late(i))];
   return out;
 }
@@ -132,7 +133,7 @@ const SLIDING_MOVES = 5;
 const CLOSED_DAYS = 7;
 const CLOSED_MAX = 20;
 
-/** The facts about the list a run gets in its prompt: what is pinned, what looks added in the last day, with where it came from, what was closed in the last week, and the open tasks whose due date or reminder was moved on 5 or more different days (a count, no verdict). "" when there is nothing.
+/** The facts about the list a run gets in its prompt: what looks added in the last day, with where it came from, what was closed in the last week, and the open tasks whose due date or reminder was moved on 5 or more different days (a count, no verdict). "" when there is nothing.
  *  The titles may carry a mail's words, so it is fenced as data by the caller. */
 export function tasksFacts(key: string, now: number, zone: string): string {
   const added = addedByLooks(key, now - ADDED_WINDOW_MS);
@@ -141,8 +142,6 @@ export function tasksFacts(key: string, now: number, zone: string): string {
   const parts: string[] = [];
   const tags = tagsLine(key);
   if (tags) parts.push(tags);
-  const pins = activeItems(key).filter((it) => isFocus(it) && effectiveStatus(it, now) === "open");
-  if (pins.length) parts.push(`Pinned to "Focus today" (a pin stays until somebody takes it out):\n${pins.map((it) => itemLine(it, now, zone)).join("\n")}`);
   if (added.length) parts.push(`Added to the list by looks in the last 24 hours (you or another look did it; the chat log and your own posts show whether it was already mentioned):\n${added.map((it) => `${itemLine(it, now, zone)} | added ${showInstant(it.createdAt, zone, now)}${it.sourceRef ? ` | source ${it.sourceRef}` : ""}`).join("\n")}`);
   if (closed.length) parts.push(`Closed in the last ${CLOSED_DAYS} days, so settled: a mail, note or calendar entry from before the closing that still asks for one of these is out of date; only something newer reopens it:\n${closed.map((c) => `#${c.item.id} ${c.item.title} | ${c.item.status === "dropped" ? "dropped" : "done"} ${showInstant(c.at, zone, now)}${c.item.repeat ? ` (repeats: only this round${c.item.due ? `, next due ${showLocal(c.item.due, todayIn(now, zone))}` : ""})` : ""}`).join("\n")}`);
   if (sliding.length) parts.push(`Open tasks whose due date or reminder was moved on ${SLIDING_MOVES} or more different days, in the person's time zone (load the tasks skill and follow "A task that keeps sliding" before you act on or remind about any of them):\n${sliding.map((s) => `#${s.item.id} ${s.item.title} | moved on ${s.moves} days since ${showLocal(localOf(s.since, zone).date, todayIn(now, zone)).replace(/^\w+ /, "")}`).join("\n")}`);

@@ -37,7 +37,7 @@ function tickOff(s: Scope, id: number): boolean {
   return true;
 }
 
-/** Moves a task by `stepDate`'s rule. Its time stays, its reminder moves by the same days (not into the past, where it would fire at once), and a date after today takes the pin off. */
+/** Moves a task by `stepDate`'s rule. Its time stays, its reminder moves by the same days (not into the past, where it would fire at once), and a date after today drops the focus mark. */
 function moveTask(s: Scope, id: number, dir: Dir): boolean {
   if (!isOpen(s.key, id, s.now!)) return false;
   const it = getItem(s.key, id)!;
@@ -61,7 +61,7 @@ function renameTask(s: Scope, id: number, title: string): boolean {
 /** Pins or unpins a task (the date stays). Nothing is written, and nothing journalled, when it is already as wanted. */
 function focusTask(s: Scope, id: number, on: boolean): boolean {
   if (!isOpen(s.key, id, s.now!)) return false;
-  if (isFocus(getItem(s.key, id)!) === on) return true;
+  if (isFocus(getItem(s.key, id)!, todayIn(s.now!, s.zone)) === on) return true;
   try {
     editItem({ ...s, why: { text: on ? "pinned on the task page" : "unpinned on the task page" } }, id, { focus: on });
   } catch (e) {

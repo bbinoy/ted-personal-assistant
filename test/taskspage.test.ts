@@ -495,7 +495,7 @@ const focusBody = async (port: number, id: number, token: string, on: string) =>
   return { status: r.status, location: r.headers.get("location") };
 };
 const clearFocus = () => {
-  for (const it of S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone())) if (S.isFocus(it)) S.editItem(sc(), it.id, { focus: false });
+  for (const it of S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone())) if (S.isFocus(it, today())) S.editItem(sc(), it.id, { focus: false });
 };
 const journal = () => ledgerEntries(convPaths(convIdOfKey(OWNER_KEY)).messages).filter((m) => m.kind === "journal").map((m) => m.text);
 const rowOf = (html: string, title: string) => new RegExp(`<li[^>]*>(?:(?!</li>).)*${title}(?:(?!</li>).)*</li>`, "s").exec(html)![0];

@@ -75,7 +75,7 @@ function row(it: Item, now: number, zone: string, base: string, token?: string, 
     const to = dir === "earlier" && !((it.due ?? "").slice(0, 10) > today) ? undefined : stepDate(it.due, dir, today); // (with no date or a past one both ways lead to today: one button is enough)
     return `<button name="dir" value="${dir}" title="Move ${dir}" aria-label="Move ${dir}: ${id}"${to ? "" : " disabled"}>${first}<span class="l">${to ? dueLabel(to, today) : "Earlier"}</span>${last}</button>`;
   };
-  const pinned = isFocus(it);
+  const pinned = isFocus(it, today);
   const actions = `${form("step", "move", step("earlier", icon("back"), "") + step("later", "", icon("chev")))}${form("pin", "focus", `<button name="on" value="${pinned ? 0 : 1}" title="${pinned ? "Unpin from focus today" : "Pin to focus today"}" aria-label="${pinned ? "Unpin from" : "Pin to"} focus today: ${id}" aria-pressed="${pinned}">${icon("pin")}<span class="l">Focus</span></button>`)}<button type="button" class="ren" title="Rename" aria-label="Rename: ${id}">${icon("pen")}</button>`;
   return `<li class="${[late ? "late" : "", it.urgent ? "urgent" : ""].filter(Boolean).join(" ")}"${token === undefined ? "" : ` data-id="${it.id}" data-due="${esc(it.due ?? "")}"`}${pillData(own)}>${token === undefined ? "" : form("tick", "done", `<button title="Mark done" aria-label="Mark done: ${id}">${icon("check")}</button>`)}<div class="b"><span class="t">${id}</span><div class="m">${due ? `<span class="d">${esc(due)}</span>` : ""}${tagsOf(own)}</div></div>${token === undefined ? "" : `<button type="button" class="more" aria-expanded="false" aria-label="Actions: ${id}">${icon("dots")}</button><div class="steps">${actions}</div>`}</li>`;
 }
