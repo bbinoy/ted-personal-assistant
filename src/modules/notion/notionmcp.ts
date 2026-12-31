@@ -63,7 +63,7 @@ export const notionHub: NotionHub = new SessionHub((id) => new NotionSession(id)
 
 // What the model reads when her Notion cannot be used. A fixed sentence; the one thing it is told to DO is the reconnect.
 export const RECONNECT_TEXT =
-  "Notion is not connected for her right now: she never connected it, or her permission expired or was withdrawn. Tell her so in your reply and offer to send her a new link: call get_setup_link with purpose \"notion\" and put the link in your reply. Do not try Notion again until she has connected.";
+  "Notion is not connected for her right now: she never connected it, or her permission expired or was withdrawn. Tell her so in your reply and offer to send her the link of her connections page: call get_setup_link and put the link in your reply. Do not try Notion again until she has connected.";
 
 const notionUnavailable = (e: unknown): string => (e instanceof NotionReconnect ? RECONNECT_TEXT : e instanceof UpstreamError ? `Notion is not available for her right now: ${e.message}.` : "Notion is not available for her right now.");
 

@@ -1,6 +1,6 @@
-import { rowsOf, type ToolModule } from "./types.ts";
+import { rowsOf, type ToolModule } from "../types.ts";
 
-// intake (intaketools.ts): a tenant's single-use link to the page where she types a secret herself, and what it stored as names and lengths. Tenant runs only
+// intake (intaketools.ts): the link of a tenant's connections page, and what it stored as names and lengths. Tenant runs only
 // (they are "group" runs), and only while her tool set has it.
 export const intakeModule: ToolModule = {
   name: "intake",

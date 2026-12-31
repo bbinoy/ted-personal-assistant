@@ -6,11 +6,11 @@ import type { Db } from "./db.ts";
 import { instanceDb } from "./instancedb.ts";
 import { settings } from "./settings.ts";
 
-// The secret links of a conversation's web pages ("learn": the cards page, "tasks": the task page), and the PIN of a page that asks for one. A link is 128 random bits and opens ONE page of ONE
+// The secret links of a conversation's web pages ("learn": the cards page, "tasks": the task page, "connect": the connections page), and the PIN of a page that asks for one. A link is 128 random bits and opens ONE page of ONE
 // conversation. The token is kept in the conversation's own database (so the same link can be posted again) and only its sha256 in the instance's, to find the conversation from a token.
 // The PIN is chosen on the page by whoever opens it first and is kept as a salted scrypt hash next to the token. It is never seen by a model. A new link starts over: no PIN, no unlocked device.
 
-export type Page = "learn" | "tasks";
+export type Page = "learn" | "tasks" | "connect";
 
 const hashOf = (token: string): string => createHash("sha256").update(token).digest("hex");
 

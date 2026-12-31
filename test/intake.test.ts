@@ -411,30 +411,23 @@ test("the minted link: a tenant's tool, offered only with INTAKE_BASE_URL, the i
     await (server.instance as { connect(t: unknown): Promise<void> }).connect(b);
     const client = new Client({ name: "t", version: "1" });
     await client.connect(a);
-    const call = async (name: string, purpose: string) => {
+    const call = async (name: string, purpose?: string) => {
       const out = (await client.callTool({ name, arguments: { purpose } })) as { content: { text: string }[]; isError?: boolean };
       return { text: out.content[0]!.text, error: !!out.isError };
     };
-    const made = await call("get_setup_link", "profile");
+    const made = await call("get_setup_link");
     assert.equal(made.error, false);
-    const url = /https:\/\/intake\.example\.test\/i\/([A-Za-z0-9_-]{22})/.exec(made.text);
-    assert.ok(url, made.text);
-    assert.deepEqual(links.peek(url![1]!), { tenant: cy.id, purpose: "profile" });
-    assert.ok(!made.text.includes("//i/"), "no doubled slash");
-    assert.match(readFileSync(links.dir + "/" + readdirSync(links.dir)[0]!, "utf8"), /"purpose":"profile"/);
-    assert.ok(!readdirSync(links.dir).some((f) => f.includes(url![1]!)), "only a hash is kept");
-    assert.equal(links.count(), 1);
-    await call("get_setup_link", "profile");
-    assert.equal(links.count(), 1, "a new link replaces the old one of the same purpose");
-    assert.equal((await call("get_setup_link", "google")).error, true, "a purpose nobody built");
-    assert.equal((await call("get_setup_link", "cvc")).error, true);
-    assert.match((await call("setup_status", "card")).text, /Nothing saved yet|still open/);
+    assert.match(made.text, /https:\/\/intake\.example\.test\/connect\/[A-Za-z0-9_-]{22}\n.*Save a detail, Save a card/, "her connections page, and what is on it (no doubled slash)");
+    assert.equal(links.count(), 0, "no one-time link before she presses a button there");
+    assert.equal((await call("setup_status", "google")).error, true, "a purpose that is not hers");
+    assert.equal((await call("setup_status", "cvc")).error, true, "a purpose nobody built");
+    assert.match((await call("setup_status", "card")).text, /Nothing saved yet/);
     L.recordDone(cy.id, "card", [{ name: "card", chars: 16 }]);
     assert.match((await call("setup_status", "card")).text, /card \(16 characters\)/);
     cfg.baseUrl = undefined;
-    assert.match((await call("get_setup_link", "profile")).text, /not available yet/);
+    assert.match((await call("get_setup_link")).text, /not available yet/);
     held.get(cy.id)!.delete("card");
-    assert.equal((await call("get_setup_link", "card")).error, true, "a revoked purpose is refused at once");
+    assert.equal((await call("setup_status", "card")).error, true, "a revoked purpose is refused at once");
     held.get(cy.id)!.add("card");
     await client.close();
   } finally {

@@ -198,7 +198,7 @@ test("google: a grant Google no longer accepts is recorded, her server stopped, 
     const first = (await client.callTool({ name: "search_gmail_messages", arguments: { query: "in:inbox" } })) as R;
     assert.equal(first.isError, true);
     assert.equal(first.content[0]!.text, GOOGLE_RECONNECT_TEXT);
-    assert.match(first.content[0]!.text, /get_setup_link with purpose "google"/);
+    assert.match(first.content[0]!.text, /call get_setup_link/);
     assert.doesNotMatch(first.content[0]!.text, /invalid_grant|RefreshError/, "the server's words do not reach the model");
     assert.equal(connectionState(who, "google").state, "reconnect", "recorded for the admin's list and the doctor");
     assert.equal(flaggedHub.session(who).running, false, "her server, which held the dead token, is stopped");

@@ -190,7 +190,7 @@ export const googleHub: GoogleHub = new SessionHub((id) => new GoogleSession(id)
 
 // What the model reads when her Google cannot be used. A fixed sentence; the one thing it is told to DO is the reconnect (the same as for Notion, notionmcp.ts).
 export const GOOGLE_RECONNECT_TEXT =
-  'Google is not connected for her right now: she never connected it, or her permission expired or was withdrawn. Tell her so in your reply and offer to send her a new link: call get_setup_link with purpose "google" and put the link in your reply. Do not try Google again until she has connected.';
+  'Google is not connected for her right now: she never connected it, or her permission expired or was withdrawn. Tell her so in your reply and offer to send her the link of her connections page: call get_setup_link and put the link in your reply. Do not try Google again until she has connected.';
 
 const googleUnavailable = (e: unknown): string => (e instanceof GoogleReconnect ? GOOGLE_RECONNECT_TEXT : e instanceof UpstreamError ? `Google is not available for her right now: ${e.message}.` : "Google is not available for her right now.");
 

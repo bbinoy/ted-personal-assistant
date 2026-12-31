@@ -470,6 +470,7 @@ export async function doctor() {
   if (dbOk) {
     await intakeCheck(line);
     await linkedPageCheck(line, "task page", settings.tasksPagePort, "TASKS_PAGE_PORT", "the page opens on this computer only");
+    await linkedPageCheck(line, "connections page", settings.connectPagePort, "CONNECT_PAGE_PORT", "friends cannot connect Google or Notion");
     await linkedPageCheck(line, "cards page", settings.cardsPagePort, "CARDS_PAGE_PORT", "the cards tool says the practice page is not set up");
     tenantCheck(line);
   }
