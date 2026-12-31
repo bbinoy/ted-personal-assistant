@@ -101,11 +101,12 @@ const list = (names: readonly string[]): string => (names.length > 1 ? `${names.
 
 // The intake page (intakeserver.ts): is it configured (INTAKE_BASE_URL, https), is its token write-only (create and update on the items of every kind, no
 // read, list or delete, nothing else), and is the process answering on its loopback port. Off is a valid setup: no setup links are offered.
-// The owner's task page (tasks/taskspage.ts): is it answering on loopback? (Off with TASKS_PAGE_PORT=0.)
+// The task page (modules/tasks/pageserver.ts): is it answering on loopback (off with TASKS_PAGE_PORT=0), and is there a public address for its links (INTAKE_BASE_URL)?
 async function tasksPageCheck(line: Line, port: number = settings.tasksPagePort): Promise<void> {
   if (!port) return line(true, "task page", "off (TASKS_PAGE_PORT=0)");
   const up = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
   line(up ? true : "warn", "task page", up ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port}: restart the agent`);
+  if (!settings.intake.baseUrl) line("warn", "task page link", "INTAKE_BASE_URL is not set: the page opens on this computer only");
 }
 
 // The learning cards' practice page (modules/cards/cardspage.ts): answering on loopback (off with CARDS_PAGE_PORT=0), and a public address for the link (INTAKE_BASE_URL).

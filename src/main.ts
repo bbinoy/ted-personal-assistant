@@ -33,7 +33,7 @@ import { createOutbound } from "./conversation/outbound.ts";
 import { Ledger } from "./modules/browse/payments.ts";
 import { ownerDonePage } from "./conversation/donepage.ts";
 import { startCardsPage } from "./modules/cards/cardspage.ts";
-import { startTasksPage } from "./tasks/taskspage.ts";
+import { startTasksPage } from "./modules/tasks/pageserver.ts";
 import { applyCredentialMode, mask, settings, signalIdentity } from "./core/settings.ts";
 import { checkHideSettings } from "./modules/index.ts";
 import { createVoiceLanguage } from "./conversation/lang.ts";
@@ -213,7 +213,7 @@ messenger.onDeletion((d) => {
 // The mail provider's own start-up (its module, src/modules): Mailbird's connection (the approval of any send shows the draft read back from it), or the Gmail connector's read-backs for the same approval.
 // MAIL_PROVIDER=none: no mail client is made at all, so there is no proposer either.
 if (settings.mail) mailRuntime()?.start();
-if (settings.tasksPagePort) startTasksPage(settings.tasksPagePort, ownerDonePage(settings.mail ? mailRuntime()?.restore : undefined)); // the owner's task list and what was done (with undo) as pages on 127.0.0.1 (docs/SETUP.md "The task page")
+if (settings.tasksPagePort) startTasksPage(settings.tasksPagePort, ownerDonePage(settings.mail ? mailRuntime()?.restore : undefined)); // every conversation's task list as a page on 127.0.0.1, behind the tunnel at /tasks, each under its own link and PIN; the owner's also what was done, with undo (docs/SETUP.md "The task page")
 if (settings.cardsPagePort) startCardsPage(settings.cardsPagePort); // the learning cards' practice page on 127.0.0.1, behind the tunnel at /learn (docs/SETUP.md "The learning cards page")
 
 // A 👍 / 👎 on the pending approval message answers it (the pipeline checks); any other reaction of the

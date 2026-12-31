@@ -4,14 +4,18 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
 
-// The owner's task page (src/tasks/taskspage.ts): the due buckets in the owner's clock, escaping, the routes and methods, and that only the owner's list is ever read.
+// The task page (src/tasks/taskspage.ts) and its server (src/modules/tasks/pageserver.ts), on the owner's list: the due buckets in the owner's clock, escaping, the routes, methods and actions. Links, PINs and the other
+// conversations are in test/taskspagelock.test.ts.
 process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "taskspage-test-"));
 
 const S = await import("../src/tasks/store.ts");
-const { tasksPage, tasksPageServer } = await import("../src/tasks/taskspage.ts");
+const { tasksPage } = await import("../src/tasks/taskspage.ts");
 const { OWNER_KEY } = await import("../src/core/ownerkey.ts");
+const { listening, unlocked } = await import("./pagehelp.ts");
+const { base: BASE, cookie: COOKIE } = await unlocked("owner");
+/** A GET of the page by the unlocked device; `path` is under the page's link. */
+const get = (port: number, path = "", init: RequestInit = {}) => fetch(`http://127.0.0.1:${port}${BASE}${path}`, { headers: { cookie: COOKIE }, ...init });
 
 const ZONE = "Pacific/Auckland"; // NZDT (UTC+13) in October 2026
 const NOW = Date.parse("2026-10-22T11:00:00Z"); // Fri 23 Oct 00:00 in Auckland, Thu 22 Oct in UTC
@@ -58,8 +62,8 @@ test("a title is escaped and nothing is loaded from outside", () => {
   const html = tasksPage(OWNER_KEY, NOW, ZONE);
   assert.ok(!html.includes("<script>"));
   assert.ok(html.includes("&#60;script&#62;"));
-  const own = [' href="/favicon.svg"', ' href="/done"', ' href="/tasks.webmanifest"', ' href="/icon-192.png"'];
-  assert.ok(!/(src|href)=/.test(own.reduce((h, x) => h.replace(x, ""), html))); // (the page's own icon, its app manifest and the link to the other page are the only links)
+  const own = [' href="/favicon.svg"', ' href="/manifest.webmanifest"', ' href="/icon-192.png"'];
+  assert.ok(!/(src|href)=/.test(own.reduce((h, x) => h.replace(x, ""), html))); // (the page's own icon and its app manifest are the only links)
   assert.ok(html.includes('<link rel="icon" href="/favicon.svg" type="image/svg+xml">'));
   assert.ok(!html.includes('name="token"')); // (no token, no buttons)
 });
@@ -68,140 +72,111 @@ test("only the owner's list is read", () => {
   assert.ok(!tasksPage(OWNER_KEY, NOW, ZONE).includes("Secret friend task"));
 });
 
-test("only loopback and tailnet host names are served (DNS rebinding)", async () => {
-  const server = tasksPageServer(() => "<p>page</p>");
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const port = (server.address() as AddressInfo).port;
-  const status = (host: string) =>
-    new Promise<number>((ok, bad) => {
-      const req = httpRequest({ host: "127.0.0.1", port, path: "/tasks", headers: { host } }, (res) => (res.resume(), ok(res.statusCode!)));
-      req.on("error", bad).end();
-    });
-  try {
-    assert.equal(await status("evil.example"), 421);
-    assert.equal(await status(`evil.example:${port}`), 421);
-    assert.equal(await status("127.0.0.1:1"), 421);
-    assert.equal(await status(`127.0.0.1:${port}`), 200);
-    assert.equal(await status(`localhost:${port}`), 200);
-    assert.equal(await status("localhost"), 200);
-    assert.equal(await status("x.y.ts.net"), 200);
-    assert.equal(await status("x.y.ts.net:9443"), 200);
-    assert.equal(await status("ts.net.evil.example"), 421);
-    const icon = await new Promise<number>((ok, bad) => {
-      const req = httpRequest({ host: "127.0.0.1", port, path: "/favicon.svg", headers: { host: "evil.example" } }, (res) => (res.resume(), ok(res.statusCode!)));
-      req.on("error", bad).end();
-    });
-    assert.equal(icon, 421); // (the icon is behind the same Host check)
-  } finally {
-    server.close();
-  }
-});
-
 test("routes, methods and headers", async () => {
-  const server = tasksPageServer(() => "<p>page</p>");
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { port, close } = await listening();
   try {
-    const page = await fetch(`${base}/tasks`);
+    const page = await get(port);
     assert.equal(page.status, 200);
-    assert.equal(await page.text(), "<p>page</p>");
+    assert.match(await page.text(), /<h1>Tasks/);
     assert.equal(page.headers.get("cache-control"), "no-store");
     assert.equal(page.headers.get("referrer-policy"), "same-origin");
     assert.equal(page.headers.get("x-content-type-options"), "nosniff");
     assert.match(page.headers.get("content-security-policy")!, /^default-src 'none'/);
-    assert.equal((await fetch(`${base}/healthz`)).status, 200);
-    assert.equal((await fetch(`${base}/`)).status, 404);
-    assert.equal((await fetch(`${base}/tasks/1`)).status, 404);
-    assert.equal((await fetch(`${base}/tasks`, { method: "POST", body: "x" })).status, 405);
-    assert.equal((await fetch(`${base}/tasks`, { method: "HEAD" })).status, 200);
     assert.match(page.headers.get("content-security-policy")!, /form-action 'self'/);
     assert.match(page.headers.get("content-security-policy")!, /img-src 'self'/);
-    for (const p of ["/favicon.svg", "/favicon.ico"]) {
-      const icon = await fetch(`${base}${p}`);
-      assert.equal(icon.status, 200);
-      assert.match(icon.headers.get("content-type")!, /^image\/svg\+xml/);
-      assert.match(icon.headers.get("cache-control")!, /max-age/);
-      assert.match(await icon.text(), /^<svg /);
-    }
+    assert.equal((await get(port, "/")).status, 200);
+    assert.equal((await get(port, "/1")).status, 404);
+    assert.equal((await get(port, "", { method: "POST", body: "x" })).status, 405);
+    assert.equal((await get(port, "", { method: "HEAD" })).status, 200);
+    for (const p of ["/", "/tasks", "/tasks/token", "/done", "/sw.js"]) assert.equal((await fetch(`http://127.0.0.1:${port}${p}`)).status, 404, p); // (nothing without a link)
+    assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status, 200);
+    const icon = await get(port, "/favicon.svg");
+    assert.equal(icon.status, 200);
+    assert.match(icon.headers.get("content-type")!, /^image\/svg\+xml/);
+    assert.match(await icon.text(), /^<svg /);
   } finally {
-    server.close();
+    close();
   }
 });
 
-test("app: the page installs as an app, and its service worker keeps the last copy for when the computer is off", async () => {
-  const html = tasksPage(OWNER_KEY, NOW, ZONE, "t", "n0nce0n0nce0n0nce0");
-  assert.ok(html.includes('<link rel="manifest" href="/tasks.webmanifest">'));
+test("app: each link installs as its own app, and its service worker keeps the last copy for when the computer is off", async () => {
+  const html = tasksPage(OWNER_KEY, NOW, ZONE, "t", "n0nce0n0nce0n0nce0", BASE);
+  assert.ok(html.includes(`<link rel="manifest" href="${BASE}/manifest.webmanifest">`));
   assert.ok(html.includes(`data-at="${NOW}"`));
-  assert.ok(html.includes('navigator.serviceWorker.register("/sw.js")'));
-  const server = tasksPageServer(() => "<p>page</p>");
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  assert.ok(html.includes(`<body data-base="${BASE}">`));
+  assert.ok(html.includes('navigator.serviceWorker.register(B+"/sw.js",{scope:B})'));
+  const { port, close } = await listening();
   try {
-    const page = await fetch(`${base}/tasks`);
-    assert.match(page.headers.get("content-security-policy")!, /manifest-src 'self'/);
-    const m = await fetch(`${base}/tasks.webmanifest`);
+    assert.match((await get(port)).headers.get("content-security-policy")!, /manifest-src 'self'/);
+    const m = await get(port, "/manifest.webmanifest", { headers: {} }); // (a browser asks for it without the cookie)
     assert.match(m.headers.get("content-type")!, /^application\/manifest\+json/);
     const man = await m.json();
-    assert.equal(man.start_url, "/tasks");
-    assert.equal(man.display, "standalone");
+    assert.deepEqual([man.id, man.start_url, man.scope, man.display], [BASE, BASE, BASE, "standalone"]);
     for (const i of man.icons) {
-      const r = await fetch(`${base}${i.src}`);
+      const r = await fetch(`http://127.0.0.1:${port}${i.src}`);
       assert.equal(r.status, 200, i.src);
       assert.equal(r.headers.get("content-type"), "image/png");
       assert.deepEqual([...new Uint8Array(await r.arrayBuffer()).slice(1, 4)], [0x50, 0x4e, 0x47]); // "PNG"
     }
-    const sw = await fetch(`${base}/sw.js`);
+    const sw = await get(port, "/sw.js");
     assert.equal(sw.status, 200);
     assert.match(sw.headers.get("content-type")!, /^text\/javascript/);
+    assert.equal(sw.headers.get("service-worker-allowed"), BASE);
     assert.equal(sw.headers.get("content-security-policy"), "default-src 'none'; connect-src 'self'");
     const src = await sw.text();
     new Function(src); // (parses)
     assert.match(src, /r\.method!=="GET"/); // (a POST is never answered from the cache)
   } finally {
-    server.close();
+    close();
   }
 });
 
-test("the service worker answers from the network, keeps the copy, and falls back to it when the network fails", async () => {
-  const server = tasksPageServer(() => "<p>page</p>");
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const src = await (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/sw.js`)).text();
-  server.close();
+test("the service worker answers from the network, keeps the copy, falls back to it when the network fails, and deletes it when the page is locked or its link replaced", async () => {
+  const { port, close } = await listening();
+  const src = await (await get(port, "/sw.js")).text();
+  close();
   const store = new Map<string, Response>();
   const on: Record<string, (e: unknown) => void> = {};
-  let up = true;
+  let status = 200; // 0: no network
   const cache = { put: async (k: string, r: Response) => void store.set(k, r), match: async (k: string) => store.get(k)?.clone() };
   const env = {
-    self: { addEventListener: (t: string, f: (e: unknown) => void) => (on[t] = f), skipWaiting: () => {} },
+    self: { registration: { scope: `https://ted.example.org${BASE}` }, addEventListener: (t: string, f: (e: unknown) => void) => (on[t] = f), skipWaiting: () => {} },
     clients: { claim: async () => {} },
-    location: { origin: "https://ted.example.ts.net" },
-    caches: { open: async () => cache, match: cache.match },
+    location: { origin: "https://ted.example.org" },
+    caches: { open: async () => cache, delete: async () => store.clear() },
     // (a Response from fetch() has type "basic" in a browser; Node's is "default", so mark it the way the browser would)
-    fetch: async () => (up ? Object.defineProperty(new Response("fresh", { status: 200 }), "type", { value: "basic" }) : Promise.reject(new TypeError("offline"))),
+    fetch: async () => (status ? Object.defineProperty(new Response(status === 200 ? "fresh" : `answer ${status}`, { status }), "type", { value: "basic" }) : Promise.reject(new TypeError("offline"))),
   };
   new Function(...Object.keys(env), src)(...Object.values(env));
-  const get = async (path: string, method = "GET"): Promise<string | undefined> => {
+  const ask = async (path: string, method = "GET"): Promise<string | undefined> => {
     let answer: Promise<Response> | undefined;
-    on.fetch!({ request: { method, url: `https://ted.example.ts.net${path}` }, respondWith: (p: Promise<Response>) => (answer = p), waitUntil: () => {} });
+    on.fetch!({ request: { method, url: `https://ted.example.org${path}` }, respondWith: (p: Promise<Response>) => (answer = p), waitUntil: () => {} });
     return answer && (await answer).text();
   };
-  assert.equal(await get("/tasks"), "fresh");
-  await new Promise((ok) => setTimeout(ok, 0));
-  assert.ok(store.has("/tasks"));
-  up = false;
-  assert.equal(await get("/tasks"), "fresh"); // (the kept copy)
-  assert.equal(await get("/tasks/1/done", "POST"), undefined); // (not handled: goes to the network)
-  assert.equal(await get("/elsewhere"), undefined);
+  assert.equal(await ask(BASE), "fresh");
+  assert.ok(store.has(BASE));
+  for (status of [0, 503, 429]) assert.equal(await ask(BASE), "fresh"); // (away: the kept copy)
+  assert.equal(await ask(`${BASE}/1/done`, "POST"), undefined); // (not handled: goes to the network)
+  assert.equal(await ask(`${BASE}/token`), undefined); // (never kept)
+  assert.equal(await ask("/elsewhere"), undefined);
+  for (const shut of [401, 404]) {
+    status = 200;
+    await ask(BASE);
+    status = shut;
+    assert.equal(await ask(BASE), `answer ${shut}`);
+    assert.equal(store.size, 0, "nothing left to read on the device");
+  }
 });
 
 // The tick-off: POST /tasks/<id>/done.
-const post = (port: number, path: string, o: { host?: string; origin?: string | null; token?: string | null; type?: string; body?: string } = {}) =>
+const post = (port: number, path: string, o: { host?: string; origin?: string | null; cookie?: string | null; token?: string | null; type?: string; body?: string } = {}) =>
   new Promise<{ status: number; location?: string; body: string }>((ok, bad) => {
     const host = o.host ?? `127.0.0.1:${port}`;
     const body = o.body ?? (o.token === null ? "" : `token=${o.token}`);
     const headers: Record<string, string> = { host, "content-type": o.type ?? "application/x-www-form-urlencoded", "content-length": String(Buffer.byteLength(body)) };
+    if (o.cookie !== null) headers.cookie = o.cookie ?? COOKIE;
     if (o.origin !== null) headers.origin = o.origin ?? `http://${host}`;
-    const req = httpRequest({ host: "127.0.0.1", port, path, method: "POST", headers }, (res) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path: BASE + path, method: "POST", headers }, (res) => {
       let b = "";
       res.on("data", (c) => (b += c)).on("end", () => ok({ status: res.statusCode!, location: res.headers.location, body: b }));
     });
@@ -209,14 +184,11 @@ const post = (port: number, path: string, o: { host?: string; origin?: string | 
   });
 
 async function withServer(fn: (port: number, token: string) => Promise<void>): Promise<void> {
-  const server = tasksPageServer();
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const port = (server.address() as AddressInfo).port;
+  const { port, close } = await listening({ perIpPerMinute: 10_000, perTokenPerMinute: 10_000 });
   try {
-    const html = await (await fetch(`http://127.0.0.1:${port}/tasks`)).text();
-    await fn(port, /name="token" value="([0-9a-f]+)"/.exec(html)?.[1] ?? "");
+    await fn(port, /name="token" value="([0-9a-f]+)"/.exec(await (await get(port)).text())?.[1] ?? "");
   } finally {
-    server.close();
+    close();
   }
 }
 const statusOf = (key: string, id: number) => S.getItem(key, id)?.status;
@@ -225,14 +197,11 @@ test("a tick with the token and the page's own origin completes the task and goe
   const id = add(OWNER_KEY, "Water plants", { due: "2026-10-22" }).item.id;
   await withServer(async (port, token) => {
     assert.ok(token.length >= 32);
-    const r = await post(port, `/tasks/${id}/done`, { token });
+    const r = await post(port, `/${id}/done`, { token });
     assert.equal(r.status, 303);
-    assert.equal(r.location, "/tasks");
+    assert.equal(r.location, BASE);
     assert.equal(statusOf(OWNER_KEY, id), "done");
-    assert.equal((await post(port, `/tasks/${id}/done`, { token, host: `localhost:${port}` })).status, 404); // (already done: not open any more)
-    const t = add(OWNER_KEY, "Sort mail").item.id;
-    assert.equal((await post(port, `/tasks/${t}/done`, { token, host: "x.y.ts.net:9443", origin: "https://x.y.ts.net:9443" })).status, 303);
-    assert.equal(statusOf(OWNER_KEY, t), "done");
+    assert.equal((await post(port, `/${id}/done`, { token, host: `localhost:${port}` })).status, 404); // (already done: not open any more)
   });
 });
 
@@ -240,28 +209,18 @@ test("a tick without the right token or origin is refused, the same way, and cha
   const id = add(OWNER_KEY, "Feed cat").item.id;
   await withServer(async (port, token) => {
     const bad = [
-      await post(port, `/tasks/${id}/done`, { token: null }),
-      await post(port, `/tasks/${id}/done`, { token: "0".repeat(token.length) }),
-      await post(port, `/tasks/${id}/done`, { token: token.slice(1) }),
-      await post(port, `/tasks/${id}/done`, { token, origin: null }),
-      await post(port, `/tasks/${id}/done`, { token, origin: "null" }), // (what a browser sends under no-referrer)
-      await post(port, `/tasks/${id}/done`, { token, origin: "http://evil.example" }),
-      await post(port, `/tasks/${id}/done`, { token, origin: `http://127.0.0.1:${port + 1}` }),
-      await post(port, `/tasks/${id}/done`, { token, origin: `https://127.0.0.1:${port}` }),
-      await post(port, `/tasks/${id}/done`, { token, host: "x.y.ts.net", origin: "https://other.y.ts.net" }),
+      await post(port, `/${id}/done`, { token: null }),
+      await post(port, `/${id}/done`, { token: "0".repeat(token.length) }),
+      await post(port, `/${id}/done`, { token: token.slice(1) }),
+      await post(port, `/${id}/done`, { token, origin: null }),
+      await post(port, `/${id}/done`, { token, origin: "null" }), // (what a browser sends under no-referrer)
+      await post(port, `/${id}/done`, { token, origin: "http://evil.example" }),
+      await post(port, `/${id}/done`, { token, origin: `https://127.0.0.1:${port}` }),
     ];
     for (const r of bad) assert.deepEqual([r.status, r.body], [403, "forbidden"]);
     assert.equal(statusOf(OWNER_KEY, id), "open");
-    assert.equal((await post(port, `/tasks/${id}/done`, { token, type: "text/plain" })).status, 415);
-    assert.equal((await post(port, `/tasks/${id}/done`, { token, body: `token=${token}&x=${"a".repeat(5000)}` })).status, 413);
-    assert.equal(statusOf(OWNER_KEY, id), "open");
-  });
-});
-
-test("a tick from a foreign Host is misdirected", async () => {
-  const id = add(OWNER_KEY, "Post letter").item.id;
-  await withServer(async (port, token) => {
-    assert.equal((await post(port, `/tasks/${id}/done`, { token, host: "evil.example", origin: "http://evil.example" })).status, 421);
+    assert.equal((await post(port, `/${id}/done`, { token, type: "text/plain" })).status, 415);
+    assert.equal((await post(port, `/${id}/done`, { token, body: `token=${token}&x=${"a".repeat(5000)}` })).status, 413);
     assert.equal(statusOf(OWNER_KEY, id), "open");
   });
 });
@@ -272,12 +231,12 @@ test("another conversation's task is refused, and a GET changes nothing", async 
   const mine = add(OWNER_KEY, "Own errand").item.id;
   assert.ok(other > mine);
   await withServer(async (port, token) => {
-    assert.equal((await post(port, `/tasks/${other}/done`, { token })).status, 404);
+    assert.equal((await post(port, `/${other}/done`, { token })).status, 404);
     assert.equal(statusOf("a-friends-or-group-key", other), "open");
-    assert.equal((await post(port, "/tasks/abc/done", { token })).status, 405);
-    assert.equal((await post(port, "/tasks", { token })).status, 405);
-    assert.equal((await fetch(`http://127.0.0.1:${port}/tasks/${mine}/done`)).status, 404);
-    assert.equal((await fetch(`http://127.0.0.1:${port}/tasks`, { method: "DELETE" })).status, 405);
+    assert.equal((await post(port, "/abc/done", { token })).status, 405);
+    assert.equal((await post(port, "", { token })).status, 405);
+    assert.equal((await get(port, `/${mine}/done`)).status, 404);
+    assert.equal((await get(port, "", { method: "DELETE" })).status, 405);
     assert.equal(statusOf(OWNER_KEY, mine), "open");
   });
 });
@@ -285,7 +244,7 @@ test("another conversation's task is refused, and a GET changes nothing", async 
 test("a repeating task moves to its next due, like the tool", async () => {
   const id = add(OWNER_KEY, "Stretch", { due: "2026-10-22", repeat: "every day" }).item.id;
   await withServer(async (port, token) => {
-    assert.equal((await post(port, `/tasks/${id}/done`, { token })).status, 303);
+    assert.equal((await post(port, `/${id}/done`, { token })).status, 303);
     const it = S.getItem(OWNER_KEY, id)!;
     assert.equal(it.status, "open");
     assert.ok(it.due! > "2026-10-22" && it.doneAt !== undefined);
@@ -293,15 +252,13 @@ test("a repeating task moves to its next due, like the tool", async () => {
 });
 
 test("the page's one script runs only with the response's nonce, and the CSP has no unsafe-inline for scripts", async () => {
-  const get = async (port: number) => {
-    const r = await fetch(`http://127.0.0.1:${port}/tasks`);
+  const load = async (port: number) => {
+    const r = await get(port);
     return { csp: r.headers.get("content-security-policy")!, html: await r.text() };
   };
-  const server = tasksPageServer();
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const { port, close } = await listening();
   try {
-    const port = (server.address() as AddressInfo).port;
-    const [a, b] = [await get(port), await get(port)];
+    const [a, b] = [await load(port), await load(port)];
     const nonce = (x: { csp: string }) => /script-src 'nonce-([A-Za-z0-9+/=]{16,})'(;|$)/.exec(x.csp)?.[1];
     assert.ok(nonce(a) && nonce(b) && nonce(a) !== nonce(b)); // (new for every response)
     for (const x of [a, b]) {
@@ -315,7 +272,7 @@ test("the page's one script runs only with the response's nonce, and the CSP has
       assert.ok(!/<meta http-equiv="refresh"/.test(x.html.replace(/<noscript>.*?<\/noscript>/s, "")));
     }
   } finally {
-    server.close();
+    close();
   }
 });
 
@@ -323,7 +280,7 @@ test("the script posts the tick from the page (same token, same origin) and keep
   const html = tasksPage(OWNER_KEY, NOW, ZONE, "tok", "N0NCE");
   assert.ok(html.includes('<script nonce="N0NCE">'));
   assert.ok(html.includes('class="tick" method="post"')); // (without script the form posts as before)
-  assert.match(html, /act\(new URL\(f\.action\)\.pathname/); // (every form goes through the queue)
+  assert.match(html, /act\(new URL\(f\.action\)\.pathname\.slice/); // (every form goes through the queue)
   assert.match(html, /sessionStorage/);
   assert.doesNotThrow(() => new Function(/<script nonce="N0NCE">(.*)<\/script>/s.exec(html)![1]!)); // (it at least parses)
   assert.match(html, /d\.open=v\.o\[k\(d\)\]/);
@@ -394,7 +351,7 @@ const sc = (now = Date.now()) => ({ key: OWNER_KEY, zone: systemZone(), by: "own
 const addNow = (title: string, o: Partial<import("../src/tasks/store.ts").NewItem> = {}) => S.addItem(sc(), { kind: "task", title, ...o }).item.id;
 const dueOf = (id: number) => S.getItem(OWNER_KEY, id)!.due;
 const moveBody = async (port: number, id: number, token: string, dir: string) => {
-  const r = await fetch(`http://127.0.0.1:${port}/tasks/${id}/move`, { method: "POST", redirect: "manual", headers: { origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded" }, body: `token=${token}&dir=${dir}` });
+  const r = await get(port, `/${id}/move`, { method: "POST", redirect: "manual", headers: { cookie: COOKIE, origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded" }, body: `token=${token}&dir=${dir}` });
   return { status: r.status, location: r.headers.get("location"), text: await r.text() };
 };
 
@@ -406,7 +363,7 @@ test("a move changes only the date, keeps the time, and today is the earliest", 
   const todayId = addNow("Standup", { due: t });
   await withServer(async (port, token) => {
     let r = await moveBody(port, timed, token, "later");
-    assert.deepEqual([r.status, r.location], [303, "/tasks"]);
+    assert.deepEqual([r.status, r.location], [303, BASE]);
     assert.equal(dueOf(timed), `${addDays(t, 4)}T14:30`);
     assert.equal(S.getItem(OWNER_KEY, timed)!.dueZone, systemZone());
     r = await moveBody(port, timed, token, "earlier");
@@ -432,7 +389,7 @@ test("a move needs the token and the page's origin, and only touches the owner's
   let other = 0;
   for (let i = 0; i < 60; i++) other = add("another-key", `Other errand ${i}`, { due: addDays(today(), 2) }).item.id;
   await withServer(async (port, token) => {
-    const url = `/tasks/${id}/move`;
+    const url = `/${id}/move`;
     const zeros = "0".repeat(token.length);
     for (const r of [await post(port, url, { token: null, body: "dir=later" }), await post(port, url, { body: `token=${zeros}&dir=later` }), await post(port, url, { origin: "http://evil.example", body: `token=${token}&dir=later` }), await post(port, url, { origin: null, body: `token=${token}&dir=later` })])
       assert.deepEqual([r.status, r.body], [403, "forbidden"]);
@@ -518,7 +475,7 @@ test("the buttons are on open rows with the title in their label, off done rows,
 
 // The pin button: POST /tasks/<id>/focus.
 const focusBody = async (port: number, id: number, token: string, on: string) => {
-  const r = await fetch(`http://127.0.0.1:${port}/tasks/${id}/focus`, { method: "POST", redirect: "manual", headers: { origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded" }, body: `token=${token}&on=${on}` });
+  const r = await get(port, `/${id}/focus`, { method: "POST", redirect: "manual", headers: { cookie: COOKIE, origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded" }, body: `token=${token}&on=${on}` });
   return { status: r.status, location: r.headers.get("location") };
 };
 const clearFocus = () => {
@@ -535,11 +492,11 @@ test("a pin puts the task in Focus today and an unpin takes it out, with the dat
   await withServer(async (port, token) => {
     for (const id of [later, late, loose]) {
       const was = dueOf(id);
-      assert.deepEqual(await focusBody(port, id, token, "1"), { status: 303, location: "/tasks" });
+      assert.deepEqual(await focusBody(port, id, token, "1"), { status: 303, location: BASE });
       assert.equal(S.getItem(OWNER_KEY, id)!.focusOn, today());
       assert.equal(dueOf(id), was);
     }
-    const html = await (await fetch(`http://127.0.0.1:${port}/tasks`)).text();
+    const html = await (await get(port)).text();
     const focus = /<details open class="focus">.*?<\/details>/s.exec(html)![0];
     for (const t of ["Pin next week", "Pin overdue", "Pin dateless"]) {
       assert.ok(focus.includes(t), t);
@@ -547,7 +504,7 @@ test("a pin puts the task in Focus today and an unpin takes it out, with the dat
     }
     await focusBody(port, later, token, "1"); // (a stale page tapped twice: nothing more)
     assert.equal(journal().filter((l) => l.includes("'Pin next week'") && l.includes("pinned on the task page")).length, 1);
-    assert.deepEqual(await focusBody(port, later, token, "0"), { status: 303, location: "/tasks" });
+    assert.deepEqual(await focusBody(port, later, token, "0"), { status: 303, location: BASE });
     assert.equal(S.getItem(OWNER_KEY, later)!.focusOn, undefined);
     assert.equal(dueOf(later), addDays(today(), 7));
     const before = journal().length;
@@ -565,7 +522,7 @@ test("a pin needs the token and the page's origin, and only touches the owner's 
   S.completeItem(sc(), done);
   const other = add("another-key", "Other pin").item.id;
   await withServer(async (port, token) => {
-    const url = `/tasks/${id}/focus`;
+    const url = `/${id}/focus`;
     for (const r of [await post(port, url, { token: null, body: "on=1" }), await post(port, url, { body: `token=${"0".repeat(token.length)}&on=1` }), await post(port, url, { origin: "http://evil.example", body: `token=${token}&on=1` }), await post(port, url, { origin: null, body: `token=${token}&on=1` })])
       assert.deepEqual([r.status, r.body], [403, "forbidden"]);
     assert.equal(S.getItem(OWNER_KEY, id)!.focusOn, undefined);
@@ -593,30 +550,21 @@ test("the command palette is served with the script, and its add goes through a 
   assert.match(html, /if\(C\.hidden\)openC\(\);else close\(\)/);
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="cmdk"`));
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="plus"`));
-  const added: (string | undefined)[][] = [];
-  const server = tasksPageServer(undefined, undefined, undefined, undefined, undefined, (t, d) => void added.push([t, d]));
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const port = (server.address() as AddressInfo).port;
-  try {
-    const token = /name="token" value="([0-9a-f]+)"/.exec(await (await fetch(`http://127.0.0.1:${port}/tasks`)).text())?.[1] ?? "";
-    assert.equal((await post(port, "/tasks/add", { body: `token=${"0".repeat(token.length)}&title=Nope` })).status, 403);
-    assert.equal((await post(port, "/tasks/add", { origin: "http://evil.example", body: `token=${token}&title=Nope` })).status, 403);
-    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=%20` })).status, 400);
-    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=Buy+stamps` })).status, 303);
-    assert.deepEqual(added, [["Buy stamps", undefined]]);
-    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=Fix+bike+tomorrow+at+3pm` })).status, 303);
-    const tomorrow = addDays(todayIn(Date.now(), systemZone()), 1);
-    assert.deepEqual(added[1], ["Fix bike", `${tomorrow}T15:00`]);
-  } finally {
-    server.close();
-  }
+  const titled = (t: string) => S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).filter((i) => i.title === t).length;
+  await withServer(async (port, token) => {
+    assert.equal((await post(port, "/add", { body: `token=${"0".repeat(token.length)}&title=Nope` })).status, 403);
+    assert.equal((await post(port, "/add", { origin: "http://evil.example", body: `token=${token}&title=Nope` })).status, 403);
+    assert.equal((await post(port, "/add", { body: `token=${token}&title=%20` })).status, 400);
+    assert.equal((await post(port, "/add", { body: `token=${token}&title=Buy+stamps` })).status, 303);
+    assert.deepEqual([titled("Nope"), titled("Buy stamps")], [0, 1]);
+  });
 });
 
 test("no token, no pin button; the script saves the page state before a pin", () => {
   addNow("Bare pin");
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone()).includes("/focus"));
   const html = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok", "N");
-  assert.match(html, /class="pin" method="post" action="\/tasks\/\d+\/focus"/);
+  assert.match(html, /class="pin" method="post" action="\/\d+\/focus"/);
   assert.doesNotThrow(() => new Function(/<script nonce="N">(.*)<\/script>/s.exec(html)![1]!));
 });
 
@@ -664,7 +612,7 @@ test("the page's inline script parses (the pill filter lives in it)", async () =
 
 test("POST /tasks/add stores the date read from the text and keeps the rest as the title", async () => {
   await withServer(async (port, token) => {
-    assert.equal((await post(port, "/tasks/add", { body: `token=${token}&title=Fix+bike+tomorrow+at+3pm` })).status, 303);
+    assert.equal((await post(port, "/add", { body: `token=${token}&title=Fix+bike+tomorrow+at+3pm` })).status, 303);
     const tomorrow = addDays(todayIn(Date.now(), systemZone()), 1);
     const it = S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).find((i) => i.title === "Fix bike");
     assert.equal(it?.due, `${tomorrow}T15:00`);
@@ -677,19 +625,13 @@ test("a double click edits an open task's title in place: only open rows carry a
   assert.match(html, new RegExp(`<li[^>]* data-id="${id}"`));
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone()).includes("data-id="), "no token, no editing");
   assert.match(html, /addEventListener\("dblclick"/);
-  const server = tasksPageServer();
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const port = (server.address() as AddressInfo).port;
-  try {
-    const token = /name="token" value="([0-9a-f]+)"/.exec(await (await fetch(`http://127.0.0.1:${port}/tasks`)).text())?.[1] ?? "";
-    assert.equal((await post(port, `/tasks/${id}/edit`, { body: `token=${"0".repeat(token.length)}&title=Nope` })).status, 403);
-    assert.equal((await post(port, `/tasks/${id}/edit`, { body: `token=${token}&title=%20` })).status, 400);
-    assert.equal((await post(port, `/tasks/999999/edit`, { body: `token=${token}&title=Nope` })).status, 404);
-    assert.equal((await post(port, `/tasks/${id}/edit`, { body: `token=${token}&title=Fix+bike` })).status, 303);
+  await withServer(async (port, token) => {
+    assert.equal((await post(port, `/${id}/edit`, { body: `token=${"0".repeat(token.length)}&title=Nope` })).status, 403);
+    assert.equal((await post(port, `/${id}/edit`, { body: `token=${token}&title=%20` })).status, 400);
+    assert.equal((await post(port, `/999999/edit`, { body: `token=${token}&title=Nope` })).status, 404);
+    assert.equal((await post(port, `/${id}/edit`, { body: `token=${token}&title=Fix+bike` })).status, 303);
     assert.equal(S.getItem(OWNER_KEY, id)?.title, "Fix bike");
-  } finally {
-    server.close();
-  }
+  });
 });
 
 // Actions made while the computer was off: the page sends them later, each with the moment it was made (`at`).
@@ -702,12 +644,12 @@ test("a late action counts for the moment it was made: a daily task ticked yeste
   const daily = addNow("Late vitamins", { due: yesterday, repeat: "every day" });
   const moved = addNow("Late errand", { due: yesterday });
   await withServer(async (port, token) => {
-    assert.equal((await post(port, `/tasks/${daily}/done`, form(token, { at }))).status, 303);
+    assert.equal((await post(port, `/${daily}/done`, form(token, { at }))).status, 303);
     assert.equal(dueOf(daily), today());
     assert.equal(S.getItem(OWNER_KEY, daily)!.doneAt, at);
-    assert.equal((await post(port, `/tasks/${moved}/move`, form(token, { at: at + 1, dir: "later" }))).status, 303);
+    assert.equal((await post(port, `/${moved}/move`, form(token, { at: at + 1, dir: "later" }))).status, 303);
     assert.equal(dueOf(moved), today());
-    assert.equal((await post(port, "/tasks/add", form(token, { at: at + 2, title: "Late parcel tomorrow" }))).status, 303);
+    assert.equal((await post(port, "/add", form(token, { at: at + 2, title: "Late parcel tomorrow" }))).status, 303);
     assert.equal(S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).find((i) => i.title === "Late parcel")?.due, today());
   });
 });
@@ -718,16 +660,16 @@ test("an action sent again because its answer was lost is not done twice", async
   const step = addNow("Twice moved", { due: today() });
   await withServer(async (port, token) => {
     for (let i = 0; i < 2; i++) {
-      assert.equal((await post(port, `/tasks/${daily}/done`, form(token, { at }))).status, 303);
-      assert.equal((await post(port, `/tasks/${step}/move`, form(token, { at: at + 1, dir: "later" }))).status, 303);
-      assert.equal((await post(port, "/tasks/add", form(token, { at: at + 2, title: "Twice added" }))).status, 303);
+      assert.equal((await post(port, `/${daily}/done`, form(token, { at }))).status, 303);
+      assert.equal((await post(port, `/${step}/move`, form(token, { at: at + 1, dir: "later" }))).status, 303);
+      assert.equal((await post(port, "/add", form(token, { at: at + 2, title: "Twice added" }))).status, 303);
     }
     assert.equal(dueOf(daily), addDays(today(), 1));
     assert.equal(dueOf(step), addDays(today(), 1));
     const added = S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).filter((i) => i.title === "Twice added");
     assert.equal(added.length, 1);
     S.completeItem(sc(), added[0]!.id); // (finished meanwhile: sent once more, it does not come back)
-    assert.equal((await post(port, "/tasks/add", form(token, { at: at + 2, title: "Twice added" }))).status, 303);
+    assert.equal((await post(port, "/add", form(token, { at: at + 2, title: "Twice added" }))).status, 303);
     assert.equal(S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).filter((i) => i.title === "Twice added").length, 0);
   });
 });
@@ -735,27 +677,24 @@ test("an action sent again because its answer was lost is not done twice", async
 test("a repeating task ticked late, but done since in the chat, does not skip a date", async () => {
   const id = addNow("Both vitamins", { due: today(), repeat: "every day" });
   S.completeItem(sc(), id);
-  await withServer(async (port, token) => assert.equal((await post(port, `/tasks/${id}/done`, form(token, { at: Date.now() - 3_600_000 }))).status, 303));
+  await withServer(async (port, token) => assert.equal((await post(port, `/${id}/done`, form(token, { at: Date.now() - 3_600_000 }))).status, 303));
   assert.equal(dueOf(id), addDays(today(), 1));
 });
 
 test("what can never be taken is told apart from what may be tried again; a strange moment is refused; one ahead of the clock is now", async () => {
   const id = addNow("Odd moments", { due: today() });
   await withServer(async (port, token) => {
-    assert.equal((await post(port, "/tasks/add", form(token, { title: "long words ".repeat(30) }))).status, 409); // (over the store's limit)
-    for (const at of ["0", "-5", "soon", "1e12", ""]) assert.equal((await post(port, `/tasks/${id}/done`, form(token, { at }))).status, 400, at);
+    assert.equal((await post(port, "/add", form(token, { title: "long words ".repeat(30) }))).status, 409); // (over the store's limit)
+    for (const at of ["0", "-5", "soon", "1e12", ""]) assert.equal((await post(port, `/${id}/done`, form(token, { at }))).status, 400, at);
     assert.equal(statusOf(OWNER_KEY, id), "open");
-    assert.equal((await post(port, `/tasks/${id}/done`, form(token, { at: Date.now() + DAY_MS }))).status, 303);
+    assert.equal((await post(port, `/${id}/done`, form(token, { at: Date.now() + DAY_MS }))).status, 303);
     assert.ok(S.getItem(OWNER_KEY, id)!.doneAt! <= Date.now());
   });
 });
 
-test("the page asks for the token of the running server, on its own Host only, and the service worker never keeps it", async () => {
+test("the page asks for the token of the running server, and no other origin may read it", async () => {
   await withServer(async (port, token) => {
-    const r = await fetch(`http://127.0.0.1:${port}/tasks/token`);
+    const r = await get(port, "/token");
     assert.deepEqual([r.status, await r.text(), r.headers.get("cache-control"), r.headers.get("access-control-allow-origin")], [200, token, "no-store", null]);
-    const foreign = await new Promise<number>((ok, bad) => httpRequest({ host: "127.0.0.1", port, path: "/tasks/token", headers: { host: "evil.example" } }, (x) => (x.resume(), ok(x.statusCode!))).on("error", bad).end());
-    assert.equal(foreign, 421);
-    assert.ok(!(await (await fetch(`http://127.0.0.1:${port}/sw.js`)).text()).includes("/tasks/token"));
   });
 });
