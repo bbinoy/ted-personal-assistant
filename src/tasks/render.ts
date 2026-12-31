@@ -132,7 +132,7 @@ const SLIDING_MOVES = 5;
 const CLOSED_DAYS = 7;
 const CLOSED_MAX = 20;
 
-/** The facts about the list a run gets in its prompt: what looks added in the last day, with where it came from, what was closed in the last week and what showed it, and the open tasks whose due date or reminder was moved on 5 or more different days (a count, no verdict). "" when there is nothing.
+/** The facts about the list a run gets in its prompt: what looks added in the last day, with where it came from, what was closed in the last week, and the open tasks whose due date or reminder was moved on 5 or more different days (a count, no verdict). "" when there is nothing.
  *  The titles may carry a mail's words, so it is fenced as data by the caller; `fromMail`: whether any of it came from mail (the run is then told it read untrusted text). */
 export function tasksFacts(key: string, now: number, zone: string): { text: string; fromMail: boolean } {
   const added = addedByLooks(key, now - ADDED_WINDOW_MS);
@@ -142,7 +142,7 @@ export function tasksFacts(key: string, now: number, zone: string): { text: stri
   const tags = tagsLine(key);
   if (tags) parts.push(tags);
   if (added.length) parts.push(`Added to the list by looks in the last 24 hours (you or another look did it; the chat log and your own posts show whether it was already mentioned):\n${added.map((it) => `${itemLine(it, now, zone)} | added ${showInstant(it.createdAt, zone, now)}${it.sourceRef ? ` | source ${it.sourceRef}` : ""}`).join("\n")}`);
-  if (closed.length) parts.push(`Closed in the last ${CLOSED_DAYS} days, so settled: a mail, note or calendar entry from before the closing that still asks for one of these is out of date; only something newer reopens it:\n${closed.map((c) => `#${c.item.id} ${c.item.title} | ${c.item.status === "dropped" ? "dropped" : "done"} ${showInstant(c.at, zone, now)}${c.item.repeat ? ` (repeats: only this round${c.item.due ? `, next due ${showLocal(c.item.due, todayIn(now, zone))}` : ""})` : ""}${c.evidence ? ` | ${c.evidence}` : ""}`).join("\n")}`);
+  if (closed.length) parts.push(`Closed in the last ${CLOSED_DAYS} days, so settled: a mail, note or calendar entry from before the closing that still asks for one of these is out of date; only something newer reopens it:\n${closed.map((c) => `#${c.item.id} ${c.item.title} | ${c.item.status === "dropped" ? "dropped" : "done"} ${showInstant(c.at, zone, now)}${c.item.repeat ? ` (repeats: only this round${c.item.due ? `, next due ${showLocal(c.item.due, todayIn(now, zone))}` : ""})` : ""}`).join("\n")}`);
   if (sliding.length) parts.push(`Open tasks whose due date or reminder was moved on ${SLIDING_MOVES} or more different days, in the person's time zone (load the tasks skill and follow "A task that keeps sliding" before you act on or remind about any of them):\n${sliding.map((s) => `#${s.item.id} ${s.item.title} | moved on ${s.moves} days since ${showLocal(localOf(s.since, zone).date, todayIn(now, zone)).replace(/^\w+ /, "")}`).join("\n")}`);
-  return { text: parts.join("\n\n"), fromMail: closed.some((c) => c.evidence) || [...added, ...closed.map((c) => c.item), ...sliding.map((s) => s.item)].some((it) => it.sourceKind === "mail") }; // (evidence may quote a mail, whatever the item came from)
+  return { text: parts.join("\n\n"), fromMail: [...added, ...closed.map((c) => c.item), ...sliding.map((s) => s.item)].some((it) => it.sourceKind === "mail") };
 }

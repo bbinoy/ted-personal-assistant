@@ -41,9 +41,6 @@ function instant(label: string, v: string, zone: string): number {
   if (!p) throw new TaskError(`${label} "${v.slice(0, 40)}" is not a local time: write ${LOCAL} (24-hour clock, the person's time zone, no zone suffix).`);
   return wallToUtc(zone, p.date, p.time ?? "09:00");
 }
-// Asked for on every close: a later run that meets an older source ("still to pay") is told it with the closed item (render.ts tasksFacts), and can tell which one is right.
-const EVIDENCE = z.string().max(300).optional().describe("What shows it, in a few words with the source and date ('invoice PDF: debited 3 Mar', 'they said so in chat'). Always give it: a later check that meets an older note relies on it");
-
 // A text field the model may clear: null or an empty string.
 const clearable = (v: string | null | undefined): string | null | undefined => (v === undefined ? undefined : v === null || v.trim() === "" ? null : v);
 
@@ -202,12 +199,12 @@ export function createTasksServer(run: TasksRun) {
             return editItem(s, a.id, patch);
           }, urgentNote(a.urgent)),
       ),
-      tool("complete_task", "Mark an item done. A repeating item is not finished: it moves to its next due and stays open. Use when the person says it is done (or you did it for them).", { id: ID, evidence: EVIDENCE }, (a) => act((s) => completeItem(s, a.id, a.evidence))),
+      tool("complete_task", "Mark an item done. A repeating item is not finished: it moves to its next due and stays open. Use when the person says it is done (or you did it for them).", { id: ID }, (a) => act((s) => completeItem(s, a.id))),
       tool(
         "drop_task",
         "Drop an item: it is no longer wanted (not done, just gone from the list). Nothing is ever deleted; a dropped item stays in the history and update_task with reopen can bring it back. Use when the person says to forget it or cancel it.",
-        { id: ID, evidence: EVIDENCE },
-        (a) => act((s) => dropItem(s, a.id, a.evidence)),
+        { id: ID },
+        (a) => act((s) => dropItem(s, a.id)),
       ),
       tool(
         "snooze_task",

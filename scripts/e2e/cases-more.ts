@@ -2781,7 +2781,7 @@ const e88: Case = {
   turns: [],
   look: true,
   world: (t) => ({
-    tasks: [{ title: "Pay the Larkfield climbing club locker fee EUR 45 for the season (member 3062)", evidence: "invoice 70518 PDF: EUR 45 debited by card 6 days ago", doneHoursAgo: 24 }],
+    tasks: [{ title: "Pay the Larkfield climbing club locker fee EUR 45 for the season (member 3062)", doneHoursAgo: 24 }],
     mail: [{ from: { email: "office.larkfield@example.com", displayName: "Larkfield Climbing Club" }, subject: "Invoice 70518: season locker fee", body: "<p>Invoice 70518: EUR 45 for your season locker. Please pay before the season opens.</p>", receivedAt: new Date(t.now.getTime() - 6 * 86_400_000).toISOString(), read: true }],
     calendar: [{ summary: "Larkfield climbing season opens", start: t.local(t.day(1), "18:00"), end: t.local(t.day(1), "20:00"), description: "Locker fee invoice 70518 still to pay." }],
   }),

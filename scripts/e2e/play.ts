@@ -116,12 +116,12 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
   const scope: Scope = { key: OWNER_KEY, zone: o.zone, by: "owner", origin: "owner", source: "chat", now: nowMs };
   const firstId = Math.max(0, ...listItems(ckey, { status: ["open", "done", "dropped", "snoozed"], limit: 200 }, nowMs, o.zone).map((x) => x.id)); // (tasks of an earlier case in the same data folder are not this case's)
   for (const x of listItems(ckey, { status: ["open", "snoozed"], limit: 200 }, nowMs, o.zone)) dropItem(scope, x.id); // (a duplicate of a live task of an earlier case would be refused)
-  for (const { focus, moves, doneHoursAgo, evidence, ...t } of world.tasks ?? []) {
+  for (const { focus, moves, doneHoursAgo, ...t } of world.tasks ?? []) {
     if (doneHoursAgo !== undefined) { // (rows only, like the moved dates below: no journal line says it was closed)
       const at = nowMs - doneHoursAgo * 3_600_000;
       const db = liveConvDb(convIdOfKey(ckey))!;
       const id = db.run("INSERT INTO items (title, details, status, origin, created_at, updated_at, done_at) VALUES (?, ?, 'done', 'owner', ?, ?, ?)", t.title, t.details ?? null, at - 86_400_000, at, at).lastInsertRowid;
-      db.run("INSERT INTO task_events (item_id, at, by, action, after) VALUES (?, ?, ?, 'done', ?)", id, at, LOOK_BY, JSON.stringify({ status: "done", ...(evidence ? { evidence } : {}) }));
+      db.run("INSERT INTO task_events (item_id, at, by, action) VALUES (?, ?, ?, 'done')", id, at, LOOK_BY);
       continue;
     }
     const { item } = addItem(scope, t);
