@@ -1,6 +1,6 @@
 import { baseUrlProblem, intakeToolsFor } from "../intake/intakelinks.ts";
 import { googleReady, settings } from "../core/settings.ts";
-import { CAPABILITIES, FRIEND_CAPABILITIES, OWNER_ID, OWNER_ONLY, tenantContext, type Capability, type TenantRecord } from "./tenants.ts";
+import { CAPABILITIES, FRIEND_CAPABILITIES, OWNER_ID, OWNER_ONLY, type Capability, type TenantRecord } from "./tenants.ts";
 
 // What a person has: the derivation of a capability set, which nothing stores (policy/capabilities.ts turns it into tools, skills and the answer to "may this conversation
 // use it now"). It lives here, not in policy/, because the admin's list, the connection summary and the intake page read it as well.
