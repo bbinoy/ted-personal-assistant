@@ -70,7 +70,7 @@ export function updateFact(conv: Conversation, u: Update): string {
   const picture = u.image ? adoptFile(conv.key, readFileSync(u.image), `${u.name.slice(11)}.png`)?.id : undefined;
   return [
     `A product update about yourself that nobody in this chat was told yet:\n${u.text}`,
-    `Tell it in this check, although it is not urgent: they are meant to hear of it. Only if people are in the middle of a conversation leave it, a later check gets it again. Write it in your own voice and their language: what is new, what it could do for them (from what you know of this chat), and how to try it with an example or two, in a few short sentences; if they use it already, say only what they may not know.${picture ? ` Send ${picture}, a picture of it with made-up content, with your message as its caption (300 characters at most); what does not fit, and a link, go in a message after it.` : ""} It is told once: do not come back to it.`,
+    `Tell it in this check, although it is not urgent: they are meant to hear of it. Only if people are in the middle of a conversation leave it, a later check gets it again. Write it in your own voice and their language: what is new, what it could do for them (from what you know of this chat), and how to try it with one example. Keep it short, two or three sentences: pick the one or two points that matter most to them, never retell all of the above; if they use it already, say only what they may not know.${picture ? ` Send ${picture}, a picture of it with made-up content, with your message as its caption (300 characters at most); what does not fit, and a link, go in a message after it.` : ""} It is told once: do not come back to it.`,
   ].join("\n");
 }
 
