@@ -83,7 +83,7 @@ test("one a day, the oldest first, each once", () => {
   assert.equal(U.nextUpdate(c, at(3), two), undefined);
 });
 
-const told = (f: { blocks: string[] }) => f.blocks.some((b) => b.startsWith("A product update"));
+const told = (f: { blocks: string[] }) => f.blocks.some((b) => b.startsWith("A product update") && b.includes(cards.text)); // (the first update; a later one has its own turn)
 
 test("a look is handed the update with its picture; a chat turn is not; it stays until a look sent something, then never again", () => {
   const c = chat();
