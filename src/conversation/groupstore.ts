@@ -55,6 +55,12 @@ export function groupDir(groupId: string, name?: string): string {
   return dir;
 }
 
+/** The group id behind a group's convId (a hash), from the group's own record; undefined when there is none. */
+export const groupIdOfConv = (conv: string): string | undefined => {
+  const id = readMeta(convPaths(conv).meta)?.id;
+  return typeof id === "string" && groupConvId(id) === conv ? id : undefined;
+};
+
 /** A forgotten group: what is remembered in memory of its name and sponsor (its folder is the caller's to delete). */
 export const forgetGroupCache = (groupId: string): void => (named.delete(groupId), sponsors.delete(groupId), noteSponsored(groupId, false));
 

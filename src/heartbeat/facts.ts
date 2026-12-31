@@ -1,7 +1,7 @@
 import { ledgerEntries, withoutDeleted, type Sent } from "../core/messages.ts";
 import { forgetLapsed, lapsedIn, openCount, type Lapsed } from "../approvals/approvals.ts";
 import { convDb } from "../core/convdb.ts";
-import { OWNER, settings } from "../core/settings.ts";
+import { OWNER } from "../core/settings.ts";
 import { zoneOf } from "../tenants/tenants.ts";
 import { told } from "../core/told.ts";
 import { emitRecord } from "../core/events.ts";
@@ -23,7 +23,6 @@ import { activeItems } from "../tasks/store.ts";
 import { mailSlot } from "../modules/index.ts";
 import { inboxBlock } from "../tasks/maildecisions.ts";
 import { markOwed, markStarted, markTold, planRoutine, readRecord, routineFacts, routineStatus, settleRoutines } from "../tasks/routines.ts";
-import { capabilitiesOf } from "../policy/capabilities.ts";
 import { isUnsent, takeHeld, type Held } from "./notices.ts";
 import { nextUpdate, updateFact, updateTold } from "./updates.ts";
 import { recentLooks } from "../core/looks.ts";
@@ -193,7 +192,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
   const fresh = attended || held.held.length || welcome || handed.length || prepping.length || lapsed || routines?.due ? undefined : nextUpdate(conv, now);
   const update = fresh && grab("update") ? fresh : undefined;
   if (update) blocks.push(updateFact(conv, update));
-  const status = [heldFilesBlock(conv.key, zone), looker.mail ? inboxBlock(conv.convId, t) : "", looker.mail ? mailSlot()?.folders?.() ?? "" : "", ownPostsBlock(withoutDeleted(ledgerEntries(conv.logFile)), now, zone), tasks && fence("task_list_facts", tasks), settings.tasksPageUrl && capabilitiesOf(conv).has("login") ? `Your owner's task page (tasks grouped like /tasks, with tick-off): ${settings.tasksPageUrl}` : "", routineStatus(conv.convId, ownRoutines.filter((r) => r.name !== routines?.due?.routine.name), now, zone), broken.length ? `Routine notes that will never run, fix their when: line (front matter, a repeat rule like "every weekday at 18:30"): ${broken.map(brokenText).join("; ")}.` : "", failingLooksFact(conv), looker.own ? loginExpiryFact(now, zone, FIXES.login.fix) : "", lapsed].filter(Boolean);
+  const status = [heldFilesBlock(conv.key, zone), looker.mail ? inboxBlock(conv.convId, t) : "", looker.mail ? mailSlot()?.folders?.() ?? "" : "", ownPostsBlock(withoutDeleted(ledgerEntries(conv.logFile)), now, zone), tasks && fence("task_list_facts", tasks), routineStatus(conv.convId, ownRoutines.filter((r) => r.name !== routines?.due?.routine.name), now, zone), broken.length ? `Routine notes that will never run, fix their when: line (front matter, a repeat rule like "every weekday at 18:30"): ${broken.map(brokenText).join("; ")}.` : "", failingLooksFact(conv), looker.own ? loginExpiryFact(now, zone, FIXES.login.fix) : "", lapsed].filter(Boolean);
   let settled = false;
   return {
     blocks,

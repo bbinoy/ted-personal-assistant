@@ -1,4 +1,5 @@
 import { scheduleLines } from "../modules/tasks/routinelist.ts";
+import { taskPageUrl } from "../modules/tasks/pageserver.ts";
 import { nextReminderText } from "../tasks/remind.ts";
 import { openCount } from "../approvals/approvals.ts";
 import { spentToday } from "../core/budget.ts";
@@ -114,7 +115,7 @@ export interface CommandDeps {
 type QuietConv = Pick<Conversation, "kind" | "key" | "convId"> & { readonly tenantId?: string };
 const real: CommandDeps = {
   today: (conv, now) => todayText(conv.logFile, { now: now.getTime(), zone: zoneOf(conv) }),
-  tasks: (conv, now) => tasksText(conv.key, now.getTime(), zoneOf(conv), { link: allows(conv, "login") ? settings.tasksPageUrl : undefined }), // (the page is the owner's: the `login` capability)
+  tasks: (conv, now) => tasksText(conv.key, now.getTime(), zoneOf(conv), { link: settings.intake.baseUrl && taskPageUrl(conv.convId) }), // (its own page; only a link that opens on a phone is worth a line)
   now: () => new Date(),
   stop: stopRuns,
   dropQueued: () => 0,

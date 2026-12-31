@@ -10,7 +10,7 @@ import { Db, LedgerCorruptError, openDb, type Migration } from "./db.ts";
 //   looks      one row per heartbeat look of any conversation, counts and flags only (core/looks.ts)
 //   payments   the card payment ledger: one row per status change, never deleted (modules/browse/payments.ts). A LEDGER.
 //   intake     what the intake page stored for a friend (names and counts, never a value) and when a connection stopped working, by tenant and purpose (intake/intakelinks.ts)
-//   card_links the learning cards page's links: sha256 of a link token to the conversation it opens (cards/store.ts)
+//   page_links the secret links of the conversations' web pages: sha256 of a link token to the page and conversation it opens (pagelinks.ts)
 //   kv         small single values: "heartbeat" (the last tick), "connectors" (what the last run saw), "tools-seen"
 // A database with a ledger in it is not rebuildable: a damaged file stops the start with a message (core/db.ts LedgerCorruptError).
 
@@ -113,6 +113,15 @@ export const INSTANCE_SCHEMA: readonly Migration[] = [
     version: 7,
     name: "the learning cards page's links: sha256 of a token to the conversation it opens (the token itself is in that conversation's own database, src/cards/store.ts)",
     up: `CREATE TABLE card_links (hash TEXT PRIMARY KEY, conv TEXT NOT NULL, created INTEGER NOT NULL);`,
+  },
+  {
+    version: 8,
+    name: "the links of every page, not only the cards page's (core/pagelinks.ts)",
+    up: `
+      CREATE TABLE page_links (hash TEXT PRIMARY KEY, page TEXT NOT NULL, conv TEXT NOT NULL, created INTEGER NOT NULL);
+      INSERT INTO page_links (hash, page, conv, created) SELECT hash, 'learn', conv, created FROM card_links;
+      DROP TABLE card_links;
+    `,
   },
 ];
 

@@ -34,7 +34,7 @@ const fromMail = (key: string, title: string, ref: string, o: { now?: number; ki
 test("from mail: an unattended look ADDS the task, open at once, with the mail as its source; the reply tells it to say so; nothing waits for a tap", async () => {
   const k = fresh();
   const bg = tools(k, { unattended: true });
-  assert.deepEqual(Object.keys(bg).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "update_task"], "the chat's task tools, without the owner's import");
+  assert.deepEqual(Object.keys(bg).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "task_page", "update_task"], "the chat's task tools, without the owner's import");
   const r = await fromMail(k, "Pay the plumber's invoice", "mail-plumber-1");
   assert.equal(r.isError, undefined);
   assert.match(text(r), /^Added task #1 'Pay the plumber's invoice' \(due Fri 30 Oct\)/);

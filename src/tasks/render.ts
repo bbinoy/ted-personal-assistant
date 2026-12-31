@@ -106,7 +106,8 @@ const cut = (t: string): string => (t.length > PEEK_CHARS ? `${t.slice(0, PEEK_C
 export function tasksText(key: string, now: number, zone: string, o: { link?: string } = {}): string {
   const open = listItems(key, { status: "open", limit: 200 }, now, zone);
   const c = counts(key, now, zone);
-  if (!open.length) return ["Nothing open.", ...(c.snoozed ? [`${c.snoozed} snoozed.`] : []), "Tell me what to add."].join("\n");
+  const link = o.link ? ["", `Task page: ${o.link}`] : [];
+  if (!open.length) return ["Nothing open.", ...(c.snoozed ? [`${c.snoozed} snoozed.`] : []), "Tell me what to add.", ...link].join("\n");
   const g = groupOpen(open, now, zone);
   const peek = (b: Bucket): string[] => {
     const xs = g[b];
@@ -120,7 +121,7 @@ export function tasksText(key: string, now: number, zone: string, o: { link?: st
     ...([FOCUS, "Today"] as const).flatMap((b) => (g[b].length ? ["", `${b} (${g[b].length})`, ...g[b].slice(0, SECTION_MAX).map((i) => bullet(i, now, zone)), ...(g[b].length > SECTION_MAX ? [`… and ${g[b].length - SECTION_MAX} more`] : [])] : [])),
     ...(rest.length ? ["", ...rest] : []),
     ...(c.snoozed ? ["", `${c.snoozed} snoozed.`] : []),
-    ...(o.link ? ["", `Task page: ${o.link}`] : []),
+    ...link,
   ].join("\n");
 }
 

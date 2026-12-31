@@ -378,6 +378,22 @@ export const CONV_SCHEMA: readonly Migration[] = [
     `,
   },
   { version: 37, name: "learning cards: how well a card is known (FSRS) instead of a Leitner box, worked out from the review log", up: boxesToMemory },
+  {
+    version: 38,
+    name: "the secret link of each web page of the conversation, with the PIN of a page that asks for one (core/pagelinks.ts); the cards page's link moves here and stays the same",
+    up: `
+      CREATE TABLE page_link (
+        page    TEXT PRIMARY KEY CHECK (page IN ('learn', 'tasks')),
+        token   TEXT NOT NULL,                                      -- kept so the same link can be posted again
+        created INTEGER NOT NULL,
+        pin     TEXT,                                               -- salt:scrypt in hex; null until somebody chose one
+        key     TEXT,                                               -- signs the unlocked devices' cookies; made with the PIN
+        tries   INTEGER NOT NULL DEFAULT 0                          -- wrong PINs in a row
+      );
+      INSERT INTO page_link (page, token, created) SELECT 'learn', token, created FROM card_link;
+      DROP TABLE card_link;
+    `,
+  },
 ];
 
 /** Step 37: replays each learner's answers. A card is known at least as well as its box said, which also covers one placed in a box by hand (no answers in the log). Every card gets its new due day at once, counted from its last answer: never sooner than its box had it. */
@@ -601,9 +617,9 @@ export function removeConvDir(conv: ConvRef): boolean {
   const had = existsSync(dir);
   const id = typeof conv === "string" ? conv : conv.convId;
   try {
-    instanceDb().run("DELETE FROM card_links WHERE conv = ?", id); // its practice page link (cards/store.ts) opens nothing any more; first, so a damaged instance database cannot stop the forget halfway
+    instanceDb().run("DELETE FROM page_links WHERE conv = ?", id); // its pages' links (pagelinks.ts) open nothing any more; first, so a damaged instance database cannot stop the forget halfway
   } catch (e) {
-    console.error(`forget ${id}: its cards link could not be removed (${(e as Error).message.slice(0, 80)}); it opens nothing once the folder is gone`);
+    console.error(`forget ${id}: its page links could not be removed (${(e as Error).message.slice(0, 80)}); they open nothing once the folder is gone`);
   }
   if (isInside(dir, conversationsDir())) rmSync(dir, { recursive: true, force: true });
   return had;
