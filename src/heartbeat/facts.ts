@@ -25,6 +25,7 @@ import { inboxBlock } from "../tasks/maildecisions.ts";
 import { markOwed, markStarted, markTold, planRoutine, readRecord, routineFacts, routineStatus, settleRoutines } from "../tasks/routines.ts";
 import { capabilitiesOf } from "../policy/capabilities.ts";
 import { isUnsent, takeHeld, type Held } from "./notices.ts";
+import { nextUpdate, updateFact, updateTold } from "./updates.ts";
 import { recentLooks } from "../core/looks.ts";
 import { loginExpiryFact } from "../core/loginwatch.ts";
 import { FIXES, type Cause } from "../tenants/errors.ts";
@@ -189,6 +190,10 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
   const lapsed = lapsedFact(conv.convId, lapsedNow, t);
   if (lapsed) grab("lapsed");
   const blocks = [heldBlock(held.held, now, zone), welcome, dueFacts, prepFacts].filter(Boolean);
+  // A product update (updates.ts) is the look's, like a routine: a chat turn answers its person. Only a look with nothing else to say gets it, so what that look sends is the update (open items due soon do not count: they are in nearly every look).
+  const fresh = attended || held.held.length || welcome || handed.length || prepping.length || lapsed || routines?.due ? undefined : nextUpdate(conv, now);
+  const update = fresh && grab("update") ? fresh : undefined;
+  if (update) blocks.push(updateFact(conv, update));
   const status = [heldFilesBlock(conv.key, zone), looker.mail ? inboxBlock(conv.convId, t) : "", looker.mail ? mailSlot()?.folders?.() ?? "" : "", ownPostsBlock(withoutDeleted(ledgerEntries(conv.logFile)), now, zone), tasks.text && fence("task_list_facts", tasks.text), settings.tasksPageUrl && capabilitiesOf(conv).has("login") ? `Your owner's task page (tasks grouped like /tasks, with tick-off): ${settings.tasksPageUrl}` : "", routineStatus(conv.convId, ownRoutines.filter((r) => r.name !== routines?.due?.routine.name), now, zone), broken.length ? `Routine notes that will never run, fix their when: line (front matter, a repeat rule like "every weekday at 18:30"): ${broken.map(brokenText).join("; ")}.` : "", failingLooksFact(conv), looker.own ? loginExpiryFact(now, zone, FIXES.login.fix) : "", lapsed].filter(Boolean);
   let settled = false;
   return {
@@ -212,6 +217,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
       const abandoned = end.abandoned ?? false;
       const sends = (end.sends ?? 0) + selfMailed;
       try {
+        if (update && (sends > 0 || end.held)) updateTold(conv, update, t); // (also when the look was called off after it sent: it is out)
         if (end.ended) held.done(); // (a failed or called-off run leaves the held posts for the next one)
         const due = routines?.due?.routine.name;
         if (due && sends > 0 && !started.has(due) && readRecord(conv.convId, due)?.owes === "chat") (start(due), finished.add(due)); // (the look sent the owed chat message itself, without the expert: that settles it, or every later look would send it again)
