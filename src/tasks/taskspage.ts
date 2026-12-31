@@ -198,7 +198,7 @@ if(box.list().length){again=true;box.list().forEach(paint);send()}
 })();`;
 
 /** The start of the two pages behind the PIN, with a header: the `title`, the line under it and what stands at its right and left. */
-export const pageHead = (title: string, css: string, base: string, line: string, right: string, left = ""): string => `${pageStart(title, css, base, true)}<header class="top">${left}<div class="hello"><h1>${title}</h1>${line}</div>${right}</header>`;
+export const pageHead = (title: string, css: string, base: string, line: string, right: string, left = ""): string => `${pageStart(title, css, { base, live: true })}<header class="top">${left}<div class="hello"><h1>${title}</h1>${line}</div>${right}</header>`;
 /** The link in each page's header to the other one. */
 export const navLink = (href: string, label: string): string => `<a class="link" href="${esc(href)}">${label}</a>`;
 const CSS = readFileSync(new URL("./taskspage.css", import.meta.url), "utf8");

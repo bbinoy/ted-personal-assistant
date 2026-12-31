@@ -42,8 +42,6 @@ export function appFiles(app: PageApp): (path: string, base: string) => AppFile 
   };
 }
 
-// What only the page before a link has.
-const LOCK_CSS = `#app{max-width:400px;padding-top:calc(var(--st) + 14vh)}h1{font-size:28px;margin-bottom:8px}p{margin:0 0 18px;color:var(--on)}label{display:block;margin-bottom:14px;font-size:14px;font-weight:600}.field{margin-top:6px;font-size:22px;letter-spacing:.25em}.btn{margin-top:6px}.err{padding:12px 16px;border-radius:14px;background:var(--sheet);color:var(--warn);font-weight:600}.n{margin-top:20px;font-size:14px}`;
 // A dead link's page removes what its page kept in this browser (a deck, a filter), but not what waits to be sent: a suspended friend may be back.
 const FORGET = (base: string): string => `try{for(const k of Object.keys(localStorage))if(k.includes(${JSON.stringify(base)})&&!/(queue|answers)$/.test(k))localStorage.removeItem(k)}catch(e){}`;
 
@@ -57,5 +55,5 @@ export function lockPage(app: Pick<PageApp, "name" | "ask">, base: string, state
     dead: "<h1>Locked</h1><p>There were too many wrong PINs, so this link takes no more. Ask in the chat for a new link and choose a new PIN there.</p>",
     gone: `<h1>This link does not work</h1><p>It may have been replaced. Ask in the chat for ${app.ask}.</p>`,
   }[state];
-  return `${pageStart(app.name, LOCK_CSS, base, false)}${body}</main>${o.nonce ? `<script nonce="${o.nonce}">${FORGET(base)}</script>` : ""}</body></html>`;
+  return `${pageStart(app.name, ".field{font-size:22px;letter-spacing:.25em}", { base, ask: true })}${body}</main>${o.nonce ? `<script nonce="${o.nonce}">${FORGET(base)}</script>` : ""}</body></html>`;
 }
