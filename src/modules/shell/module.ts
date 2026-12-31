@@ -1,4 +1,3 @@
-import { settings } from "../../core/settings.ts";
 import { rowsOf, type ToolModule } from "../types.ts";
 
 // shell (shelltool.ts, box.ts): the workbench, a sandboxed shell. One tool, `run`: a command in a throwaway Linux VM with no network, nothing mounted, files in and out only through code. Only the
