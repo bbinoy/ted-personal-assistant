@@ -52,7 +52,7 @@ export interface Item {
   updatedAt: number;
   doneAt?: number;
   urgent?: boolean; // the reminder may break quiet hours (tasks/remind.ts)
-  focusOn?: string; // the local day (YYYY-MM-DD) it is a focus item for: focus today iff that is today, so it lapses by itself
+  focusOn?: string; // the local day (YYYY-MM-DD) it was pinned to "Focus today"; it stays pinned until somebody takes it out
 }
 
 export interface TaskEvent {
@@ -89,8 +89,8 @@ export class TaskError extends Error {
 /** How the history names the changes of an unattended run. */
 export const LOOK_BY = "assistant (look)";
 
-/** Focus today: the item's focus day is the conversation's today. Nothing clears it; tomorrow it is simply not today any more. */
-export const isFocus = (it: Item, today: string): boolean => it.focusOn === today;
+/** Pinned to "Focus today". No day ends it: the person or a run (the daily brief) decides. */
+export const isFocus = (it: Item): boolean => it.focusOn !== undefined;
 
 export const nowOf = (s: Scope): number => s.now ?? Date.now();
 
@@ -398,7 +398,7 @@ export interface Patch {
   assignee?: string | null;
   tags?: string[] | null; // replaces the list
   urgent?: boolean;
-  focus?: boolean; // true: focus today (code writes today's local day); false: not
+  focus?: boolean; // true: pinned to focus today (code writes the local day it was pinned); false: not
 }
 
 const live = (it: Item, what: string): void => {
@@ -435,8 +435,7 @@ export function editItem(scope: Scope, id: number, p: Patch): { item: Item; line
   if (tags !== undefined) set.tags = tags && JSON.stringify(tags);
   if (p.urgent !== undefined && mayUrgent(scope)) set.urgent = p.urgent ? 1 : null; // (a group member's urgent is ignored)
   if (p.focus !== undefined) {
-    const today = todayIn(nowOf(scope), scope.zone);
-    set.focus_on = p.focus ? today : null;
+    set.focus_on = p.focus ? (it.focusOn ?? todayIn(nowOf(scope), scope.zone)) : null;
   }
   if (!Object.keys(set).length) throw new TaskError("Nothing to change: give at least one field to update.");
   const finalRepeat = set.repeat !== undefined ? set.repeat : (it.repeat ?? null);
@@ -456,7 +455,7 @@ export function completeItem(scope: Scope, id: number): { item: Item; line: stri
   if (rule?.ok && (it.due || it.remindAt !== undefined)) {
     const zone = it.dueZone ?? scope.zone;
     const today = todayIn(now, scope.zone);
-    const set: Change["set"] = { status: "open", snooze_until: null, done_at: now };
+    const set: Change["set"] = { status: "open", snooze_until: null, done_at: now, ...(isFocus(it) ? { focus_on: null } : {}) }; // (the pin was for this round)
     let next: string | undefined;
     if (it.due) {
       next = nextDue(rule.rule, it.due, today);
