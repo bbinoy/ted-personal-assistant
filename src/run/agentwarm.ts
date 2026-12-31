@@ -84,6 +84,9 @@ const memoryIndex = (dir: string) => {
 const spareKey = (id: string, o: RunOptions, r: Resume) => JSON.stringify([id, r.resume ?? "", o.systemPrompt, o.memory?.dir ?? "", o.memory?.dir ? memoryIndex(o.memory.dir) : "", ...((o.tenant ?? o.sponsor) ? [(o.tenant ?? o.sponsor)!.keyTag] : [])]); // a tenant's (or her group's) process is also tied to her key (changed: not reused)
 const labelOf = (conv: Who) => (conv.kind === "owner" ? "chat" : conv.kind); // (for the log lines)
 
+// Each warm process's own abort controller: the turn it serves aborts it, and with it the browse child (the process is built before that turn exists).
+const controllers = new WeakMap<WarmQuery, AbortController>();
+
 // Starts the next process for a conversation and keeps it as its spare (replacing, and closing, the previous one).
 export function warmUp(conv: Who, o: RunOptions, r: Resume, start: typeof startup = startup, refresh = false): void {
   const slot = pool.slot(conv, true);
@@ -91,7 +94,8 @@ export function warmUp(conv: Who, o: RunOptions, r: Resume, start: typeof startu
   const key = spareKey(conv.key, o, r);
   // A renewal of a spare that is built from exactly this and stays fresh until the next renewal changes nothing: no new process.
   if (refresh && slot.has(conv.key, key, WARM_REFRESH_MS)) return;
-  const warm = start({ options: buildOptions(approveIn(conv.key), o, r.resume) });
+  const abort = new AbortController();
+  const warm = start({ options: { ...buildOptions(approveIn(conv.key), o, r.resume, abort.signal), abortController: abort } }).then((w) => (controllers.set(w, abort), w));
   warm.catch((e) => console.error(`${labelOf(conv)} warm-up failed:`, (e as Error).message));
   slot.put(conv.key, key, warm, { refresh });
 }
@@ -106,11 +110,13 @@ export async function runWarmOrCold(conv: Who, o: RunOptions, r: Resume, input: 
   try {
     return await underCeiling(o.kind, async (c) => {
       const warm = await slot?.take(conv.key, spareKey(conv.key, o, r))?.catch((e: Error) => console.error(`${label}: warm process unavailable, starting normally:`, e.message));
-      // A warm process is stopped through its query: its abort controller was fixed when it started.
+      // A warm process is stopped through its query and its own abort controller (fixed when it started).
       const onWarm = () => {
         const gate = afterConnectors(input, o.kind); // (a connector that failed while the process idled is mended before the model is asked)
         const q = gate.bind(warm!.query(gate.prompt));
-        c.signal.addEventListener("abort", () => q.close(), { once: true });
+        const off = () => (controllers.get(warm!)?.abort(), q.close());
+        if (c.signal.aborted) off(); // (aborted while the process was still starting)
+        else c.signal.addEventListener("abort", off, { once: true });
         return q;
       };
       return consume(warm ? firstWarm(onWarm, () => cold(c.controller), (e) => console.error(`${label}: warm process failed, starting normally:`, e.message)) : cold(c.controller), o, r.previousCost, c.touch);
