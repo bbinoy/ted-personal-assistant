@@ -503,11 +503,12 @@ function salvage(kept: string, fresh: Db, damage: Damage): void {
   try {
     let session = false;
     try {
-      const r = raw.prepare("SELECT session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at, untrusted_in FROM session WHERE id = 1").get() as Record<string, string | number | null> | undefined;
+      // (session.untrusted_in and pending_actions.untrusted are unused columns: nothing reads or writes them)
+      const r = raw.prepare("SELECT session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at FROM session WHERE id = 1").get() as Record<string, string | number | null> | undefined;
       if (r) {
         fresh.run(
-          "INSERT OR REPLACE INTO session (id, session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at, untrusted_in) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
-          ...([r.session_id, typeof r.cost_usd === "number" ? r.cost_usd : 0, r.last_turn_at, r.last_context_tokens, r.compact_failed_at, r.base_tokens, r.seen_at, r.untrusted_in].map((v) => (typeof v === "string" || typeof v === "number" ? v : null)) as (string | number | null)[]),
+          "INSERT OR REPLACE INTO session (id, session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
+          ...([r.session_id, typeof r.cost_usd === "number" ? r.cost_usd : 0, r.last_turn_at, r.last_context_tokens, r.compact_failed_at, r.base_tokens, r.seen_at].map((v) => (typeof v === "string" || typeof v === "number" ? v : null)) as (string | number | null)[]),
         );
         session = true;
       }

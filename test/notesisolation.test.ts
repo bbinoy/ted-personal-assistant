@@ -73,7 +73,7 @@ async function handedTo(name: keyof typeof KINDS): Promise<Record<string, string
     const query = fakeQuery(async (p) => ((prompt = await textOf(p.prompt)), (options = p.options)));
     forgetShown(conv.convId);
     if (trigger === "message") await runConversation(conv, inputs, () => ({ prompt: "hello" }), undefined, { query });
-    else await runLook(conv, who === "friend" || conv.sponsor ? payer : LOGIN, () => ({ prompt: "hello" }), noop, { facts: { blocks: [], status: [], untrusted: false, done: () => {} } as never }, { now: AT, io: { query } });
+    else await runLook(conv, who === "friend" || conv.sponsor ? payer : LOGIN, () => ({ prompt: "hello" }), noop, { facts: { blocks: [], status: [], done: () => {} } as never }, { now: AT, io: { query } });
     out[`${trigger} system`] = JSON.stringify(options.systemPrompt);
     out[`${trigger} turn`] = prompt;
     out[`${trigger} expert`] = String(options.agents.expert.prompt);
@@ -85,7 +85,7 @@ async function handedTo(name: keyof typeof KINDS): Promise<Record<string, string
   const shown: string[] = [];
   const judge = async (i: { notes?: string }) => (shown.push(i.notes ?? ""), { decision: "ask" as const, reason: "x" });
   said(conv.key, "send it");
-  const canUse = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, built.memory!.dir, judge as never, undefined, undefined, false, { ...CHAT, provenance: scopeOf(conv.key).read, conversation: conv.key, untrusted: true });
+  const canUse = makeCanUseTool(async () => ({ approved: false }), OWNER_CHAT, built.memory!.dir, judge as never, undefined, undefined, false, { ...CHAT, provenance: scopeOf(conv.key).read, conversation: conv.key });
   await canUse("mcp__mailbird__send_message_now", { messageId: 1, confirm: true }, { signal: new AbortController().signal } as never);
   assert.equal(shown.length, 1, `${name}: the judge was asked`);
   out["judge notes"] = shown[0]!;

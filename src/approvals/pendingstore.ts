@@ -21,7 +21,6 @@ export interface Pending {
   question: string;
   qTs: number;
   provenance?: unknown;
-  untrusted: boolean;
   askedBy: string;
   askedAt: number;
   expiresAt: number;
@@ -30,20 +29,21 @@ export interface Pending {
 }
 interface Row {
   id: string; conv: string; tool: string; input: string; call_key: string; render_hash: string; label: string; question: string; q_ts: number;
-  provenance: string | null; untrusted: number; asked_by: string; asked_at: number; expires_at: number; status: PendingStatus; answer: string | null;
+  provenance: string | null; asked_by: string; asked_at: number; expires_at: number; status: PendingStatus; answer: string | null;
 }
 /** How long a yes lasts: until its continuation runs, which may wait behind a long turn (a run may take 40 minutes). */
 export const GRANT_MS = 60 * 60_000;
 const db = (scope: string) => convDb(convIdOfKey(scope));
-const fromRow = (r: Row): Pending => ({ id: r.id, conv: r.conv, tool: r.tool, input: JSON.parse(r.input), callKey: r.call_key, renderHash: r.render_hash, label: r.label, question: r.question, qTs: r.q_ts, provenance: r.provenance ? JSON.parse(r.provenance) : undefined, untrusted: !!r.untrusted, askedBy: r.asked_by, askedAt: r.asked_at, expiresAt: r.expires_at, status: r.status, ...(r.answer ? { answer: JSON.parse(r.answer) } : {}) });
+const fromRow = (r: Row): Pending => ({ id: r.id, conv: r.conv, tool: r.tool, input: JSON.parse(r.input), callKey: r.call_key, renderHash: r.render_hash, label: r.label, question: r.question, qTs: r.q_ts, provenance: r.provenance ? JSON.parse(r.provenance) : undefined, askedBy: r.asked_by, askedAt: r.asked_at, expiresAt: r.expires_at, status: r.status, ...(r.answer ? { answer: JSON.parse(r.answer) } : {}) });
 
 /** The fingerprint of what the person was shown, as code rendered it (a mail send includes the draft as the mail client holds it): a grant holds only while it is unchanged. */
 export const renderHash = (description: string): string => createHash("sha256").update(description).digest("hex");
 
 export function savePending(p: Omit<Pending, "status">): void {
+  // (the table's `untrusted` column is unused: it keeps its default)
   db(p.conv).run(
-    "INSERT OR IGNORE INTO pending_actions (id, conv, tool, input, call_key, render_hash, label, question, q_ts, provenance, untrusted, asked_by, asked_at, expires_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
-    p.id, p.conv, p.tool, JSON.stringify(p.input), p.callKey, p.renderHash, p.label, p.question, p.qTs, p.provenance === undefined ? null : JSON.stringify(p.provenance), p.untrusted ? 1 : 0, p.askedBy, p.askedAt, p.expiresAt,
+    "INSERT OR IGNORE INTO pending_actions (id, conv, tool, input, call_key, render_hash, label, question, q_ts, provenance, asked_by, asked_at, expires_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+    p.id, p.conv, p.tool, JSON.stringify(p.input), p.callKey, p.renderHash, p.label, p.question, p.qTs, p.provenance === undefined ? null : JSON.stringify(p.provenance), p.askedBy, p.askedAt, p.expiresAt,
   );
 }
 

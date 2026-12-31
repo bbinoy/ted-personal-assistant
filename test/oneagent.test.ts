@@ -30,7 +30,7 @@ const fake = (sessionId: string, fail?: string) =>
     })()
   )) as never;
 const approve = async () => ({ approved: false });
-const noFacts = (over: Record<string, unknown> = {}) => ({ blocks: [] as string[], status: [] as string[], untrusted: false, done: () => {}, onDelegate: () => {}, onTool: () => {}, routines: "", ...over }) as never;
+const noFacts = (over: Record<string, unknown> = {}) => ({ blocks: [] as string[], status: [] as string[], done: () => {}, onDelegate: () => {}, onTool: () => {}, routines: "", ...over }) as never;
 const seed = (conv: { convId: string }, sessionId: string) => writeSession(conv.convId as never, { sessionId, costUsd: 0, lastTurnAt: new Date().toISOString(), lastContextTokens: 1000, baseTokens: 1000 });
 const look = (conv: ReturnType<typeof owner>, o: { sid: string; fail?: string; facts?: unknown; build?: (since?: string) => { prompt: string; seenAt?: string } }) =>
   runLook(conv, LOGIN, o.build ?? (() => ({ prompt: "Background check" })), approve, { facts: (o.facts ?? noFacts()) as never }, { io: { query: fake(o.sid, o.fail) } });
@@ -98,13 +98,12 @@ test("a failed look leaves the chat session untouched, even when the error looks
   assert.deepEqual(readSession(conv.convId), before);
 });
 
-test("a look that read a task made from mail is untrusted for that run only; the chat session stays clean", async () => {
-  const conv = group("oneagent-taint");
+test("a look writes nothing to the chat session", async () => {
+  const conv = group("oneagent-look-clean");
   seed(conv, "chat-clean");
   const before = readSession(conv.convId);
-  await look(conv, { sid: "look-1", facts: noFacts({ untrusted: true, status: ["task list with a mail's words"] }) });
-  assert.deepEqual(readSession(conv.convId), before, "nothing of the look's mail is written to the chat session");
-  assert.equal(readSession(conv.convId).untrustedIn, undefined);
+  await look(conv, { sid: "look-1", facts: noFacts({ status: ["task list with a mail's words"] }) });
+  assert.deepEqual(readSession(conv.convId), before, "nothing of the look is written to the chat session");
 });
 
 test("the owner's look gets browse like any look, but and her card like her chat: payment is her typed YES either way", async () => {

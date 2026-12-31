@@ -13,7 +13,7 @@ import { HIDDEN_BROWSER_TOOLS } from "../modules/browse/browserules.ts";
 import { onStop, pausing, RunSlept, RunTimeout, withCeiling, type Ceiling } from "./ceiling.ts";
 import { sleepSignal } from "../core/sleep.ts";
 import { QueryUsage, turnCost } from "./turncost.ts";
-import { carriedTaint, chatResume, forgetUnresumable, sessionTaint } from "./chatsession.ts";
+import { chatResume, forgetUnresumable } from "./chatsession.ts";
 import { afterConnectors } from "./connectorwait.ts";
 import { recordConnectors } from "../modules/connectors.ts";
 import { connectorBack } from "../modules/send/connectorback.ts";
@@ -88,7 +88,6 @@ export interface RunOptions {
   // unattended turn of a conversation `derived` text (turnscope.ts derivedTurn). A conversation's own turn passes nothing: its turn-scoped messages are its scope's
   // (turnscope.ts scopeOf, keyed by the conversation). The browse sub-run inherits its parent's.
   provenance?: () => RunProvenance | undefined;
-  untrusted?: boolean; // the run reads raw mail or web pages from its first call (the mail handler, the browse worker): told to the approval judge
   // A tenant's run (tenants.ts): an isolated "group" run on HER OWN Anthropic API key, with her own cost ledger and cooldown. Never absent for a run
   // made for a tenant, and never given the instance's login: without a key the run does not start.
   tenant?: TenantRun;
@@ -122,7 +121,6 @@ export function browseRunOptions(guard: BrowseGuard, tenant?: TenantRun, parent:
     outputFormat: BROWSE_SCHEMA,
     provenance: parent.provenance, // the words that started the run it works for; its own task is the assistant's (judgeSetup browseTask), added next to them
     conversation: parent.conversation,
-    untrusted: true, // it reads hostile pages
     guard,
     tenant, // the browse worker of a tenant's run is hers too: her key, her ledger (it would otherwise be billed to the instance's login)
     sponsor: parent.sponsor, // and that of a friend's group
@@ -264,7 +262,7 @@ export function buildOptions(approve: Approve, opts: RunOptions, resume: string 
     disallowedTools: browsing ? HIDDEN_BROWSER_TOOLS : login ? hiddenTools(toolsSeen()) : undefined, // out of the model's view entirely, see policy.ts
     permissionMode: "default", // never the ambient mode (user settings or an auto mode could skip canUseTool, and with it every guard and approval)
     // (a browse run is her tenant's too, for the audit log: opts.tenant, not the `tenant` that has no tools of its own there)
-    canUseTool: cuttable(opts.conversation, kind.attended, makeCanUseTool(approve, kind, opts.memory?.dir, undefined, opts.guard, tools, !!(opts.tenant ?? opts.sponsor), { provenance, conversation, run, triage: opts.triage, notesSeen: () => notesSeen, browseTask: browsing ? opts.guard?.task : undefined, untrusted: opts.untrusted, restoreFree: kind.attended && login, taint: sessionTaint(opts.freshSession ? undefined : opts.sessionConv, resume), expertBriefs: delegation && (() => delegation.delegations.map((d) => d.brief)), agentTypeOf: delegation?.agentTypeOf })),
+    canUseTool: cuttable(opts.conversation, kind.attended, makeCanUseTool(approve, kind, opts.memory?.dir, undefined, opts.guard, tools, !!(opts.tenant ?? opts.sponsor), { provenance, conversation, run, triage: opts.triage, notesSeen: () => notesSeen, browseTask: browsing ? opts.guard?.task : undefined, restoreFree: kind.attended && login, expertBriefs: delegation && (() => delegation.delegations.map((d) => d.brief)), agentTypeOf: delegation?.agentTypeOf })),
     hooks,
     maxTurns: opts.maxTurns,
     maxBudgetUsd: opts.maxBudgetUsd,
@@ -335,7 +333,7 @@ export async function consume(stream: AsyncIterable<SDKMessage>, opts: RunOption
       // The first turn of a session shows what tools, skills and prompts alone cost; later turns keep that baseline (a compaction keeps it too).
       const before = stored;
       const baseTokens = before.sessionId === message.session_id ? before.baseTokens : lastContext; // a session from before this existed has none: the absolute limit applies until it starts fresh
-      const next: ChatSession = { sessionId: message.session_id, costUsd: message.total_cost_usd, lastTurnAt: new Date().toISOString(), lastContextTokens: lastContext, ...(baseTokens !== undefined ? { baseTokens } : {}), ...(opts.seenAt ? { seenAt: opts.seenAt } : {}), ...carriedTaint(before, message.session_id) };
+      const next: ChatSession = { sessionId: message.session_id, costUsd: message.total_cost_usd, lastTurnAt: new Date().toISOString(), lastContextTokens: lastContext, ...(baseTokens !== undefined ? { baseTokens } : {}), ...(opts.seenAt ? { seenAt: opts.seenAt } : {}) };
       writeSession(opts.sessionConv, next);
     }
     charge(payer, turnCostUsd, auditSource(opts.kind)); // failures cost money too (a friend's goes to her own ledger)

@@ -1,5 +1,4 @@
 import { rowsOf, type ToolModule } from "../types.ts";
-import { hasMailItems } from "../../tasks/store.ts";
 
 // tasks (tasktools.ts): the conversation's own task list, promises and waiting-on items, in its assistant.db. All of it is the conversation's OWN data, so nothing is asked: an add or a change is a
 // journal line and a row in the item's history, never an approval. An unattended run (a look, the mail handler) has the same tools: its changes are
@@ -16,7 +15,4 @@ export const tasksModule: ToolModule = {
   },
   rows: [...tasks("read", "list_tasks"), ...tasks("task-add", "add_task"), ...tasks("task-write", TASK_WRITES)],
   free: true,
-  trusted: true, // the list is the conversation's own; items that came from mail or a member are fenced as data when listed (tasktools.ts)
-  // ... but an item the assistant added from a mail carries the mail's words: a run that lists a list holding one has read untrusted text (the judge is told, permissions.ts), like reading the mail
-  untrustedWhen: (_tool, conversation) => hasMailItems(conversation),
 };

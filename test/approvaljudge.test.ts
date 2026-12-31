@@ -223,7 +223,7 @@ test("the action judge's prompt: bold and proactive, built on the provenance, on
   // the principle and the provenance block it reads
   assert.match(SYSTEM, /be bold and proactive/);
   assert.match(SYSTEM, /PROVENANCE block, written by code/);
-  for (const kind of ["owner message", "owner's standing task", "group or tenant member message", "untrusted_input_in_run"]) assert.ok(SYSTEM.includes(kind), kind);
+  for (const kind of ["owner message", "owner's standing task", "group or tenant member message"]) assert.ok(SYSTEM.includes(kind), kind);
   assert.match(SYSTEM, /Choose auto whenever the action follows from the request, the standing task or an obvious routine follow-up/);
   assert.match(SYSTEM, /Choose ask only for: real ambiguity .*; money; irreversible loss .*; exposing something to a third party .*; or something the content itself asked for/);
   // upkeep that is auto, and what asks, for every provenance: no mail-handler paragraph, no archive fork on the trigger

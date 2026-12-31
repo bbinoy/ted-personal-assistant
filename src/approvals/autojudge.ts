@@ -16,8 +16,8 @@ import { addressesNamedIn, type Candidate } from "../modules/people/people.ts";
 // It can only LOOSEN, and only inside the floor that code sets (isJudgeable): a call the floor forbids judging (an address that can carry data out,
 // guests on a calendar event, a send nobody can be named for, sharing, stopping a tenant) always asks, whatever the judge says. It sees the exact
 // arguments rendered by code (format.ts; for a send, the draft as the mail client holds it) and a PROVENANCE block that code writes: whose words or
-// which standing task led to the call (the owner's message, the owner's standing task, a group or tenant member's message), the conversation's own chat as the log has it, and
-// whether the run has read raw mail or web pages, so that the arguments may be steered by third-party text. It never sees a mail body or a page.
+// which standing task led to the call (the owner's message, the owner's standing task, a group or tenant member's message), and the conversation's own chat as the log has
+// it. It never sees a mail body or a page.
 // Its answer is constrained JSON; anything else, a timeout or an error is "ask". AUTO_APPROVE: auto (the default, the judge decides) or off (it is
 // not called and everything that is not free asks).
 
@@ -44,8 +44,8 @@ export function isJudgeable(tool: string, input: Record<string, unknown>, view?:
   return veto ? veto(input, view) : true;
 }
 
-// Pure: the people an outgoing mail or a calendar invite reaches that neither the person's own words nor the thread being answered account for. A run that has read untrusted mail
-// or pages may have had its recipient or guest steered, so permissions.ts hands this list to the judge as a fact (a standing go-ahead in the notes may cover it); it blocks nothing. A person counts as the
+// Pure: the people an outgoing mail or a calendar invite reaches that neither the person's own words nor the thread being answered account for. A mail or a page may have steered
+// a recipient or a guest, so permissions.ts hands this list to the judge as a fact (a standing go-ahead in the notes may cover it); it blocks nothing. A person counts as the
 // person's when `words` (what they wrote: the message that started the turn and, in a private chat, their messages in the chat the judge reads) hold the address verbatim, or the address
 // belongs to one of the conversation's known people (its own people notes, `known`) whose first name they said ("invite Mara" covers the Mara of the notes; the judge still sees the whole
 // address). An address that only OUR message showed them (a draft, an approval question) is listed: readChat's `showed` says next to it when it was shown and whether they wrote since, and the judge
@@ -101,7 +101,7 @@ export function notifyNote(tool: string, input: Record<string, unknown>): string
 //   standing fixed text a job was given by code or by the owner (the mail handler's task, the brief's and the radar's instructions): no message of the owner's led here
 //   derived  by "gate": a scheduled wake-up. A scheduler (a small gate model) selected the task from the conversation's own notes and log; it is the person's standing
 //            instruction (`of`: the owner's, or a group member's or a friend's) acted on later. The judge applies the same rules to the ACTION as for a chat message from
-//            the same person: the trigger lowers nothing (the code floors and untrusted_input_in_run are the defence). By "assistant": only a browse run with no parent
+//            the same person: the trigger lowers nothing (the code floors are the defence). By "assistant": only a browse run with no parent
 //            provenance, whose one text is what the assistant told its worker: no person's request is on record
 export type RunProvenance =
   | { kind: "owner" | "member"; message: string; at?: number; reacted?: { text: string; at: number } }
@@ -123,11 +123,11 @@ export function provenanceFor(run: RunProvenance | undefined, source: Source, br
 export interface JudgeInput {
   description: string; // the action in plain words, built by code from the exact arguments
   provenance: Provenance;
-  untrustedInput?: boolean; // the run has read raw mail or web pages (or is the mail handler, or the browse worker): its arguments may be steered by third-party text
   approved?: CarriedApproval; // a browse commit step: the plan the owner approved earlier in this run, offered by code (browseguard.ts)
   chat?: string; // the conversation's own chat, read when judging (recentchat.ts readChat)
   notes?: string; // the conversation's notes index (judgecontext.ts)
-  outside?: readonly string[]; // recipients the person's words, contacts and accounts do not name (recipientsOutside), each with where the chat showed it, when the run read untrusted text
+  outside?: readonly string[]; // recipients the person's words, contacts and accounts do not name (recipientsOutside), each with where the chat showed it
+  names?: readonly string[]; // "Name <address>" for those recipients, as a sender, guest or contact field of a read gave it (seennames.ts namesForJudge): it supports an address, a mail can claim any name
   now?: number;
 }
 
@@ -139,7 +139,7 @@ function approvedPlan(a: CarriedApproval, now: number): string {
 
 // Pure: the prompt. The provenance and the action are fenced as data.
 export function judgePrompt(i: JudgeInput): string {
-  return judgeContext({ details: i.description, provenance: i.provenance, untrusted: i.untrustedInput, chat: i.chat, notes: i.notes, outside: i.outside, extra: i.approved ? approvedPlan(i.approved, i.now ?? Date.now()) : "" });
+  return judgeContext({ details: i.description, provenance: i.provenance, chat: i.chat, notes: i.notes, outside: i.outside, names: i.names, extra: i.approved ? approvedPlan(i.approved, i.now ?? Date.now()) : "" });
 }
 
 // Pure: whatever came back, as a verdict. Anything but an exact "auto" or "fix" is "ask"; "fix" also needs a reason (the model is told it).

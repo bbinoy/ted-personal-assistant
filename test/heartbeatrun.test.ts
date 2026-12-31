@@ -41,7 +41,7 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
   mkdirSync(join(dir, "n", "routines"), { recursive: true });
   for (const [skill, when] of [["daily-brief", "every day at 07:30"], ["evening-wrap", "every weekday at 18:30"], ["weekly-review", "every fri at 16:30"]]) writeFileSync(join(dir, "n", `routines/${skill}.md`), `---\nwhen: ${when}\n---\nRun the ted-personal-assistant:${skill} skill and deliver it as it says.\n`); // (the owner's routine notes)
   const conv: Conversation = { ...owner(), logFile: scratchLog(`hb-owner-${Math.random().toString(36).slice(2)}.jsonl`), notesDir: join(dir, "n") };
-  const seen = { runs: [] as string[], prompts: [] as string[], provenance: [] as (RunProvenance | undefined)[], posted: [] as string[], recorded: [] as [string, string][], untrusted: [] as boolean[] };
+  const seen = { runs: [] as string[], prompts: [] as string[], provenance: [] as (RunProvenance | undefined)[], posted: [] as string[], recorded: [] as [string, string][] };
   let now = DAY;
   const pipeline = {
     ...o.pipeline, canSpeak: () => false, busy: () => !!o.busy?.(), sendWhile: (c: Conversation, run: () => Promise<unknown>, onSend?: (x: Content) => void) => withSend(c.key, async (x) => (x.kind === "text" && seen.posted.push(x.text), onSend?.(x), "Sent."), run, undefined, true), // the real send tool, with its gate (held in quiet hours); what it delivers is `posted`
@@ -62,7 +62,6 @@ function rig(answer: () => Answer, o: { clocks?: { wall: () => number; mono: () 
       seen.runs.push(c.kind);
       seen.prompts.push(told(build, extra));
       seen.provenance.push(extra.provenance);
-      seen.untrusted.push(!!extra.untrusted);
       const a = answer();
       for (const t of a.calls ?? []) extra.onToolSuccess?.(t, {});
       for (const text of a.sentTexts ?? Array.from({ length: a.sends ?? 0 }, (_, i) => `Piece ${i + 1}.`)) { const told = await sendNow(c.key, { text, ...(a.urgent ? { urgent: true } : {}) }, true); a.told?.push(told); } // what the run sends with the send tool while it works
@@ -317,8 +316,6 @@ test("unsent words wait for the end of quiet hours like held posts: no look at n
   assert.equal(await w.look(conv, morning), "silent", "due at once when quiet is over");
   assert.match(seen.prompts[1]!, /Words never sent/);
   assert.deepEqual(heldPosts(conv), [], "it wrote them again: a look handed unsent words hands none over");
-  assert.equal(seen.untrusted[1], true, "words from a run that may have read a mail are judged like the mail");
-  assert.equal(seen.untrusted[0], false);
 });
 
 test("a look handed quiet-held rows that drops them and writes a line of its own: they do not come back, the line goes on; an identical resend at night is one row", async () => {

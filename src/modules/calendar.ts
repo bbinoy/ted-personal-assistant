@@ -7,8 +7,8 @@ import { rowsOf, type ModuleFloor, type ToolModule } from "./types.ts";
 // rows (`calendarFloor`) and are recorded as the connection "calendar".
 
 // The floor for events: a calendar write that names attendees, guests, invitees or recipients (whatever the field is called: attendees, attendeeEmails,
-// addedAttendees, addedAttendeeEmails, ...; guests.ts namesPeople) is judged like a mail send: in a run that read untrusted mail or pages, a guest the person's
-// words do not name is asked (permissions.ts). A delete that names guests or asks to notify them (notifyAttendees, sendUpdates, notificationLevel) would email a cancellation: never judged. An EXISTING
+// addedAttendees, addedAttendeeEmails, ...; guests.ts namesPeople) is judged like a mail send: the judge is told of a guest the person's
+// words do not name (permissions.ts). A delete that names guests or asks to notify them (notifyAttendees, sendUpdates, notificationLevel) would email a cancellation: never judged. An EXISTING
 // event may have guests who would be emailed by an update even when the call names nobody, which is why the judge is told so in the Notifies line.
 export const calendarFloor = (create: string): ModuleFloor => ({
   judgeVeto: { [DELETE_CONFIRM]: (input) => !reachesPeople(input) }, // a delete that emails guests a cancellation: the owner's call

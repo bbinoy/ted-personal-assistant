@@ -252,7 +252,7 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
       else scopeOf(conv.key).say(message);
       if (!continuation) recordMessage("owner", Date.now(), message, o.now);
       try {
-        const reply = await withSend(conv.key, sink, () => runConversation(conv, { now: o.now }, chatTurn(conv, { prompt, untrusted: !!continuation }), undefined, { query: realQuery }));
+        const reply = await withSend(conv.key, sink, () => runConversation(conv, { now: o.now }, chatTurn(conv, { prompt }), undefined, { query: realQuery }));
         const text = reply.text.trim();
         if (text && !/^\[\[silent\]\]$/.test(text)) {
           said.push(text);
@@ -309,7 +309,7 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
             if (continuation && !ownerMessage) turnScope.carry((continuation.provenance as never) ?? null);
             else turnScope.say(ownerMessage, undefined, undefined, arrivedAt);
             try {
-              return await runConversation(cv, { now: o.now }, chatTurn(cv, { prompt, untrusted: !!continuation }), hooks?.firstOutput, { query: realQuery });
+              return await runConversation(cv, { now: o.now }, chatTurn(cv, { prompt }), hooks?.firstOutput, { query: realQuery });
             } finally {
               turnScope.end();
             }

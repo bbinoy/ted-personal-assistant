@@ -10,7 +10,7 @@ import { whenOf } from "./format.ts";
 const TTL_MS = 24 * 3_600_000;
 const MAX_SEEN = 600;
 const seen = new Map<string, Map<string, { title: string; from?: string; when?: string; guests?: number; at: number }>>();
-const people = new Map<string, Map<string, { name: string; at: number }>>(); // per conversation: address -> the name a read gave it
+const people = new Map<string, Map<string, { name: string; at: number; field: boolean }>>(); // per conversation: address -> the name a read gave it; `field`: a sender, guest or contact field said it, not words in a text (a mail's body can pair any name with any address)
 export const forgetSeen = (): void => (seen.clear(), people.clear()); // tests
 
 const ID_KEYS = ["conversationId", "conversation_id", "threadId", "thread_id", "messageId", "message_id", "eventId", "event_id", "pageId", "page_id", "fileId", "file_id", "id"];
@@ -75,25 +75,26 @@ export function rememberNames(conv: string, response: unknown, now = Date.now())
 
 // The people a read showed: "Name <address>" in any string, or an object with a name and an address. Facts for the approval judge's context (peopleFor), never the model's words.
 const NAME_ADDR = /"([^<>"@\n]{2,60})"\s*<([^<>\s@]+@[^<>\s]+)>|(?<![\p{L}'.-])((?:\p{Lu}[\p{L}'.-]*\s+){0,3}\p{Lu}[\p{L}'.-]*)\s*<([^<>\s@]+@[^<>\s]+)>/gu; // ("Name" <a@b> or Capitalised Words <a@b>)
+const PERSON_KEY = /^(?:last_?)?(?:from|sender|to|cc|bcc|reply_?to|recipients?|attendees?|guests?|organizer|contacts?)$/i;
 const ADDR_KEYS = ["email", "address", "emailAddress", "mail"];
 function rememberPeople(conv: string, root: unknown, now: number): void {
-  const found: [string, string][] = [];
-  const walk = (v: unknown, depth: number): void => {
+  const found: [string, string, boolean][] = [];
+  const walk = (v: unknown, depth: number, key = ""): void => {
     if (depth > 8 || found.length > 200) return;
-    if (typeof v === "string") return void [...v.slice(0, 4000).matchAll(NAME_ADDR)].forEach((m) => found.push([(m[2] ?? m[4])!.toLowerCase(), (m[1] ?? m[3])!.trim()]));
+    if (typeof v === "string") return void [...v.slice(0, 4000).matchAll(NAME_ADDR)].forEach((m) => found.push([(m[2] ?? m[4])!.toLowerCase(), (m[1] ?? m[3])!.trim(), PERSON_KEY.test(key) && m[0] === v.trim()]));
     if (!v || typeof v !== "object") return;
-    if (Array.isArray(v)) return void v.forEach((x) => walk(x, depth + 1));
+    if (Array.isArray(v)) return void v.forEach((x) => walk(x, depth + 1, key));
     const o = v as Record<string, unknown>;
     const addr = ADDR_KEYS.map((k) => o[k]).find((x) => typeof x === "string" && x.includes("@")) as string | undefined;
     const name = ["name", "displayName"].map((k) => o[k]).find((x) => typeof x === "string" && x.trim() && !x.includes("@")) as string | undefined;
-    if (addr && name) found.push([addr.toLowerCase(), name.trim()]);
-    for (const x of Object.values(o)) walk(x, depth + 1);
+    if (addr && name) found.push([addr.toLowerCase(), name.trim(), true]);
+    for (const [k, x] of Object.entries(o)) walk(x, depth + 1, k);
   };
   walk(root, 0);
   if (!found.length) return;
   const m = people.get(conv) ?? people.set(conv, new Map()).get(conv)!;
   for (const [k, e] of m) if (now - e.at >= TTL_MS) m.delete(k);
-  for (const [a, name] of found) m.set(a, { name, at: now });
+  for (const [a, name, field] of found) if (field || !m.get(a)?.field) m.set(a, { name, at: now, field }); // (words in a text never replace what a field said)
   while (m.size > MAX_SEEN) m.delete(m.keys().next().value!);
 }
 
@@ -107,6 +108,17 @@ export function peopleFor(conv: string, text: string, now = Date.now()): string[
     if (e && now - e.at < TTL_MS) out.add(`${clip(e.name, 60)} <${a}>`);
   }
   return [...out];
+}
+
+// For the judge: each address with the name a FIELD gave it, and the other addresses the same name was read under (a lookalike next to the real one). What only a text says is left out.
+export function namesForJudge(conv: string, addresses: readonly string[], now = Date.now()): string[] {
+  const known = [...(people.get(conv) ?? [])].filter(([, e]) => e.field && now - e.at < TTL_MS);
+  return addresses.flatMap((a) => {
+    const name = known.find(([k]) => k === a.toLowerCase())?.[1].name;
+    if (!name) return [];
+    const others = known.filter(([k, e]) => k !== a.toLowerCase() && e.name.toLowerCase() === name.toLowerCase()).map(([k]) => k).slice(0, 3);
+    return [`${clip(name, 60)} <${clip(a, 120)}>${others.length ? `; the same name was also read with another address: ${others.map((o) => clip(o, 120)).join(", ")}` : ""}`];
+  });
 }
 
 // “Title” from sender, or “Title”, Fri 21 Nov, 18:00–19:00: how a person knows the thing. Undefined when the run has not seen it.

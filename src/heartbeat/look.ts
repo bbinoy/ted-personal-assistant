@@ -45,7 +45,6 @@ import { meetingWhy } from "../tasks/meetings.ts";
 // What code keeps whatever the model decides: pause and mayRun, the next look clamped to 10..60 minutes also at night, and one row per look in the looks table of instance.db (counts, never words).
 
 interface RunExtra {
-  untrusted?: boolean;
   onToolSuccess?: (tool: string, input: unknown, response?: unknown) => void;
   provenance?: RunProvenance;
   onDelegate?: (agent: string) => void;
@@ -196,7 +195,6 @@ export function createHeartbeatLook(deps: HeartbeatDeps) {
           return deps.run(conv, access, build, {
             facts,
             provenance: { kind: "standing", task: instruction },
-            ...(facts.untrusted ? { untrusted: true } : {}), // a task made from a mail carries the mail's words: acting on it is judged like acting on the mail
             triage,
             signal: overtaken.signal,
             onDelegate: (agent) => {

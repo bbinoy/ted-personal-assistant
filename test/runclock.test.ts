@@ -27,7 +27,7 @@ const query = ((p: { prompt: unknown }) => (
     yield { type: "result", subtype: "success", is_error: false, result: "[[silent]]", session_id: "s", total_cost_usd: 0, structured_output: { nextCheckMinutes: 30 } };
   })()
 )) as never;
-const facts = { blocks: [], status: [], untrusted: false, done: () => {}, onDelegate: () => {}, onTool: () => {}, routines: "" } as never;
+const facts = { blocks: [], status: [], done: () => {}, onDelegate: () => {}, onTool: () => {}, routines: "" } as never;
 
 test("owner, friend, group and look: exactly one CURRENT TIME line, in the conversation's zone", async () => {
   const rec = T.addTenant({ aci: "00000000-0000-4000-8000-0000000000bb", name: "Bea" })!;

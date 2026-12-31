@@ -9,7 +9,7 @@ import { skillHint, type SkillHint } from "../modules/skills.ts";
 // Delegation, in EVERY run (a chat turn of the owner, a group or a friend, and a look alike): the run decides, a stronger model (an SDK subagent, the "expert") does the heavy work.
 //   * Two general experts, the caller picks by agent type: `expert` (Sonnet, preset.json "expert") and `expert-opus` (OPUS_MODEL). Both have the preset's turn limit, persona/expert.md for
 //     their words, and the run's whole tool set (a subagent with no `tools` inherits its parent's, and cannot call Agent itself). Every call it makes passes the same canUseTool as the run's own (floor, judge, phone) with
-//     the same provenance and the same untrusted taint.
+//     the same provenance.
 //   * A skill's frontmatter says `delegate: sonnet|opus` (a heavy skill: that is the model of its variant, Sonnet by default) and optionally `tools: [...]` (a lean tool set): such a skill gets a variant
 //     `expert-<skill>` with the skill preloaded, on that model and with that tool set. The run itself may not load a `delegate:` skill (the Skill hook below).
 //   * The hooks below are what ENFORCES it. The Agent call itself never reaches canUseTool, so a PreToolUse hook is the only place to refuse `general-purpose`, to
