@@ -103,7 +103,7 @@ const tasksApp = (restoreMail?: Restore): LinkedPage => {
       const [, taskId, action, undo] = POSTS.exec(v.path)!;
       const at = body.get("at");
       if (at !== null && !/^[1-9]\d{11,12}$/.test(at)) return v.plain(400, "bad request");
-      const now = at === null || Number(at) > Date.now() + 60_000 ? Date.now() : Number(at); // (a phone's clock may be a little ahead)
+      const now = v.moment(at === null ? undefined : Number(at));
       const scope: Scope = { key: v.key, zone: v.zone, source: sourceOfKey(v.key), now, ...ACTOR[kindOfKey(v.key)] };
       try {
         const id = Number(taskId);

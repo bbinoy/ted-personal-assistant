@@ -185,4 +185,4 @@ What is built but not switched on yet, and what is planned next. Order and dates
 
 [MIT](LICENSE)
 
-The pup on the learning-cards page is adapted from the pup in [Fetch](https://github.com/ionmesca/fetch) (Apache License 2.0), recoloured white. Thank you, Fetch.
+The pup on the learning-cards and task pages is adapted from the pup in [Fetch](https://github.com/ionmesca/fetch) (Apache License 2.0), recoloured white. Thank you, Fetch.

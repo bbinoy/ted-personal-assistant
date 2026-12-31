@@ -7,7 +7,7 @@ import { join } from "node:path";
 // The design system of the web pages (src/core/ui.ts, ui.css): every page is built on it, and no page keeps a copy of what it holds.
 process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "ui-test-"));
 
-const { ICONS, UI_CSS, icon } = await import("../src/core/ui.ts");
+const { ICONS, PUP_ART, PUP_JS, UI_CSS, icon } = await import("../src/core/ui.ts");
 const { tasksPage } = await import("../src/tasks/taskspage.ts");
 const { donePage } = await import("../src/conversation/donepage.ts");
 const { lockPage } = await import("../src/core/pageapp.ts");
@@ -30,4 +30,12 @@ test("ui: a page's own styles redefine none of the shared colours; the sheet loa
 
 test("ui: an icon is a decorative line drawing in the text's colour", () => {
   for (const n of Object.keys(ICONS) as (keyof typeof ICONS)[]) assert.match(icon(n), /^<svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"><.*><\/svg>$/, n);
+});
+
+test("ui: the pup is one drawing and one script for the cards and the task page, and it cheers when a task is ticked off", () => {
+  const html = tasksPage("ui-key", Date.now(), "UTC", "tok", "N");
+  assert.ok(html.includes(PUP_ART) && html.includes(PUP_JS));
+  assert.match(html, /PUP\.react\("cheer"\)/);
+  assert.match(read("modules/cards/page.html"), /<body>\n\{\{pup\}\}[\s\S]*\{\{pupjs\}\}/);
+  assert.ok(!tasksPage("ui-key", Date.now(), "UTC").includes(PUP_ART)); // (without the script there is nothing to move it)
 });

@@ -8,14 +8,14 @@ import { emitRecord } from "../../core/events.ts";
 import { fsrs } from "../../core/fsrs.ts";
 import { OUTBOX } from "../../core/pageapp.ts";
 import { settings } from "../../core/settings.ts";
-import { ICONS, UI_CSS } from "../../core/ui.ts";
+import { ICONS, PUP_ART, PUP_JS, UI_CSS } from "../../core/ui.ts";
 import { tenantById } from "../../tenants/tenants.ts";
 import { todayIn } from "../../tasks/when.ts";
 
 // The learning cards' practice page (docs/SETUP.md "The learning cards page"): one self-contained page (page.html, inline style and script) and a small JSON API, served by conversation/linkedpage.ts under the
 // conversation's own secret link, INTAKE_BASE_URL/learn/<token>. It asks for no PIN: a deck is nothing private, and the link opens nothing else. Code, no model.
 
-const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{ui}}", () => UI_CSS).replace("{{icons}}", () => JSON.stringify(ICONS)).replace("{{outbox}}", () => OUTBOX).replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
+const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{ui}}", () => UI_CSS).replace("{{pup}}", () => PUP_ART).replace("{{pupjs}}", () => PUP_JS).replace("{{icons}}", () => JSON.stringify(ICONS)).replace("{{outbox}}", () => OUTBOX).replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
 const sha = (s: string): string => `'sha256-${createHash("sha256").update(s).digest("base64")}'`;
 // The page's one inline style and one inline script are allowed by their hashes (computed once), nothing else is.
 const CSP = csp(sha(/<script>([\s\S]*?)<\/script>/.exec(PAGE)![1]!), sha(/<style>([\s\S]*?)<\/style>/.exec(PAGE)![1]!));
@@ -74,7 +74,7 @@ function review(v: Visit, raw: string): void {
   const group = isGroupConv(conv);
   const learner = resolveLearner(group, pickableIn(conv), b.learner, b.new === true);
   if (learner === undefined || (group && learner === null)) return v.plain(400, "bad request"); // (a group: the page must say who answered, and never as someone else)
-  const at = Math.min(now, (b.at as number | undefined) ?? now); // when it was answered: an answer given while Ted was away arrives later and counts for its own day
+  const at = v.moment(b.at as number | undefined); // when it was answered: an answer given while Ted was away arrives later and counts for its own day
   const again = b.at !== undefined && hasReview(conv, b.card as number, learner, at); // (sent before, but the reply was lost)
   try {
     if (!again) reviewCard(conv, b.card as number, learner, b.right, "web", at, zone);

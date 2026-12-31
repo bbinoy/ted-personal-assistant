@@ -1,0 +1,37 @@
+<svg class="pup-defs" aria-hidden="true" focusable="false"><defs>
+<symbol overflow="visible" id="s-watch" viewBox="0 0 96 72">
+  <path class="sc-ground" d="M12 61.5C35 61 62 61.1 85 61.6"/>
+  <g transform="translate(48 61)">
+    <g transform="translate(12 -4.5)"><g class="sc-tail"><use href="#q-tail"/></g></g>
+    <g class="sc-seat"><use href="#q-sit"/></g>
+    <g transform="translate(0 -26)"><g class="sc-look"><g transform="translate(0 -11) scale(1.59) translate(-16 -16)" stroke-width="1.48">
+      <g transform="translate(9 10)"><g class="sc-flop-l"><g transform="translate(-9 -10)"><use href="#p-ear-l"/></g></g></g><g transform="translate(23 10)"><g class="sc-flop-r"><g transform="translate(-23 -10)"><use href="#p-ear-r"/></g></g></g><use href="#p-head"/>
+      <g class="sc-face">
+        <g class="sc-gaze"><use href="#p-eyes"/></g><use class="sc-smile" href="#p-glad"/>
+        <g class="sc-mouth"><use href="#p-mouth"/><use class="sc-smile" href="#p-tongue"/></g>
+        <use href="#p-nose"/>
+        <g transform="translate(16 23.2)"><g class="sc-toy"><use href="#p-ball" transform="translate(-16.05 -21.6)"/></g></g>
+      </g>
+    </g></g></g>
+  </g>
+  <path class="fm-fine sc-air sc-joy" d="M79 41.4q2.5 1.6 3.2 4.7M83 38q3.4 2.4 4.2 6.1"/>
+</symbol>
+<path id="q-tail" class="fm-coat" d="M-2 0Q-1-5 4-5C7-5 9-8 9-12C9-14 14-13 15-9Q19-5 15-1Q13 4 8 3Q3 6-2 3Z"/>
+<g id="q-sit">
+  <path class="fm-coat" d="M-8-21Q-17-16-16-8C-21-5-19 1-12 0L13 0C20 .5 20-6 16-8Q18-15 9-21Z"/>
+  <path class="fm-coat" d="M-9-26C-12-22-13-19-11.7-16Q-13-13-11-8C-15-3-12 1-6 .1C-3 1-.2 0 0-3.4Q1 1 6 0C13 1 15-4 11-8Q13-13 11.6-16Q13-20 9-26Z"/>
+  <path stroke-width="1.65" d="M0-3Q-.6-8 .2-12M-8.5 0l.1-2M-5 0v-1.6M5 0l-.1-1.6M8.5 0l-.1-2"/>
+  <use href="#q-knot" transform="translate(11 -23) rotate(12) scale(.8)"/>
+  <path class="fm-scarf" d="M-13-27C-12-22-7-16-1-12Q0-11 1-12C7-16 12-21 13-27Z"/>
+</g>
+<g id="q-knot" class="fm-scarf"><path d="M0 0Q5-7 12-1Q7 4 0 0Q6 1 5 8Q-1 7 0 0Z"/></g>
+<path id="p-ear-l" class="fm-ear" d="M9.6 10C7.2 8.7 4 11 4.1 14.1C2.5 15 1.8 17.4 2.9 19C1.5 22.8 5.2 25.8 8.3 24.5Q12.4 23.3 12.5 18L13 12Z"/>
+<path id="p-ear-r" class="fm-ear" d="M22.4 10C25 8.9 28.1 11.1 27.9 14.3C29.7 15.6 30 17.7 29.1 19.3C30.4 23.2 26.4 25.9 23.5 24.3Q19.5 23 19.5 18L19 12Z"/>
+<g id="p-head"><path class="fm-coat" stroke="none" d="M8 10C8.3 7 11 5.7 13 6.5C14.3 4 18.1 3.9 19.3 6.6C22 5.7 24.1 7.8 24.2 10L23.1 13C24.5 15 22.9 18 23.7 20C24.7 22.1 22.6 24.5 20.5 24C19.2 26.3 13 26 11.5 24C9 24.6 7.2 22.3 8.2 19.5C9.2 17 7.7 15.3 8.9 12.6Z"/><path class="fm-cream" d="M8 20.7C9.5 16.9 12.5 15.4 16.2 15.5C20.3 15.6 23.3 17.9 23.95 20.7C25 23 21 24.5 20.4 24Q16 27 11.5 24C8.3 24.7 7.5 22 8.2 20Z"/><path d="M7.9 9.9C8.3 7 11 5.7 13 6.5C14.3 4 18.1 3.9 19.3 6.6C21.7 5.7 24 7.6 24.2 10M8.1 21.3C8 22.4 9 24.6 11.5 24C12.8 25.9 15 25.4 16 25.2C17.9 25.9 19.4 25 20.5 24C22.7 24.5 24.3 22.4 23.9 21.3"/><path class="fm-cheek" d="M9.8 12Q8 14 8.8 16.5Q9.2 18 8 20.7M22.2 12.1C24.9 15.1 22 16.8 23.95 20.7"/></g>
+<path id="p-eyes" class="fm-ink" d="M11 13.9C11 12.1 13.8 12.2 13.6 14.1C13.5 15.7 10.9 15.7 11 13.9ZM18.4 14C18.3 12.4 21 12 21.1 13.9C21.2 15.7 18.4 15.9 18.4 14Z"/>
+<path id="p-glad" class="fm-fine fm-face" d="M10.9 14.4C11.1 12.7 13.2 12.6 13.7 14.2M18.3 14.1C18.9 12.6 20.7 12.8 21.1 14.3"/>
+<path id="p-mouth" class="fm-face" stroke-width="1.08" d="M16 19.1L16 19.92M13.1 19.9C13.6 21.48 15.4 21.12 16 19.92C16.58 21.26 18.36 21.42 18.97 19.9"/>
+<path id="p-tongue" class="fm-tongue" stroke-width="1" d="M14.2 20.9Q16 19.5 17.85 20.9C17.7 24.65 14.1 24.4 14.2 20.9Z"/>
+<path id="p-nose" class="fm-ink" d="M13.55 17.4C13.47 15.45 18.4 15.38 18.46 17.26C18.5 18.4 17.08 19.55 16 19.56C14.96 19.56 13.59 18.42 13.55 17.4Z"/>
+<g id="p-ball"><path fill="var(--ball)" stroke="none" d="M16 18.3C20.6 18.2 20.6 24.86 16.2 24.92C11.6 25.02 11.6 18.4 16 18.3Z"/><path class="fm-seam" d="M12.95 20C15.45 19.65 14.86 23.58 19 22.8"/><path class="fm-ring" d="M16 18.3C20.6 18.2 20.6 24.86 16.2 24.92C11.6 25.02 11.6 18.4 16 18.3Z"/></g>
+</defs></svg>

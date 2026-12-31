@@ -29,6 +29,7 @@ export interface Visit {
   path: string; // what comes after it ("" is the page itself)
   query: URLSearchParams;
   now: number;
+  moment(at: number | undefined): number; // when something was done, from what the page says (epoch ms); the same answer for the same `at`, so what is sent twice can be known by it
   token: string; // the CSRF token of a page with a PIN: its forms carry it
   send(status: number, type: string, body: string, headers?: Record<string, string>): void;
   plain(status: number, body: string, headers?: Record<string, string>): void;
@@ -85,6 +86,7 @@ export function linkedPageServer(p: LinkedPage, o: LinkedPageOptions = {}): Serv
   const cookieName = `ted_${p.page}`;
   const file = appFiles(p);
   const secret = randomBytes(32); // per process: a page from before a restart asks for the new CSRF token before it posts
+  const ahead = new Map<string, number>(); // (what a device whose clock is ahead said, and the moment it was given)
   const ipWindow = new Window(60_000);
   const linkWindow = new Window(60_000);
 
@@ -114,7 +116,7 @@ export function linkedPageServer(p: LinkedPage, o: LinkedPageOptions = {}): Serv
     if (!liveConvDb(who.conv)) return plain(503, "that cannot be done right now"); // (its database is being repaired: "away", so the page keeps its copy and what waits to be sent)
 
     const path = m[2] === "/" ? "" : (m[2] ?? "");
-    const v: Visit = { ...who, base, path, query: url.searchParams, now, token: createHmac("sha256", secret).update(link).digest("hex"), send, plain };
+    const v: Visit = { ...who, base, path, query: url.searchParams, now, moment: (at) => momentOf(link, at, now), token: createHmac("sha256", secret).update(link).digest("hex"), send, plain };
     const locked = (status: number, problem?: string): void => send(status, "text/html", lockPage(p, base, pinState(who.conv, p.page), { problem }));
     const cookie = new RegExp(`(?:^|;\\s*)${cookieName}=([^;]*)`).exec(req.headers.cookie ?? "")?.[1];
     const unlocked = !p.pin || passOk(who.conv, p.page, cookie, now);
@@ -137,6 +139,16 @@ export function linkedPageServer(p: LinkedPage, o: LinkedPageOptions = {}): Serv
     if (p.pin && path === "/token") return unlocked ? plain(200, v.token) : plain(401, "locked"); // (as readable as the page that carries it: no other origin can read an answer)
     if (!unlocked && p.keep.includes(path)) return locked(401);
     if (!unlocked || p.get(v) === false) return plain(404, "not found");
+  }
+
+  /** A device's clock may be a minute ahead. One further ahead is not believed: what it did counts as done now, and still so when it is sent again. */
+  function momentOf(link: string, at: number | undefined, now: number): number {
+    if (at === undefined || at <= now + 60_000) return at ?? now;
+    const said = `${link} ${at}`;
+    const given = ahead.get(said) ?? now;
+    if (ahead.size >= 10_000) ahead.delete(ahead.keys().next().value!);
+    ahead.set(said, given);
+    return given;
   }
 
   /** The PIN: chosen on the first visit, entered on every other device. The right one gives the device its cookie. */

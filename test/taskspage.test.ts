@@ -690,6 +690,18 @@ test("an action sent again because its answer was lost is not done twice", async
   });
 });
 
+test("sent twice (a beacon, then the queue) from a device whose clock is far ahead: still done once", async () => {
+  const daily = addNow("Ahead vitamins", { due: today(), repeat: "every day" });
+  await withServer(async (port, token) => {
+    const at = Date.now() + 600_000;
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await post(port, `/${daily}/done`, form(token, { at }))).status, 303);
+      await new Promise((ok) => setTimeout(ok, 5));
+    }
+  });
+  assert.equal(dueOf(daily), addDays(today(), 1));
+});
+
 test("a repeating task ticked late, but done since in the chat, does not skip a date", async () => {
   const id = addNow("Both vitamins", { due: today(), repeat: "every day" });
   S.completeItem(sc(), id);

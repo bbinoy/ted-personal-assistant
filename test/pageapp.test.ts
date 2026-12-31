@@ -9,16 +9,22 @@ process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "pageapp-test-"));
 const { OUTBOX } = await import("../src/core/pageapp.ts");
 
 interface Entry { at: number; what: string }
+type Box = { list(): Entry[]; add(a: object, hold?: number): Entry; drop(at: number): void; free(): void; flush(): Promise<boolean>; held(): number };
 function browser(answers: (what: string) => number, stored: Entry[] = []) {
   const kept = new Map<string, string>(stored.length ? [["k", JSON.stringify(stored)]] : []);
   const log: string[] = [];
   let full = false;
+  let turned = () => {};
+  const timers = new Map<number, () => void>();
+  const doc = { hidden: false, addEventListener: (_: string, f: () => void) => (turned = f) };
   const env = {
     localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { if (full) throw new Error("full"); kept.set(k, v); } },
     caches: { keys: async () => ["cards:/learn/a", "tasks:/tasks/b"], delete: async (k: string) => log.push(`forget ${k}`) },
     location: { reload: () => log.push("reload") },
-    document: { hidden: false, addEventListener: () => {} },
-    navigator: {},
+    document: doc,
+    navigator: { sendBeacon: (url: string) => log.push(`beacon ${url.replace("/learn/a", "")}`) },
+    setTimeout: (f: () => void, ms: number) => (timers.set(ms, f), ms),
+    clearTimeout: (id: number) => timers.delete(id),
     addEventListener: () => {},
     setInterval: () => 0,
     fetch: async (url: string) => {
@@ -28,16 +34,16 @@ function browser(answers: (what: string) => number, stored: Entry[] = []) {
       return { ok: status < 300, status, type: "basic", text: async () => "tok" };
     },
   };
-  let held: string | undefined;
   const box = new Function(...Object.keys(env), `return (${OUTBOX})`)(...Object.values(env))({
-    base: "/learn/a", key: "k", token: true,
-    ready: (a: Entry) => a.what !== held,
+    base: "/learn/a", key: "k", token: "page",
     request: (a: Entry, token: string) => [`/${a.what}?${token}`, {}],
     sent: (a: Entry) => void log.push(`sent ${a.what}`),
     refused: (a: Entry, s: number) => void log.push(`refused ${a.what} ${s}`),
     state: (away: boolean) => void log.push(away ? "away" : "here"),
-  }) as { list(): Entry[]; add(a: object): Entry; drop(at: number): void; flush(): Promise<boolean> };
-  return { box, log, hold: (w?: string) => (held = w), fill: () => (full = true), waiting: () => box.list().map((a) => a.what) };
+  }) as Box;
+  const leave = () => ((doc.hidden = true), turned());
+  const over = (ms: number) => timers.get(ms)?.();
+  return { box, log, leave, over, fill: () => (full = true), waiting: () => box.list().map((a) => a.what) };
 }
 
 test("outbox: oldest first, each with its own moment, gone only when the server has it; sent at once by two callers, it goes once", async () => {
@@ -52,15 +58,11 @@ test("outbox: oldest first, each with its own moment, gone only when the server 
   assert.deepEqual([b.waiting(), b.log.slice(1)], [[], ["/token 200", "/x?tok 200", "sent x", "/y?tok 200", "sent y", "here"]]);
 });
 
-test("outbox: what can never be done is dropped and said, a passing failure keeps the rest, and one that is held waits", async () => {
+test("outbox: what can never be done is dropped and said, and a passing failure keeps the rest", async () => {
   const b = browser((p) => (p.startsWith("/gone") ? 410 : p.startsWith("/busy") ? 503 : 200));
   for (const what of ["gone", "busy", "later"]) b.box.add({ what });
   assert.equal(await b.box.flush(), false);
   assert.deepEqual([b.waiting(), b.log], [["busy", "later"], ["/token 200", "/gone?tok 410", "refused gone 410", "/busy?tok 503", "away"]]);
-  b.box.drop(b.box.list()[0]!.at);
-  b.hold("later");
-  assert.equal(await b.box.flush(), true);
-  assert.deepEqual(b.waiting(), ["later"]);
 });
 
 test("outbox: a dead or locked link forgets this link's kept page only, reloads, and keeps what waits; what waited before an update is still there", async () => {
@@ -69,6 +71,37 @@ test("outbox: a dead or locked link forgets this link's kept page only, reloads,
     assert.equal(await b.box.flush(), false);
     assert.deepEqual([b.waiting(), b.log], [["old"], [`/token ${shut}`, "forget cards:/learn/a", "reload"]]);
   }
+});
+
+test("outbox: what can be undone is held until its time is up or something else is done; undone in time, it was never sent", async () => {
+  const b = browser(() => 200);
+  const tick = b.box.add({ what: "tick" }, 6000);
+  assert.deepEqual([await b.box.flush(), b.waiting(), b.log], [true, ["tick"], ["here"]]);
+  b.box.drop(tick.at);
+  b.box.free();
+  assert.deepEqual([await b.box.flush(), b.waiting(), b.log], [true, [], ["here", "here"]]);
+  b.box.add({ what: "again" }, 6000);
+  b.over(6000);
+  await b.box.flush();
+  assert.ok(b.log.includes("sent again"));
+  b.box.add({ what: "one" }, 6000);
+  b.box.add({ what: "two" }, 6000);
+  await b.box.flush();
+  assert.deepEqual([b.waiting(), b.log.includes("sent one")], [["two"], true]);
+});
+
+test("outbox: left while something is held, a beacon takes it and it is sent once more; it never overtakes what was done before it", async () => {
+  const alone = browser(() => 200);
+  alone.box.add({ what: "tick" }, 6000);
+  alone.leave();
+  await alone.box.flush();
+  assert.deepEqual([alone.log, alone.waiting()], [["beacon /tick?page", "/token 200", "/tick?tok 200", "sent tick", "here"], []]);
+  const after = browser(() => 200);
+  after.box.add({ what: "rename" });
+  after.box.add({ what: "tick" }, 6000);
+  after.leave();
+  await after.box.flush();
+  assert.deepEqual(after.log, ["/token 200", "/rename?tok 200", "sent rename", "/tick?tok 200", "sent tick", "here"]);
 });
 
 test("outbox: a browser that keeps nothing still sends", async () => {

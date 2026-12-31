@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { OUTBOX } from "../core/pageapp.ts";
-import { esc, icon, pageStart } from "../core/ui.ts";
+import { esc, icon, pageStart, PUP_ART, PUP_JS } from "../core/ui.ts";
 import { counts, dueClass, isFocus, listItems, type Item } from "./store.ts";
 import { parseQuick } from "./quickdate.ts";
 import { dueLabel, localOf, todayIn } from "./when.ts";
@@ -101,16 +101,16 @@ const bucket = (b: Bucket, items: readonly Item[], now: number, zone: string, ba
  * into the outbox (core/pageoutbox.js: kept in localStorage with the moment it was made, sent oldest first, gone only when the server has it), and is painted on the page at once. The page reloads itself every minute (not while
  * sending or editing, or just after a date button, so a reshuffle does not jump), and after a pin, an add and anything sent late. What it keeps in the browser is named by the link (B), so two conversations' pages on one
  * device do not mix. parseQuick, stepDate and dueLabel are inlined from their own source, so the page shows what the server will do.
- * A tick waits UNDO_MS in the queue before it is sent, so "Undo" just takes it out again; any other action, or leaving the page, sends it at once (by a beacon when leaving: it stays queued too, and the server never does one twice).
+ * A tick is held in the outbox for UNDO_MS, so "Undo" just takes it out again.
  * The pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage). A reload keeps which sections are open and where it was scrolled (sessionStorage).
  * An installed app still opens the last copy when the computer is off (core/pageworker.js); a copy older than the reloads says so in the header line. Without script the forms post and the server redirects back.
  */
 const UNDO_MS = 6000;
 const SCRIPT = String.raw`(()=>{
-document.documentElement.classList.add("js");
+${PUP_JS}document.documentElement.classList.add("js");
 const B=document.body.dataset.base;
 const $=(q,e=document)=>e.querySelector(q),$$=(q,e=document)=>[...e.querySelectorAll(q)];
-const H=$(".h"),N=document.createElement("span"),note=$("#note"),SUM=$("#sum"),T=$("#toast"),C=$("#cmdk");H.append(N);
+const H=$(".h"),N=document.createElement("span"),note=$("#note"),SUM=$("#sum"),T=$("#toast"),C=$("#cmdk"),pup=PUP.el(),spot=$("#pup");H.append(N);spot.append(pup);
 if(Date.now()-H.dataset.at>150000)H.append(" · offline copy of "+new Date(+H.dataset.at).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}));
 const S=sessionStorage,K=B+"#page",secs=()=>$$("details");
 const save=()=>{try{const o={};secs().forEach((d)=>{o[d.dataset.k]=d.open});S.setItem(K,JSON.stringify({o,y:scrollY,r:$("li.open")?.dataset.id}))}catch(e){}};
@@ -127,6 +127,7 @@ let lead=true;[...ul.children].forEach((li)=>{if(!li.hidden){li.classList.toggle
 const open=$$("li[data-id]:not(.gone)"),late=open.filter((li)=>li.classList.contains("late")).length;
 SUM.textContent=open.length+" open"+(late?" · "+late+" overdue":"");
 note.textContent=sel.size?(shown?"":"Nothing matches these filters."):!open.length?"Nothing open.":today?"":"Today is clear.";note.hidden=!note.textContent;
+pup.dataset.glad=+(!sel.size&&!today);PUP.schedule();
 P.forEach((b)=>b.setAttribute("aria-pressed",sel.has(b.dataset.p)));if(A)A.setAttribute("aria-pressed",!sel.size)};
 const parseQuick=${parseQuick};
 const stepDate=${stepDate};
@@ -134,7 +135,7 @@ const dueLabel=${dueLabel};
 const now=()=>{const d=new Date;return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const hint=(t)=>{const p=parseQuick(t,now());return p.due?p.title+" · "+dueLabel(p.due,now()):t};
 const more=(li,on)=>{$$("li.open").forEach((x)=>{if(x!==li)more(x,false)});li.classList.toggle("open",on);$(".more",li).setAttribute("aria-expanded",on)};
-let q=0,again=false,held=0,timer;
+let q=0,again=false;
 const paint=(a)=>{const[id,what]=a.path.split("/");
 if(id==="add"){let d=$("#wait");if(!d){d=document.createElement("details");d.id="wait";d.className="sec";d.dataset.k="Waiting to be added";d.open=true;d.innerHTML='<summary>Waiting to be added <span class="n"></span><span class="peek"></span></summary><ul class="sheet list"></ul>';note.before(d)}
 const li=document.createElement("li"),t=document.createElement("span");li.className="fin";t.className="t";t.textContent=hint(a.f.title);li.append(t);$("ul",d).append(li);apply();return}
@@ -147,16 +148,16 @@ d.textContent=dueLabel(due,now());li.classList.remove("late");
 ["earlier","later"].forEach((x)=>{const b=$('[value="'+x+'"]',li),n=(x==="later"||to>now())&&stepDate(due,x,now());b.disabled=!n;$(".l",b).textContent=n?dueLabel(n,now()):"Earlier"})}
 else{more(li,false);li.classList.add("gone");setTimeout(apply,450)}};
 try{if(S.getItem(B+"#lost")){S.removeItem(B+"#lost");N.textContent=" · a change could not be made"}}catch(e){}
-const box=(${OUTBOX})({base:B,key:B+"#queue",token:true,ready:(a)=>a.at!==held,
+const box=(${OUTBOX})({base:B,key:B+"#queue",token:C?C.dataset.token:"",
 request:(a,token)=>["/"+a.path,{method:"POST",body:new URLSearchParams({...a.f,at:a.at,token})}],
 refused:(a,status)=>{if(status!==410)try{again=true;S.setItem(B+"#lost","1")}catch(e){}},
-state:(away)=>{if(away)again=true;const n=box.list().filter((a)=>a.at!==held).length;N.textContent=away&&n?" · "+n+(n===1?" change":" changes")+" waiting to sync":"";
-if(!away&&again&&!held&&!$(".t input")&&(!C||C.hidden)){save();location.reload()}}});
-const send=async()=>{if(box.list().length&&box.list()[0].at!==held&&await box.flush()&&!again)fetch(B).catch(()=>{})};
-const free=()=>{clearTimeout(timer);held=0;if(T)T.hidden=true};
-const act=(path,f)=>{free();const a=box.add({path,f});if(/add$|focus$/.test(path))again=true;if(/move$/.test(path))q=Date.now();
-paint(a);const li=/done$/.test(path)&&$('li[data-id="'+path.split("/")[0]+'"]');
-if(li&&T){held=a.at;$("span",T).textContent="Done: "+text(li);$("button",T).onclick=()=>{box.drop(a.at);free();li.classList.remove("gone");apply();send()};T.hidden=false;timer=setTimeout(()=>{free();send()},${UNDO_MS})}
+freed:()=>{pup.classList.remove("near");if(T)T.hidden=true},
+state:(away)=>{if(away)again=true;const n=box.list().filter((a)=>a.at!==box.held()).length;N.textContent=away&&n?" · "+n+(n===1?" change":" changes")+" waiting to sync":"";
+if(away||box.held())return;if(again&&!$(".t input")&&(!C||C.hidden)){save();location.reload()}else fetch(B).catch(()=>{})}});
+const send=()=>{if(box.list().length&&box.list()[0].at!==box.held())box.flush()};
+const act=(path,f)=>{const li=T&&/done$/.test(path)&&$('li[data-id="'+path.split("/")[0]+'"]'),a=box.add({path,f},li?${UNDO_MS}:0);if(/add$|focus$/.test(path))again=true;if(/move$/.test(path))q=Date.now();
+paint(a);
+if(li){$("span",T).textContent="Done: "+text(li);$("button",T).onclick=()=>{box.drop(a.at);box.free();li.classList.remove("gone");apply();send()};T.hidden=false;pup.classList.toggle("near",spot.getBoundingClientRect().top<0);PUP.react("cheer")}
 send()};
 apply();
 try{const v=JSON.parse(S.getItem(K)||"null");S.removeItem(K);if(v){secs().forEach((d)=>{if(d.dataset.k in v.o)d.open=v.o[d.dataset.k]});const li=v.r&&$('li[data-id="'+v.r+'"]');if(li)more(li,true);scrollTo(0,v.y)}}catch(e){}
@@ -190,17 +191,14 @@ document.addEventListener("dblclick",(e)=>{const t=e.target.closest("li[data-id]
 const mouse=matchMedia("(hover:hover) and (pointer:fine)");
 document.addEventListener("click",(e)=>{const li=e.target.closest("li[data-id]");if(!li)return;
 if(e.target.closest(".ren")){more(li,false);edit(li)}else if(e.target.closest(".more")||(!mouse.matches&&!e.target.closest("button,input"))){more(li,!li.classList.contains("open"));if(li.matches(".open"))li.scrollIntoView({block:"nearest",behavior:"smooth"})}});
-setInterval(()=>{if(box.busy()||held||$(".t input")||(C&&!C.hidden)||Date.now()-q<20000)return;save();location.reload()},60000);
+setInterval(()=>{if(box.busy()||box.held()||$(".t input")||(C&&!C.hidden)||Date.now()-q<20000)return;save();location.reload()},60000);
 document.addEventListener("submit",(e)=>{const f=e.target,b=e.submitter;e.preventDefault();
 if(!f.closest(".gone"))act(new URL(f.action).pathname.slice(B.length+1),b&&b.name?{[b.name]:b.value}:{})});
 if(box.list().length){again=true;box.list().forEach(paint);send()}
-document.addEventListener("visibilitychange",()=>{
-if(document.hidden&&held){const a=box.list().find((x)=>x.at===held);if(a)navigator.sendBeacon(B+"/"+a.path,new URLSearchParams({...a.f,at:a.at,token:C.dataset.token}));free()}
-send()});
 })();`;
 
-/** The start of the two pages behind the PIN, with a header: the `title`, the line under it and what stands at its right. */
-export const pageHead = (title: string, css: string, base: string, line: string, right: string): string => `${pageStart(title, css, base, true)}<header class="top"><div class="hello"><h1>${title}</h1>${line}</div>${right}</header>`;
+/** The start of the two pages behind the PIN, with a header: the `title`, the line under it and what stands at its right and left. */
+export const pageHead = (title: string, css: string, base: string, line: string, right: string, left = ""): string => `${pageStart(title, css, base, true)}<header class="top">${left}<div class="hello"><h1>${title}</h1>${line}</div>${right}</header>`;
 /** The link in each page's header to the other one. */
 export const navLink = (href: string, label: string): string => `<a class="link" href="${esc(href)}">${label}</a>`;
 const CSS = readFileSync(new URL("./taskspage.css", import.meta.url), "utf8");
@@ -213,8 +211,8 @@ export function tasksPage(key: string, now: number, zone: string, token?: string
   const g = groupOpen(open, now, zone);
   const plus = nonce && token ? `<button type="button" class="icon-btn" id="plus" title="Find or add a task (Cmd+K)" aria-label="Find or add a task">${icon("plus")}</button>` : "";
   const note = !open.length ? "Nothing open." : g.Today.length || g[FOCUS].length ? "" : "Today is clear.";
-  return `${pageHead("Tasks", CSS, base, `<p class="h" data-at="${now}"><span id="sum">${open.length} open${c.overdue ? ` · ${c.overdue} overdue` : ""}</span></p>`, `${navLink(`${base}/done`, "What was done")}${plus}`)}
+  return `${pageHead("Tasks", CSS, base, `<p class="h" data-at="${now}"><span id="sum">${open.length} open${c.overdue ? ` · ${c.overdue} overdue` : ""}</span></p>`, `${navLink(`${base}/done`, "What was done")}${plus}`, nonce ? '<span id="pup"></span>' : "")}
 ${nonce ? pillBar([...open, ...done]) : ""}<p id="note"${note ? "" : " hidden"}>${note}</p>
 ${BUCKETS.map((b) => bucket(b, g[b], now, zone, base, token)).join("")}
-${section("Done in the last 7 days", done.length, done.map((i) => doneRow(i, now, zone)).join(""), false, " past")}</main>${nonce && token ? `<div id="toast" class="sheet" role="status" hidden><span></span><button type="button">Undo</button></div><div id="cmdk" data-token="${esc(token)}" role="dialog" aria-modal="true" aria-label="Find or add a task" hidden><div class="sheet"><input class="field" type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" maxlength="200" autocomplete="off" enterkeyhint="go"><ul></ul></div></div>` : ""}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
+${section("Done in the last 7 days", done.length, done.map((i) => doneRow(i, now, zone)).join(""), false, " past")}</main>${nonce && token ? `<div id="toast" class="sheet" role="status" hidden><span></span><button type="button">Undo</button></div><div id="cmdk" data-token="${esc(token)}" role="dialog" aria-modal="true" aria-label="Find or add a task" hidden><div class="sheet"><input class="field" type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" maxlength="200" autocomplete="off" enterkeyhint="go"><ul></ul></div></div>` : ""}${nonce ? `${PUP_ART}<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
 }

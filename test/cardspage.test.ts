@@ -364,6 +364,10 @@ test("review: an answer given while Ted was away counts for its own day, once, a
     assert.deepEqual([j.card.last, j.card.due, j.stats.rightStreak], ["2026-05-11", "2026-05-13", 2], "answered in chat since: the late one is logged, the newer one stands");
     await send(r!.id, true, NOON + DAY);
     assert.equal(convDb(c).num("SELECT MAX(at) FROM card_reviews"), NOON, "a clock that is ahead: now at the latest");
+    const rows = () => convDb(c).num("SELECT COUNT(*) FROM card_reviews");
+    const before = rows();
+    await send(r!.id, true, NOON + DAY);
+    assert.equal(rows(), before, "and sent again: recorded once");
   } finally {
     s.close();
   }

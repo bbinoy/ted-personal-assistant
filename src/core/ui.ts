@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
 
-// The design system of Ted's web pages, shared by the learning cards (modules/cards/page.html), the task list (tasks/taskspage.ts) and what was done (conversation/donepage.ts): one stylesheet (ui.css) and one icon set.
-// A page inlines both, since its CSP loads nothing from outside.
+// The design system of Ted's web pages, shared by the learning cards (modules/cards/page.html), the task list (tasks/taskspage.ts) and what was done (conversation/donepage.ts): one stylesheet (ui.css), one icon set and one pup.
+// A page inlines them, since its CSP loads nothing from outside.
 
 export const UI_CSS = readFileSync(new URL("./ui.css", import.meta.url), "utf8");
+
+/** The pup: its drawing, inline in the body, and its moves (`PUP`), inline in the script. PUP.el() makes one, PUP.react("cheer") lets it cheer. */
+export const PUP_ART = readFileSync(new URL("./pup.svg", import.meta.url), "utf8");
+export const PUP_JS = readFileSync(new URL("./pup.js", import.meta.url), "utf8");
 
 /** The inside of each icon: a 24 by 24 line drawing in the current colour. Static markup only. */
 export const ICONS = {
