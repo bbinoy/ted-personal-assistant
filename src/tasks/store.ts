@@ -317,6 +317,15 @@ export function addedByLooks(key: string, since: number): Item[] {
   return readDb(key)?.all<Row>(`SELECT i.* FROM items i JOIN task_events e ON e.item_id = i.id WHERE ${byLooks} AND e.at >= ? ORDER BY i.id LIMIT 50`, LOOK_BY, since).map(toItem) ?? [];
 }
 
+/** The items finished or dropped since an instant and still closed, newest first (a repeating one stays open: its last round is what was finished): the fact a run is told so that an older source does not bring them back (tasks/render.ts tasksFacts). */
+export function closedLately(key: string, since: number, max: number): { item: Item; at: number }[] {
+  const rows = readDb(key)?.all<Row & { closed_at: number }>(
+    "SELECT i.*, e.at AS closed_at FROM items i JOIN task_events e ON e.id = (SELECT MAX(id) FROM task_events WHERE item_id = i.id AND action IN ('done', 'dropped')) WHERE (i.status IN ('done', 'dropped') OR (i.repeat IS NOT NULL AND e.action = 'done')) AND e.at >= ? ORDER BY e.at DESC, e.id DESC LIMIT ?",
+    since, max,
+  ) ?? [];
+  return rows.map((r) => ({ item: toItem(r), at: r.closed_at }));
+}
+
 /** Open items whose due date or reminder was moved on at least `min` different calendar days in `zone` (history rows 'edited' that set due or remind_at; many clicks in one sitting are one day), with that day count and when the first move was: the fact a run is told about tasks that slide (tasks/render.ts tasksFacts). */
 export function slidingItems(key: string, min: number, zone: string): { item: Item; moves: number; since: number }[] {
   const db = readDb(key);

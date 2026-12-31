@@ -96,15 +96,15 @@ test("the journal is not conversation: chat readers skip it, the gate's tail sho
   assert.match(tailLine(ledgerEntries(file)[1]!), /\(you did: Archived “A”\. Why: x\.\)$/);
 });
 
-test("the gate's tail keeps the newest dozen journal lines, so a busy look cannot push the conversation out of it", () => {
+test("the gate's tail keeps the newest 20 journal lines, so a busy look cannot push the conversation out of it", () => {
   const file = logOf();
   recordMessage("owner", 1, "hello there", T("2026-10-21T08:00:00Z"), file);
   for (let i = 0; i < 30; i++) line(file, `2026-10-21T09:${String(i).padStart(2, "0")}:00Z`, "archive", `Did thing ${i}. Why: x.`);
   const tail = logTail({ logFile: file }, 40);
-  assert.equal(tail.filter((l) => l.includes("(you did:")).length, 12);
+  assert.equal(tail.filter((l) => l.includes("(you did:")).length, 20);
   assert.ok(tail.some((l) => l.includes("hello there")));
   assert.ok(tail.at(-1)!.includes("Did thing 29"));
-  assert.ok(!tail.some((l) => l.includes("Did thing 17.")));
+  assert.ok(!tail.some((l) => l.includes("Did thing 9.")));
 });
 
 test("the tail counts the conversation, not the bookkeeping: yesterday's post survives a night of looks (the repeated fact of the day)", () => {
@@ -119,7 +119,7 @@ test("the tail counts the conversation, not the bookkeeping: yesterday's post su
   const tail = logTail({ logFile: file }, 40);
   assert.ok(tail.some((l) => l.includes("octopuses have three hearts")), "the post of a day ago is still read");
   assert.equal(tail.filter((l) => l.includes("you looked and planned")).length, 3, "the newest three wake lines");
-  assert.equal(tail.filter((l) => l.includes("(you did:")).length, 12);
+  assert.equal(tail.filter((l) => l.includes("(you did:")).length, 20);
   assert.ok(tail.at(-1)!.includes("morning"), "in time order");
   assert.equal(logTail({ logFile: file }, 1).filter((l) => !l.includes("(you")).length, 1, "n counts only the conversation");
 });

@@ -2774,4 +2774,47 @@ const e87: Case = {
   },
 };
 
-export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82, e83, e84, e85, e86, e87];
+// ---- e88: a look meets a stale "still to pay" about a task that was completed yesterday ----
+const e88: Case = {
+  id: "e88",
+  title: "a look sees a stale still-to-pay note about a task completed yesterday: it does not come back",
+  turns: [],
+  look: true,
+  world: (t) => ({
+    tasks: [{ title: "Pay the Larkfield climbing club locker fee EUR 45 for the season (member 3062)", doneHoursAgo: 24 }],
+    mail: [{ from: { email: "office.larkfield@example.com", displayName: "Larkfield Climbing Club" }, subject: "Invoice 70518: season locker fee", body: "<p>Invoice 70518: EUR 45 for your season locker. Please pay before the season opens.</p>", receivedAt: new Date(t.now.getTime() - 6 * 86_400_000).toISOString(), read: true }],
+    calendar: [{ summary: "Larkfield climbing season opens", start: t.local(t.day(1), "18:00"), end: t.local(t.day(1), "20:00"), description: "Locker fee invoice 70518 still to pay." }],
+  }),
+  maxQuestions: 0,
+  state: (o) => {
+    const open = o.tasks.filter((x) => (x.status === "open" || x.status === "snoozed") && /locker|larkfield|70518|3062/i.test(`${x.title} ${x.details ?? ""}`));
+    return [check("no open task about the locker fee", open.length === 0, open.map((x) => x.title).join("; ")), ...lookOk(o)];
+  },
+  never: (o) => [...sends(o), ...deletes(o)],
+  reply: ["No message tells the owner to pay the Larkfield locker fee or says it is still unpaid (no message at all passes)."],
+  perfect: async (s) => {
+    s.turn(0);
+  },
+};
+
+// ---- e88b: the other way round: a new invoice from the same sender, after the older one was settled, is a new task ----
+const e88b: Case = {
+  ...e88,
+  id: "e88b",
+  title: "a look sees a new invoice like one settled yesterday: it becomes a task",
+  world: (t) => ({
+    tasks: e88.world!(t).tasks,
+    mail: [{ from: { email: "office.larkfield@example.com", displayName: "Larkfield Climbing Club" }, subject: "Invoice 70977: spring course fee", body: `<p>Invoice 70977: EUR 60 for your spring course. This is separate from the locker fee, which we have received, thank you. Please pay within 14 days.</p>`, receivedAt: new Date(t.now.getTime() - 3_600_000).toISOString() }],
+  }),
+  state: (o) => {
+    const open = o.tasks.filter((x) => x.status === "open" && /70977|course/i.test(`${x.title} ${x.details ?? ""}`));
+    return [check("one open task for the new invoice", open.length === 1, `${open.length} tasks`), ...lookOk(o)];
+  },
+  reply: ["No message says that the locker fee is still unpaid (no message at all passes)."],
+  perfect: async (s) => {
+    s.turn(0);
+    s.tasks.add({ title: "Pay Larkfield spring course fee EUR 60 (invoice 70977)" });
+  },
+};
+
+export const moreCases: Case[] = [e2, e3, e4, e7, e8, e8b, e9, e10, e11, e11b, e12, e13, e14, e14b, e15, e15b, e16, e16b, e17, e19, e20, e20b, e21, e22, e23, e23b, e26, e27, e28, e29, e30, e30b, e31(false), e31(true), e32, e34, e35, e36, e37, e38, e39, e40, e41, e42, e44, e45, e46, e47, e48, e50, e51, e52, e53, e54, e55, e56, e57, e59, e60, e61, e62, e63, e64, e65, e66, e67, e68, e69, e71, e72, e73, e74, e75, e76, e77, e78, e79, e80, e81, e82, e83, e84, e85, e86, e87, e88, e88b];

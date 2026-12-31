@@ -27,7 +27,11 @@ const opts = { signal: new AbortController().signal } as never;
 const GROUP = "Zm9yZ2Vmb3JnZWZvcmdlZm9yZ2U";
 setContinuation(() => {});
 const sent: { text: string; ts: number }[] = [];
-const send = async (text: string) => (sent.push({ text, ts: Date.now() }), Date.now());
+const send = async (text: string) => {
+  const ts = Math.max(Date.now(), (sent.at(-1)?.ts ?? 0) + 1); // (one clock reading, and no two alike: an answer finds its question by it, and a question nobody answers keeps the process up for an hour)
+  sent.push({ text, ts });
+  return ts;
+};
 const compose = (async (q: { details: string }) => ({ text: `Shall I? ${q.details.split("\n")[0]}`, ms: 0 })) as never;
 const approverOf = (scope: string) => makeApprove(send, { scope, source: scope === "owner" ? "chat" : "group", mayPay: false, compose });
 let n = 0;

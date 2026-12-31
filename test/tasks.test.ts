@@ -568,7 +568,7 @@ test("tasks: the facts say on how many days an open task's due date or reminder 
   S.completeItem(scope(k), finished.item.id);
   const f = tasksFacts(k, NOW, ZONE);
   assert.match(f.text, new RegExp(`#${slide.item.id} Book flights for the trip \\| moved on 6 days since 12 Oct`));
-  assert.doesNotMatch(f.text, /Renew the pass|Tidy the shelf|Pay the fee/);
+  assert.doesNotMatch(f.text.slice(f.text.indexOf("Open tasks whose")), /Renew the pass|Tidy the shelf|Pay the fee/);
   assert.equal(tasksFacts(fresh(), NOW, ZONE).text, "");
 });
 
@@ -621,4 +621,36 @@ test("tasks: tags are normalised, stored with the item, replaced by an edit, sho
   await t.update_task!.handler({ id, tags: null });
   assert.equal(S.getItem(k, id)?.tags, undefined);
   assert.equal(tasksFacts(fresh(), NOW, ZONE).text, "");
+});
+
+// ---- what was closed lately is a fact every run gets: an older source does not bring it back ----
+
+test("tasks: what was closed in the last 7 days is in the facts, newest first; reopened, older and other lists' items are not", () => {
+  const DAY = 86_400_000;
+  const k = fresh();
+  const add = (title: string, ago: number) => S.addItem(scope(k, { now: NOW - ago }), { title }).item.id;
+  const fee = add("Pay the locker fee", 9 * DAY);
+  const old = add("Order chalk", 9 * DAY);
+  const moot = add("Bring the rope", 9 * DAY);
+  const back = add("Call the club", 9 * DAY);
+  S.completeItem(scope(k, { now: NOW - 8 * DAY }), old);
+  S.dropItem(scope(k, { now: NOW - 2 * DAY }), moot);
+  S.completeItem(scope(k, { now: NOW - 2 * DAY }), back);
+  S.reopenItem(scope(k, { now: NOW - DAY }), back);
+  S.completeItem(scope(k), fee);
+  const f = tasksFacts(k, NOW, ZONE).text;
+  assert.match(f, /Closed in the last 7 days, so settled:[^\n]*\n#1 Pay the locker fee \| done [^|\n]+\n#3 Bring the rope \| dropped [^|\n]+$/);
+  assert.equal(tasksFacts(fresh(), NOW, ZONE).text, "");
+});
+
+test("tasks: a finished round of a repeating item is told as done with its next due; a closed mail task marks the facts untrusted", () => {
+  const k = fresh();
+  const rent = S.addItem(scope(k, { now: NOW - 86_400_000 }), { title: "Pay the hall rent", due: "2026-10-21", repeat: "monthly" }).item.id;
+  assert.equal(S.completeItem(scope(k), rent).item.status, "open");
+  const f = tasksFacts(k, NOW, ZONE).text;
+  assert.match(f, /#1 Pay the hall rent \| done [^|\n]+\(repeats: only this round, next due [^)\n]*21 Nov[^)\n]*\)$/);
+  const m = fresh();
+  const id = S.addItem(scope(m), { title: "Answer the club", sourceKind: "mail", sourceRef: "5000" }).item.id;
+  S.dropItem(scope(m), id);
+  assert.equal(tasksFacts(m, NOW, ZONE).fromMail, true);
 });

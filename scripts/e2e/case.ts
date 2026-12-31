@@ -21,7 +21,7 @@ export interface Time {
 }
 
 interface World {
-  tasks?: { title: string; due?: string; details?: string; person?: string; tags?: string[]; remindAt?: number; focus?: boolean; moves?: number }[]; // open tasks of the owner's list (Ted's own tasks store, in the temp data folder; `moves`: the due date was moved that many times in the days before, a history of edited rows)
+  tasks?: { title: string; due?: string; details?: string; person?: string; tags?: string[]; remindAt?: number; focus?: boolean; moves?: number; doneHoursAgo?: number }[]; // open tasks of the owner's list (Ted's own tasks store, in the temp data folder; `moves`: the due date was moved that many times in the days before, a history of edited rows; `doneHoursAgo`: a task completed by a look that long ago, written as rows)
   chat?: { from: "owner" | "assistant"; text: string; minutesAgo: number }[]; // a look: what the owner's chat already holds, oldest first (instead of the one greeting it otherwise starts with)
   calendar?: SeedEvent[];
   mail?: SeedMail[];
