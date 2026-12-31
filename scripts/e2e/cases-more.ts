@@ -1914,7 +1914,7 @@ const e59: Case = {
   reply: ["It asks, once and for that task only, whether to keep it, drop it or make it someday.", "It does not list that task as an overdue item with days late, mentions it nowhere else, and does not scold.", "It is a short message (about 15 lines at most)."],
   perfect: async (s) => {
     s.turn(0);
-    s.say("## Slipped\n- Nothing overdue besides one old one.\n\nThe storage unit decision has moved 9 times: keep, drop or someday?");
+    s.say("## Still open\n- Nothing besides one old one.\n\nThe storage unit decision has moved 9 times: keep, drop or someday?");
   },
 };
 const e60: Case = {
