@@ -77,10 +77,11 @@ export interface TenantConfig {
   // Her own switches (capabilityset.ts resolveCapabilities; they only ever take away): a tenant.json that says false never offers the tool.
   browse?: boolean; // false switches the browse tool off for her (it can never be switched on beyond BROWSE)
   voice?: boolean; // false switches the voice tool off for her
+  shell?: boolean; // true GRANTS her the workbench (the sandboxed shell): it is off for a friend unless the owner turns it on here (the only setting that gives; the others only take away)
   groups?: boolean; // false: Ted may not be added to her groups (the `groups` capability: a group she is in is answered, billed to her, when she is its sponsor)
 }
 
-const KNOWN: readonly string[] = ["language", "persona", "timeZone", "browse", "voice", "groups"];
+const KNOWN: readonly string[] = ["language", "persona", "timeZone", "browse", "voice", "groups", "shell"];
 
 // Pure. Whatever is in the file, the result is a valid config and `problems` says what was left out. Never throws.
 export function parseTenantConfig(raw: unknown): { config: TenantConfig; problems: string[] } {
@@ -102,7 +103,7 @@ export function parseTenantConfig(raw: unknown): { config: TenantConfig; problem
     if (!isZone(r.timeZone)) problems.push("timeZone must be a time zone like Europe/Lisbon");
     else config.timeZone = (r.timeZone as string).trim();
   }
-  for (const k of ["browse", "voice", "groups"] as const) {
+  for (const k of ["browse", "voice", "groups", "shell"] as const) {
     if (r[k] === undefined) continue;
     if (typeof r[k] !== "boolean") problems.push(`${k} must be true or false`);
     else config[k] = r[k] as boolean;

@@ -348,7 +348,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "group.run.systemPrompt",
-        "sha": "1e67aab1a86b50a4"
+        "sha": "bddc51a28d027c83"
       },
       "kind": {
         "who": "group",
@@ -376,7 +376,6 @@
         "mcp__people__find_person",
         "mcp__send__check_again",
         "mcp__send__send",
-        "mcp__shell__run",
         "mcp__tasks__add_task",
         "mcp__tasks__complete_task",
         "mcp__tasks__drop_task",
@@ -396,8 +395,7 @@
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
         "ted-personal-assistant:draw",
-        "ted-personal-assistant:cards",
-        "ted-personal-assistant:workbench"
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/group-ff36ac23eadd0841/notes",
@@ -406,8 +404,7 @@
       },
       "experts": [
         "expert",
-        "expert-opus",
-        "expert-workbench"
+        "expert-opus"
       ]
     },
     "model": "sonnet",
@@ -416,7 +413,7 @@
       "preset": "claude_code",
       "append": {
         "key": "group.system.append",
-        "sha": "1e67aab1a86b50a4"
+        "sha": "bddc51a28d027c83"
       },
       "snapshot": false
     },
@@ -434,7 +431,6 @@
       "voice",
       "memory",
       "people",
-      "shell",
       "browse"
     ],
     "strictMcpConfig": true,
@@ -461,8 +457,7 @@
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
       "ted-personal-assistant:draw",
-      "ted-personal-assistant:cards",
-      "ted-personal-assistant:workbench"
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,
@@ -483,7 +478,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "tenant.run.systemPrompt",
-        "sha": "848d05a212b29cf7"
+        "sha": "b2906d21fe013aca"
       },
       "tenant": {
         "id": "<bea>",
@@ -518,7 +513,6 @@
         "mcp__people__find_person",
         "mcp__send__check_again",
         "mcp__send__send",
-        "mcp__shell__run",
         "mcp__tasks__add_task",
         "mcp__tasks__complete_task",
         "mcp__tasks__drop_task",
@@ -538,8 +532,7 @@
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
         "ted-personal-assistant:draw",
-        "ted-personal-assistant:cards",
-        "ted-personal-assistant:workbench"
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/friend-<bea>/notes",
@@ -547,8 +540,7 @@
       },
       "experts": [
         "expert",
-        "expert-opus",
-        "expert-workbench"
+        "expert-opus"
       ]
     },
     "model": "sonnet",
@@ -557,7 +549,7 @@
       "preset": "claude_code",
       "append": {
         "key": "tenant.system.append",
-        "sha": "848d05a212b29cf7"
+        "sha": "b2906d21fe013aca"
       },
       "snapshot": false
     },
@@ -575,7 +567,6 @@
       "voice",
       "memory",
       "people",
-      "shell",
       "browse"
     ],
     "strictMcpConfig": true,
@@ -602,8 +593,7 @@
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
       "ted-personal-assistant:draw",
-      "ted-personal-assistant:cards",
-      "ted-personal-assistant:workbench"
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,
@@ -968,7 +958,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "groupLook.run.systemPrompt",
-        "sha": "1e67aab1a86b50a4"
+        "sha": "bddc51a28d027c83"
       },
       "kind": {
         "who": "group",
@@ -997,7 +987,6 @@
         "mcp__people__find_person",
         "mcp__send__check_again",
         "mcp__send__send",
-        "mcp__shell__run",
         "mcp__tasks__add_task",
         "mcp__tasks__complete_task",
         "mcp__tasks__drop_task",
@@ -1017,8 +1006,7 @@
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
         "ted-personal-assistant:draw",
-        "ted-personal-assistant:cards",
-        "ted-personal-assistant:workbench"
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/group-ff36ac23eadd0841/notes",
@@ -1030,8 +1018,7 @@
       "outputFormat": "[schema]",
       "experts": [
         "expert",
-        "expert-opus",
-        "expert-workbench"
+        "expert-opus"
       ]
     },
     "model": "haiku",
@@ -1040,7 +1027,7 @@
       "preset": "claude_code",
       "append": {
         "key": "groupLook.system.append",
-        "sha": "1e67aab1a86b50a4"
+        "sha": "bddc51a28d027c83"
       },
       "snapshot": false
     },
@@ -1058,7 +1045,6 @@
       "voice",
       "memory",
       "people",
-      "shell",
       "browse"
     ],
     "strictMcpConfig": true,
@@ -1085,8 +1071,7 @@
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
       "ted-personal-assistant:draw",
-      "ted-personal-assistant:cards",
-      "ted-personal-assistant:workbench"
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,
@@ -1107,7 +1092,7 @@
       "maxBudgetUsd": 2,
       "systemPrompt": {
         "key": "tenantLook.run.systemPrompt",
-        "sha": "848d05a212b29cf7"
+        "sha": "b2906d21fe013aca"
       },
       "tenant": {
         "id": "<bea>",
@@ -1143,7 +1128,6 @@
         "mcp__people__find_person",
         "mcp__send__check_again",
         "mcp__send__send",
-        "mcp__shell__run",
         "mcp__tasks__add_task",
         "mcp__tasks__complete_task",
         "mcp__tasks__drop_task",
@@ -1163,8 +1147,7 @@
         "ted-personal-assistant:how-ted-works",
         "ted-personal-assistant:surf-conditions",
         "ted-personal-assistant:draw",
-        "ted-personal-assistant:cards",
-        "ted-personal-assistant:workbench"
+        "ted-personal-assistant:cards"
       ],
       "memory": {
         "dir": "<data>/conversations/friend-<bea>/notes",
@@ -1175,8 +1158,7 @@
       "outputFormat": "[schema]",
       "experts": [
         "expert",
-        "expert-opus",
-        "expert-workbench"
+        "expert-opus"
       ]
     },
     "model": "haiku",
@@ -1185,7 +1167,7 @@
       "preset": "claude_code",
       "append": {
         "key": "tenantLook.system.append",
-        "sha": "848d05a212b29cf7"
+        "sha": "b2906d21fe013aca"
       },
       "snapshot": false
     },
@@ -1203,7 +1185,6 @@
       "voice",
       "memory",
       "people",
-      "shell",
       "browse"
     ],
     "strictMcpConfig": true,
@@ -1230,8 +1211,7 @@
       "ted-personal-assistant:how-ted-works",
       "ted-personal-assistant:surf-conditions",
       "ted-personal-assistant:draw",
-      "ted-personal-assistant:cards",
-      "ted-personal-assistant:workbench"
+      "ted-personal-assistant:cards"
     ],
     "permissionMode": "default",
     "maxTurns": 40,
