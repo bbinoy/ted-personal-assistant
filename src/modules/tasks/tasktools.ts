@@ -1,13 +1,17 @@
 import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { Source } from "../../core/audit.ts";
+import { convIdOfKey } from "../../core/convpaths.ts";
+import { emitRecord } from "../../core/events.ts";
 import { fence } from "../../core/fence.ts";
 import { isTenantKey, OWNER_KEY } from "../../core/ownerkey.ts";
+import { settings } from "../../core/settings.ts";
 import { counts, addItem, LOOK_BY, completeItem, dropItem, editItem, KINDS, listItems, reopenItem, snoozeItem, SOURCE_KINDS, TaskError, type Filter, type Item, type Patch, type Scope, type Status } from "../../tasks/store.ts";
 import { echoLines, itemLine, tagsLine } from "../../tasks/render.ts";
 import { USAGE as REPEAT_USAGE } from "../../tasks/repeat.ts";
 import { parseLocal, showLocal, todayIn, wallToUtc } from "../../tasks/when.ts";
 import { askingIn } from "../voice/voicenote.ts";
+import { taskPageUrl } from "./pageserver.ts";
 import { groupReminderNote } from "../../tasks/grouptasks.ts";
 
 // The `tasks` tools: the conversation's own to-do list, promises and things it waits on (tasks/store.ts, in the conversation's assistant.db). ONE server per run, closed over ONE conversation (its key),
@@ -211,6 +215,20 @@ export function createTasksServer(run: TasksRun) {
         `Hide an item until later: it is not open, overdue or reminded until then, and comes back by itself. Dates as in add_task: until is ${LOCAL} (a bare day means 09:00 that day).`,
         { id: ID, until: z.string().max(16).describe(`When it comes back, ${LOCAL}`) },
         (a) => act((s) => snoozeItem(s, a.id, instant("until", a.until, s.zone))),
+      ),
+      tool(
+        "task_page",
+        "The secret link of this conversation's task list as a web page (tick off, move, pin, rename, add). renew: replace the address, when someone asks for a new one, forgot the PIN or the link may have leaked: the old link stops working, every device is locked out and a new PIN is chosen.",
+        { renew: z.boolean().optional() },
+        async (a) => {
+          const url = taskPageUrl(convIdOfKey(run.key), { renew: a.renew });
+          if (!url) return reply("The task page is not available right now (it is switched off, or this conversation's database is being repaired).", true);
+          emitRecord("task_page", a.renew ? "link-renewed" : "link", run.source, { conversation: convIdOfKey(run.key) }); // (never the link)
+          return reply(
+            `${url}${a.renew ? "\nThis is a new address: the old one no longer works, and a new PIN is chosen on it." : ""}${settings.intake.baseUrl ? "" : "\nIt opens only on the computer the assistant runs on: no public address is set up (docs/SETUP.md, The task page)."}` +
+              "\nPost it only in this conversation. Whoever opens it first chooses its PIN there, so they should open it soon; every new device is asked for the PIN, and again after 30 days. The PIN is never written in the chat: do not ask for it.",
+          );
+        },
       ),
     );
   }

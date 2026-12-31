@@ -319,7 +319,7 @@ test("tasks: who acted and where it came from: the owner, a friend, a group memb
 test("tasks: an unattended run has the chat's task tools ; what it adds is open, attributed to the look, with its mail as the source", async () => {
   const k = fresh();
   const bg = toolsOf({ key: k, source: "background", unattended: true, zone: () => ZONE, now: () => NOW });
-  assert.deepEqual(Object.keys(bg).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "update_task"]);
+  assert.deepEqual(Object.keys(bg).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "task_page", "update_task"]);
   const r = await bg.add_task!.handler({ title: "Pay the invoice", source_kind: "mail", source_ref: "mail-9", due: "2026-10-30" });
   assert.match(text(r), /^Added task #1 'Pay the invoice' \(due Fri 30 Oct\)/);
   const it = S.getItem(k, 1)!;
@@ -330,7 +330,7 @@ test("tasks: an unattended run has the chat's task tools ; what it adds is open,
 });
 
 test("tasks: the permission floor: own-data writes are free in chat and in a look; nothing else reaches the tools", () => {
-  const MUTATORS = ["update_task", "complete_task", "drop_task", "snooze_task"].map((x) => `mcp__tasks__${x}`);
+  const MUTATORS = ["update_task", "complete_task", "drop_task", "snooze_task", "task_page"].map((x) => `mcp__tasks__${x}`);
   const READ = "mcp__tasks__list_tasks";
   const ADD = "mcp__tasks__add_task";
   for (const tool of [READ, ADD, ...MUTATORS]) {
@@ -364,10 +364,10 @@ test("tasks: the server is built per run: the owner's chat, a group, a friend an
   const base = { systemPrompt: "x", maxTurns: 1, maxBudgetUsd: 1 };
   const servers = (o: Parameters<typeof buildOptions>[1]) => buildOptions(async () => ({ approved: true }), o, undefined).mcpServers ?? {};
   const toolNames = (o: Parameters<typeof buildOptions>[1]) => Object.keys(((servers(o) as Record<string, { instance?: { _registeredTools: object } }>).tasks?.instance?._registeredTools ?? {}) as object);
-  assert.equal(toolNames({ ...base, conversation: "owner", kind: OWNER_CHAT, memory: { dir: "/tmp/n" } }).length, 6);
-  assert.equal(toolNames({ ...base, kind: GROUP_CHAT, memory: { dir: "/tmp/n", groupId: "g" }, groupId: "g" }).length, 6);
-  assert.deepEqual(toolNames({ ...base, conversation: "owner", kind: OWNER_LOOK }).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "update_task"], "the owner's look");
-  assert.deepEqual(toolNames({ ...base, kind: GROUP_LOOK, groupId: "g", tools: toolsFor(groupCapabilities(), GROUP_LOOK) }).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "update_task"], "a group's look has no chat memory");
+  assert.equal(toolNames({ ...base, conversation: "owner", kind: OWNER_CHAT, memory: { dir: "/tmp/n" } }).length, 7);
+  assert.equal(toolNames({ ...base, kind: GROUP_CHAT, memory: { dir: "/tmp/n", groupId: "g" }, groupId: "g" }).length, 7);
+  assert.deepEqual(toolNames({ ...base, conversation: "owner", kind: OWNER_LOOK }).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "task_page", "update_task"], "the owner's look");
+  assert.deepEqual(toolNames({ ...base, kind: GROUP_LOOK, groupId: "g", tools: toolsFor(groupCapabilities(), GROUP_LOOK) }).sort(), ["add_task", "complete_task", "drop_task", "list_tasks", "snooze_task", "task_page", "update_task"], "a group's look has no chat memory");
   assert.equal("tasks" in servers({ ...base, kind: BROWSE_RUN }), false);
   assert.equal("tasks" in servers({ ...base, kind: GROUP_CHAT }), false, "an isolated run with no conversation gets no list (not the owner's)");
 });
@@ -406,23 +406,27 @@ test("tasks: /tasks in the owner's chat and a friend's own chat, phone-sized, gr
     if (xs.length) assert.ok(page.includes(`<summary>${b} (${xs.length})</summary>`), b);
   }
   assert.ok(tasksText(k, NOW, ZONE).split("\n").every((l) => l.length <= 60), "phone width");
-  // urgent is marked in text; the link is the owner's alone
+  // urgent is marked in text; the link is the conversation's own
   S.addItem(scope(k), { title: "Pay rent", due: "2026-10-22", urgent: true });
   assert.match(tasksText(k, NOW, ZONE), /Pay rent \u00b7 today \u00b7 urgent/);
-  const url = "https://machine.example.ts.net:9443/tasks";
-  (settings as { tasksPageUrl?: string }).tasksPageUrl = url;
+  const intake = settings.intake as { baseUrl?: string };
+  const was = intake.baseUrl;
   const at = { now: () => new Date(NOW) };
   try {
-    assert.ok(commandReply({ kind: "owner", key: "owner", convId: "owner" }, "/tasks", at)!.endsWith(`\n\nTask page: ${url}`));
     const rec = T.addTenant({ aci: "33333333-4444-4555-8666-777777777777", name: "Zed" })!;
-    const her = { kind: "tenant" as const, key: `tenant:${rec.id}`, convId: friendConvId(rec.id), tenantId: rec.id };
-    assert.doesNotMatch(commandReply(her, "/tasks", at)!, /Task page|ts\.net/);
-    const grp = { kind: "group" as const, key: k, convId: convIdOfKey(k) };
-    assert.doesNotMatch(commandReply(grp, "/tasks", at)!, /Task page|ts\.net/);
-    (settings as { tasksPageUrl?: string }).tasksPageUrl = undefined;
-    assert.doesNotMatch(commandReply({ kind: "owner", key: "owner", convId: "owner" }, "/tasks", at)!, /Task page/);
+    const convs = [
+      { kind: "owner" as const, key: "owner", convId: "owner" },
+      { kind: "tenant" as const, key: `tenant:${rec.id}`, convId: friendConvId(rec.id), tenantId: rec.id },
+      { kind: "group" as const, key: k, convId: convIdOfKey(k) },
+    ];
+    intake.baseUrl = undefined;
+    for (const c of convs) assert.doesNotMatch(commandReply(c, "/tasks", at)!, /Task page/, "no public address: no link that opens nowhere");
+    intake.baseUrl = "https://ted.example.org";
+    const links = convs.map((c) => /\n\nTask page: (https:\/\/ted\.example\.org\/tasks\/[\w-]{22})$/.exec(commandReply(c, "/tasks", at)!)?.[1]);
+    assert.ok(links.every(Boolean));
+    assert.equal(new Set(links).size, 3, "each conversation has its own link");
   } finally {
-    (settings as { tasksPageUrl?: string }).tasksPageUrl = undefined;
+    intake.baseUrl = was;
   }
   // more than eight in a section are counted, not all listed
   const many = fresh();

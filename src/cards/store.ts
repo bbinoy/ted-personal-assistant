@@ -1,10 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
-import { hasConvDb, liveConvDb, peekConvDb } from "../core/convdb.ts";
-import { convPaths, isConvId, isGroupConv, type ConvId } from "../core/convpaths.ts";
+import { liveConvDb, peekConvDb } from "../core/convdb.ts";
+import { convPaths, isGroupConv, type ConvId } from "../core/convpaths.ts";
 import { messagesSince } from "../core/messages.ts";
 import type { Db } from "../core/db.ts";
-import { instanceDb } from "../core/instancedb.ts";
+import { pageLink, resolvePageLink } from "../core/pagelinks.ts";
 import { clean, oneLine } from "../core/sanitize.ts";
 import { settings } from "../core/settings.ts";
 import { addDays, daysBetween, localOf, todayIn, wallToUtc } from "../tasks/when.ts";
@@ -353,32 +352,15 @@ export function learnerState(conv: ConvId, learner: string | null | undefined, n
   return { topics: topicsOf(cards), cards, stats: statsOf(conv, learner, now, zone, cards) };
 }
 
-// ---- the practice page's link ----
+// ---- the practice page's link (core/pagelinks.ts) ----
 
-const hashOf = (token: string): string => createHash("sha256").update(token).digest("hex");
-
-/** The conversation's link token: the one it has, or a new one (128 random bits). `renew` revokes the old one first. The token is kept in the conversation's own database (so the same link can be posted again) and its sha256 in the instance's, to find the conversation from a token. */
+/** The conversation's link token for the practice page; `renew` replaces it. */
 export function cardLink(conv: ConvId, o: { renew?: boolean } = {}, now = Date.now()): string {
-  const db = writeDb(conv);
-  const inst = instanceDb();
-  const old = db.get<{ token: string }>("SELECT token FROM card_link WHERE id = 1")?.token;
-  if (old && !o.renew) {
-    inst.run("INSERT OR IGNORE INTO card_links (hash, conv, created) VALUES (?, ?, ?)", hashOf(old), conv, now); // (two databases, no shared transaction: a half-done earlier call heals here)
-    return old;
-  }
-  const token = randomBytes(16).toString("base64url");
-  if (old) inst.run("DELETE FROM card_links WHERE hash = ?", hashOf(old));
-  db.run("INSERT INTO card_link (id, token, created) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET token = excluded.token, created = excluded.created", token, now);
-  inst.run("INSERT INTO card_links (hash, conv, created) VALUES (?, ?, ?)", hashOf(token), conv, now);
-  return token;
+  writeDb(conv); // (refused in the store's own words while the database is being repaired)
+  return pageLink(conv, "learn", o, now)!;
 }
-
-/** The conversation a link token opens, or undefined (unknown, revoked or not a token). */
-export function resolveLink(token: string): ConvId | undefined {
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return undefined;
-  const conv = instanceDb().get<{ conv: string }>("SELECT conv FROM card_links WHERE hash = ?", hashOf(token))?.conv;
-  return conv !== undefined && isConvId(conv) && hasConvDb(conv) ? conv : undefined; // (a forgotten conversation's stale hash opens nothing)
-}
+/** The conversation a link token opens, or undefined. */
+export const resolveLink = (token: string): ConvId | undefined => resolvePageLink("learn", token);
 
 /** Whether the page has a public address to be linked on (INTAKE_BASE_URL); `linkUrl` is that address for a token. */
 export const pageReady = (): boolean => !!settings.intake.baseUrl;
