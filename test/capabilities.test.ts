@@ -11,7 +11,7 @@ const { settings } = await import("../src/core/settings.ts");
 const { CAPABILITIES, FRIEND_CAPABILITIES } = await import("../src/tenants/tenants.ts");
 type Capability = (typeof CAPABILITIES)[number];
 const { groupCapabilities, resolveCapabilities, toolsFor } = await import("../src/policy/capabilities.ts");
-const tenantTools = (ctx: { config: any; capabilities: readonly any[] }) => toolsFor(resolveCapabilities(ctx.capabilities, { own: ctx.config }), FRIEND_CHAT);
+const tenantTools = (ctx: { config: any; capabilities: readonly any[] }) => toolsFor(resolveCapabilities(ctx.capabilities), FRIEND_CHAT);
 const { privateSkills, sharedSkills, skillsFor } = await import("../src/modules/skills.ts");
 const PRIVATE_SKILLS = privateSkills();
 const SHARED_SKILLS = sharedSkills();
@@ -75,7 +75,6 @@ test("capabilities: adding one capability to a record changes exactly its tools 
     notion: { tools: [], skills: [] },
     google: { tools: [], skills: [] },
     drive: { tools: [], skills: [] }, // the owner's Drive and Docs connectors, a capability of their own (not a friend's Google)
-    groups: { tools: [], skills: [] }, // lets a friend sponsor a group: no tool of its own
     profile: { tools: [], skills: [] },
     card: { tools: [], skills: [] },
     admin: { tools: [], skills: [] },
@@ -93,21 +92,13 @@ test("capabilities: adding one capability to a record changes exactly its tools 
   assert.deepEqual(sorted(skillsFor(caps(...CAPABILITIES))), sorted(skillsFor(groupCapabilities())));
 });
 
-test("capabilities: every conversation has the workbench, and the instance can switch it off", () => {
+test("capabilities: every conversation has the workbench", () => {
   const tools = (...a: Parameters<typeof resolveCapabilities>) => toolsFor(resolveCapabilities(...a));
   const SHELL = "mcp__shell__run";
   assert.ok(tools(CAPABILITIES, { login: true }).has(SHELL) && skillsFor(resolveCapabilities(CAPABILITIES, { login: true })).includes(P("workbench")), "the owner has it");
   assert.ok(tools(FRIEND_CAPABILITIES).has(SHELL), "a friend has it");
   assert.ok(skillsFor(resolveCapabilities(FRIEND_CAPABILITIES)).includes(P("workbench")));
   assert.ok(toolsFor(groupCapabilities()).has(SHELL), "a group has it");
-  const f = settings as unknown as { workbench: boolean };
-  const was = f.workbench;
-  try {
-    f.workbench = false;
-    assert.ok(!tools(CAPABILITIES, { login: true }).has(SHELL) && !skillsFor(resolveCapabilities(CAPABILITIES, { login: true })).includes(P("workbench")), "switched off for everybody");
-  } finally {
-    f.workbench = was;
-  }
 });
 
 test("capabilities: the intake tools need the capability, a purpose and a usable INTAKE_BASE_URL; nothing else changes", () => {
@@ -122,28 +113,6 @@ test("capabilities: the intake tools need the capability, a purpose and a usable
     assert.deepEqual(toolsFor(groupCapabilities()).has("mcp__intake__get_setup_link"), false, "never a group's");
   } finally {
     (settings.intake as { baseUrl?: string }).baseUrl = was;
-  }
-});
-
-test("capabilities: a feature switched off in .env, or by her own settings, takes its tools and skills away", () => {
-  const f = settings as unknown as { weather: boolean; draw: boolean; browse: boolean };
-  const was = { weather: f.weather, draw: f.draw, browse: f.browse };
-  try {
-    f.weather = false;
-    assert.ok(![...toolsFor(groupCapabilities())].some((t) => t.startsWith("mcp__weather__")));
-    assert.ok(!skillsFor(groupCapabilities()).includes(P("surf-conditions")));
-    f.weather = was.weather;
-    f.draw = false;
-    assert.ok(!toolsFor(groupCapabilities()).has("mcp__draw__draw") && !skillsFor(groupCapabilities()).includes(P("draw")));
-    f.draw = was.draw;
-    f.browse = false;
-    assert.ok(!toolsFor(groupCapabilities()).has("mcp__browse__browse") && !skillsFor(groupCapabilities()).includes(P("research-booking")));
-    assert.equal(classify("mcp__browse__browse", {}, GROUP_CHAT), "deny");
-    f.browse = was.browse;
-    const mine = { config: { browse: false, voice: false }, capabilities: ["chat", "browse", "voice"] as Capability[] };
-    assert.deepEqual(sorted(tenantTools(mine)), CHAT, "her own settings only take away");
-  } finally {
-    Object.assign(f, was);
   }
 });
 
@@ -221,7 +190,7 @@ test("capabilities: every manifest row names its capability, and a group never h
 });
 
 test("capabilities: opening a page is every conversation's and free, the owner's connectors and the admin's tools are the login's alone", () => {
-  const friend = toolsFor(resolveCapabilities(["chat", "mail", "calendar", "notion", "drive", "admin", "login"], { own: {} }), FRIEND_CHAT);
+  const friend = toolsFor(resolveCapabilities(["chat", "mail", "calendar", "notion", "drive", "admin", "login"]), FRIEND_CHAT);
   for (const set of [toolsFor(groupCapabilities()), friend, toolsFor(groupCapabilities(), GROUP_LOOK)]) {
     assert.ok(set.has("WebFetch") && set.has("WebSearch"));
     assert.ok(![...set].some((t) => t.startsWith("mcp__claude_ai_") || t.startsWith("mcp__mailbird__") || t.startsWith("mcp__tenants__")));

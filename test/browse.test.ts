@@ -183,7 +183,7 @@ test("manifest rows: browser tools exist only for the browse run; reads and page
   assert.equal(classify("mcp__memory__forget_note", {}, BROWSE_RUN), "deny");
   // other sources get no browser tools
   for (const source of ["chat", "background", "group"] as const) assert.equal(classify(B + "navigate", { url: "https://example.com" }, kindOf(source)), "deny", source);
-  assert.equal(classify("mcp__browse__browse", { task: "x" }, GROUP_CHAT), settings.browse ? "allow" : "deny"); // a group too: the steps that commit are judged, with the member's words as provenance
+  assert.equal(classify("mcp__browse__browse", { task: "x" }, GROUP_CHAT), "allow"); // a group too: the steps that commit are judged, with the member's words as provenance
   assert.equal(classify("mcp__browse__browse", { task: "x" }, OWNER_CHAT), "allow"); // the sub-run it starts is sandboxed and guarded step by step
 });
 
@@ -475,9 +475,9 @@ test("results: status is one of three words, bad structure becomes failed, strin
 
 const READY: BrowseStatus = { ok: true, cli: "cli.js", exe: "chrome" };
 
-test("starting: not set up, off, one at a time per conversation are explained, not silent", async () => {
+test("starting: not set up, one at a time per conversation are explained, not silent", async () => {
   assert.match(startRefusal({ mode: "owner" }, Date.now(), { ok: false, reason: "the browser is not downloaded (run npm run setup:browse)" })!, /not set up: the browser is not downloaded/);
-  assert.equal(startRefusal({ mode: "owner" }, Date.now(), READY), settings.browse ? undefined : "Browsing is switched off (BROWSE=off).");
+  assert.equal(startRefusal({ mode: "owner" }, Date.now(), READY), undefined);
   const never = (): Promise<never> => new Promise(() => {});
   void never;
   let release!: () => void;
@@ -514,9 +514,9 @@ test("options: chat, look and group runs get the entry tool; the browse run gets
   const chat = buildOptions(deny, { ...base, conversation: "owner", kind: OWNER_CHAT, memory: { dir: "/tmp/notes" } }, undefined);
   const bg = buildOptions(deny, { ...base, conversation: "owner", kind: OWNER_LOOK }, undefined);
   const group = buildOptions(deny, { ...base, kind: GROUP_CHAT, memory: { dir: "/tmp/notes", groupId: "g" } }, undefined);
-  for (const o of [chat, bg, group]) assert.ok(Object.keys(o.mcpServers ?? {}).includes("browse") === settings.browse);
+  for (const o of [chat, bg, group]) assert.ok(Object.keys(o.mcpServers ?? {}).includes("browse"));
   const groupLook = buildOptions(deny, { ...base, kind: GROUP_LOOK, groupId: "g" }, undefined);
-  assert.ok(Object.keys(groupLook.mcpServers ?? {}).includes("browse") === settings.browse, "a look may browse too (its worker never has the owner's card or saved details, and asks nobody)");
+  assert.ok(Object.keys(groupLook.mcpServers ?? {}).includes("browse"), "a look may browse too (its worker never has the owner's card or saved details, and asks nobody)");
   if (!browseStatus().ok) return; // the browser is not downloaded here: the run refuses to build (below)
   const run = buildOptions(deny, { ...base, kind: BROWSE_RUN, guard: guard() }, undefined);
   assert.deepEqual(Object.keys(run.mcpServers ?? {}), ["browser"]);

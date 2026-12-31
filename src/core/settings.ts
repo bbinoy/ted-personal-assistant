@@ -194,8 +194,7 @@ export function loadSettings(env: Env) {
 
     // The browser sub-task (src/modules/browse/browse.ts): a separate run that opens pages, reads them and fills forms for the owner's chat, background
     // jobs and groups. Pages are untrusted; the run holds no mail, calendar or notes. A commit step (book, buy, send...) asks the owner,
-    // payment and login fields are never filled. A group asks in the group, with the same limits. BROWSE=off turns it all off.
-    browse: oneOf(env, "BROWSE", "on", ["on", "off"] as const) === "on",
+    // payment and login fields are never filled. A group asks in the group, with the same limits.
     // Per-run caps, fixed in code: model turns, spend (SDK estimate), wall clock (time waiting for an approval is not counted), judged commit-like steps, card payments;
     // and how many browse runs go at once (the owner and friends share them; one per conversation, the rest wait up to a minute).
     browseMaxTurns: 40,
@@ -296,9 +295,6 @@ export function loadSettings(env: Env) {
     // Several people on one instance (src/tenants/tenants.ts, docs/ARCHITECTURE.md "Tenancy"). Always on:
     // an unknown sender gets one fixed line (no model call) and the owner is asked in her chat whether to let her in, and each friend is a tenant with
     // her own folder, her own limits, and runs on the instance key below. The bot never writes first to anybody.
-    weather: oneOf(env, "WEATHER", "on", ["on", "off"] as const) === "on", // forecast and spot tools with the surf-conditions skill (weathertools.ts)
-    draw: oneOf(env, "DRAW", "on", ["on", "off"] as const) === "on", // the draw tool and skill: an SVG the model writes, rendered to a PNG (drawtool.ts)
-    workbench: oneOf(env, "WORKBENCH", "on", ["on", "off"] as const) === "on", // the sandboxed shell (the shell tool and the workbench skill, src/modules/shell): commands in a throwaway Linux VM with no network (Apple `container`)
     // The key tenants' runs use: a separate Anthropic Console workspace key with a spend limit, never the owner's login or key. It is handed to a tenant's
     // run only, as ANTHROPIC_API_KEY in that run's environment (tenanttools.ts tenantEnv), and dropped from process.env below. Unset: tenants get a plain "not set up".
     tenantApiKey: env.TENANT_ANTHROPIC_API_KEY?.trim() || undefined,
