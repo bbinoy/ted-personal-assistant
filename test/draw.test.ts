@@ -6,7 +6,6 @@ import { classify } from "../src/policy/policy.ts";
 import { ownerSkills } from "../src/modules/skills.ts";
 import { sendNow, withSend, type Content } from "../src/modules/send/send.ts";
 import { OWNER_KEY } from "../src/core/ownerkey.ts";
-import { settings } from "../src/core/settings.ts";
 import { listHeld, MAX_FILES } from "../src/modules/send/shots.ts";
 import { access, dropFiles } from "./util.ts";
 import { BROWSE_RUN, GROUP_CHAT, GROUP_LOOK, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
