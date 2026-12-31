@@ -1,11 +1,10 @@
-import { settings } from "../../core/settings.ts";
 import { rowsOf, type ToolModule } from "../types.ts";
 
 // weather (weathertools.ts): public forecast and map data, read-only. The owner's chat and the owner's own background look (the surf-conditions skill's "when you look unprompted"), groups, and a tenant whose capabilities hold `weather`.
 export const weatherModule: ToolModule = {
   name: "weather",
-  connection: { kind: "in-process", name: "weather", when: (ctx) => settings.weather && ctx.offers("mcp__weather__get_forecast") },
+  connection: { kind: "in-process", name: "weather", when: (ctx) => ctx.offers("mcp__weather__get_forecast") },
   rows: rowsOf("mcp__weather__", "weather", "weather")("read", "search_places get_forecast get_marine_forecast get_spot_info get_distance"),
   free: true,
-  skills: [{ name: "surf-conditions", shared: ["weather"], when: () => settings.weather }],
+  skills: [{ name: "surf-conditions", shared: ["weather"] }],
 };

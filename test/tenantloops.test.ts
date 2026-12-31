@@ -432,9 +432,9 @@ test("her prompt says she can act later only when the loops will run for her", a
   on.wakeups = true;
 });
 
-test("capabilitiesOf is the one answer: instance switches, her own settings and what is set up reach the owner, a group and a friend alike", () => {
-  const f = settings as unknown as { draw: boolean; dream: boolean; wakeups: boolean; google: { clientId?: string; clientSecret?: string } };
-  const was = { draw: f.draw, dream: f.dream, wakeups: f.wakeups, google: { ...f.google } };
+test("capabilitiesOf is the one answer: instance switches and what is set up reach the owner, a group and a friend alike", () => {
+  const f = settings as unknown as { dream: boolean; wakeups: boolean; google: { clientId?: string; clientSecret?: string } };
+  const was = { dream: f.dream, wakeups: f.wakeups, google: { ...f.google } };
   try {
     const bea = person("Bea5");
     const her = { kind: "tenant", tenantId: bea.id } as const;
@@ -445,15 +445,8 @@ test("capabilitiesOf is the one answer: instance switches, her own settings and 
     f.google.clientSecret = "secret";
     assert.equal(allows(her, "mail"), true);
     assert.equal(allows(owner(), "google"), true, "the owner's mail and calendar are her connectors: no OAuth client needed");
-    // her own settings (tenant.json) reach the loops too, not only the tools
     assert.equal(allows(her, "voice"), true);
-    writeFileSync(T.tenantContext(bea).configFile, JSON.stringify({ voice: false, browse: false }));
-    assert.equal(allows(her, "voice"), false, "a spoken wake-up is never offered to a friend whose voice is off");
-    assert.equal(allows(her, "browse"), false);
     // the instance's switches take away from everybody, the owner and groups included
-    f.draw = false;
-    assert.equal(allows({ kind: "group" }, "draw"), false);
-    assert.equal(allows(her, "draw"), false);
     f.dream = false;
     assert.equal(allows({ kind: "group" }, "dream"), false);
     assert.equal(allows(owner(), "dream"), false);

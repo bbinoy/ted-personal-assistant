@@ -131,17 +131,14 @@ test("sponsor: a friend's group has no more capabilities than she has, and none 
   assert.ok([...caps].every((c) => capabilitiesOf({ kind: "tenant", tenantId: ann.id }).has(c)), "a subset of hers");
 });
 
-test("sponsor: a friend who switched groups off (tenant.json groups: false), or is suspended, does not make a group ours", async () => {
+test("sponsor: a suspended friend does not make a group ours", async () => {
   const dee = friend("Dee", "2026-03-01T00:00:00.000Z");
   const m = { uuid: aciOf(dee) };
-  assert.ok(sponsorOfMember(m), "groups are on by default for an active friend");
-  writeFileSync(T.tenantContext(dee).configFile, JSON.stringify({ groups: false }));
+  assert.ok(sponsorOfMember(m), "an active friend may");
+  T.setStatus(dee.id, "suspended");
   assert.equal(sponsorOfMember(m), undefined);
   assert.equal(await decide("g-dee", [m, STRANGER]), false);
   assert.equal(sponsorOf("g-dee"), undefined);
-  writeFileSync(T.tenantContext(dee).configFile, "{}");
-  T.setStatus(dee.id, "suspended");
-  assert.equal(sponsorOfMember(m), undefined);
 });
 
 test("privacy: a friend's group's audit rows carry no words, and the owner cannot list or search it", async () => {
