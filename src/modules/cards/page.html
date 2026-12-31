@@ -6,11 +6,10 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#0f6c6c" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#062224" media="(prefers-color-scheme: dark)">
-<meta name="referrer" content="no-referrer">
 <title>Cards</title>
 <link rel="manifest" href="{{app}}/manifest.webmanifest">
 <link rel="apple-touch-icon" href="{{app}}/icon-192.png">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f8b80'/><rect x='6' y='8' width='15' height='19' rx='3' fill='%232fc4ae' transform='rotate(-14 13.5 17.5)'/><rect x='12' y='6' width='14' height='19' rx='3' fill='%23fffaf1' transform='rotate(8 19 15.5)'/><circle cx='19' cy='15.5' r='3' fill='%23f27a62' transform='rotate(8 19 15.5)'/></svg>">
+<link rel="icon" href="{{app}}/favicon.svg" type="image/svg+xml">
 <style>
 {{ui}}
 .screen>*{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
@@ -257,15 +256,14 @@ const S = {
 /* ---------- API ---------- */
 async function api(path, opts) {
   let res;
-  const signal = AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
-  try { res = await fetch(base + path, Object.assign({ cache: 'no-store', credentials: 'same-origin', signal }, opts)); }
+  try { res = await box.hit(path, opts); }
   catch (e) { const err = new Error('network'); err.status = 0; throw err; }
-  if (res.status === 404) { showGone(); const err = new Error('gone'); err.status = 404; err.gone = true; throw err; }
+  if (await box.shut(res.status)) { const err = new Error('gone'); err.gone = true; throw err; }
   if (!res.ok) { const err = new Error('http ' + res.status); err.status = res.status; throw err; }
   return res.json();
 }
 async function loadState() {
-  if (!await sync()) { const kept = keptDeck(); if (kept) return S.data = kept; } // (it has the unsent answers in it; the server's would not)
+  if (!await box.flush()) { const kept = keptDeck(); if (kept) return S.data = kept; } // (it has the unsent answers in it; the server's would not)
   const q = S.learner ? '?learner=' + encodeURIComponent(S.learner) + (S.typed ? '&new=1' : '') : '';
   let data;
   try { data = await api('/state' + q, { headers: { Accept: 'application/json' } }); }
@@ -290,9 +288,9 @@ async function loadState() {
 }
 
 /* ---------- without Ted ----------
-   The deck of each person who practised here and the answers not yet delivered are kept in localStorage; the page itself is kept by the service worker (sw.js).
-   Every answer goes into the queue first and leaves it only when the server has it. It carries its time, so it counts for its own day and is never counted twice. */
-const waiting = () => store.get('answers', []);
+   The deck of each person who practised here and the answers not yet delivered are kept in localStorage; the page itself is kept by the service worker (core/pageworker.js).
+   Every answer goes through the outbox (core/pageoutbox.js), which keeps it until the server has it. */
+const waiting = () => box.list();
 const deckKey = () => 'deck:' + (S.learner || '');
 const keepDeck = () => store.set(deckKey(), S.data);
 const pad = n => String(n).padStart(2, '0');
@@ -320,39 +318,30 @@ function move(a) {
   st.today = num(st.today) + 1;
   st.rightStreak = a.right ? num(st.rightStreak) + 1 : 0;
 }
-/** Delivers the waiting answers, oldest first. False: some are still waiting. */
-let syncing = null, onSync = null;
-const sync = () => syncing || (syncing = deliver().finally(() => { syncing = null; onSync && onSync(); }));
-async function deliver() {
-  for (let a; (a = waiting()[0]);) {
-    let r = null;
-    try { r = await api('/review', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(a) }); }
-    catch (e) { if (e.status !== 400 && e.status !== 410) { S.away = !e.gone; return false; } } // (400, 410: it can never be taken, the card was archived meanwhile)
-    S.away = false;
-    store.set('answers', waiting().filter(w => w.at !== a.at || w.card !== a.card));
-    if (r && S.data && a.learner === who() && !waiting().length) {
-      const i = S.data.cards.findIndex(c => c.id === r.card.id);
-      if (i >= 0) S.data.cards[i] = r.card;
-      S.data.stats = r.stats;
-      keepDeck();
-    }
-  }
-  return true;
-}
+let onSync = null; // what redraws the note about being away
+let lost = 0; // answers that could not be counted (the card was archived meanwhile)
+const box = ({{outbox}})({
+  base, key: KEY + 'answers',
+  request: a => ['/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) }],
+  async sent(a, res) {
+    const r = await res.json();
+    if (!S.data || a.learner !== who() || waiting().length) return;
+    const i = S.data.cards.findIndex(c => c.id === r.card.id);
+    if (i >= 0) S.data.cards[i] = r.card;
+    S.data.stats = r.stats;
+    keepDeck();
+  },
+  refused() { lost++; },
+  state(away) { S.away = away; if (onSync) onSync(); },
+  wake() { if (S.data && (S.away || waiting().length)) { if (S.screen === 'home') refresh(); else box.flush(); } },
+});
 /** Loads the deck again (it delivers first) and redraws the home screen, unless Ted is still away. */
 function refresh() {
   const was = S.away;
   return S.refreshing = loadState().then(() => { if (S.screen === 'home' && !(was && S.away)) showHome(); }).catch(() => {});
 }
-function wake() {
-  if (document.hidden || !S.data || !(S.away || waiting().length)) return;
-  if (S.screen === 'home') refresh(); else if (S.screen !== 'gone') sync();
-}
-addEventListener('online', wake);
-document.addEventListener('visibilitychange', wake);
-setInterval(wake, 30000);
 const awayNote = () => h('p', { class: 'away', role: 'status' });
-const drawAway = el => { el.textContent = S.away ? 'Ted can’t be reached right now. Keep going: your answers are saved on this device and sent later.' : ''; };
+const drawAway = el => { el.textContent = S.away ? 'Ted can’t be reached right now. Keep going: your answers are saved on this device and sent later.' : lost ? plural(lost, 'answer') + ' could not be counted: the card is not there any more.' : ''; };
 
 function forgetLearner() { S.learner = null; S.typed = false; store.del('learner'); store.del('typed'); }
 const who = () => S.learner || (S.data && S.data.learner) || null;
@@ -553,7 +542,7 @@ function goHome() {
   if (!popped) { endSession(); showHome(); }
 }
 addEventListener('popstate', () => {
-  if (S.screen === 'home' || S.screen === 'picker' || S.screen === 'gone') return;
+  if (S.screen === 'home' || S.screen === 'picker') return;
   endSession(); showHome();
 });
 function endSession() {
@@ -565,15 +554,6 @@ function endSession() {
 /* ---------- screens ---------- */
 function showLoading() {
   show(h('section', { class: 'msg', 'aria-busy': 'true' }, h('div', { class: 'spinner', role: 'img', 'aria-label': 'Loading' })), 'loading');
-}
-function showGone() {
-  S.session = null;
-  try { Object.keys(localStorage).filter(k => k.startsWith(KEY + 'deck:')).forEach(k => localStorage.removeItem(k)); } catch (e) {} // a revoked link's cards do not stay here
-  if (navigator.serviceWorker) navigator.serviceWorker.getRegistration(base).then(r => r && r.unregister()).catch(() => {});
-  if (window.caches) caches.delete('cards:' + base).catch(() => {});
-  show(h('section', { class: 'msg' }, art('art'),
-    h('h1', null, 'This link has been replaced'),
-    h('p', null, 'Ask Ted for the new one.')), 'gone');
 }
 function showLoadError() {
   show(h('section', { class: 'msg' }, h('div', { class: 'emoji', 'aria-hidden': 'true' }, '🌊'),
@@ -708,6 +688,7 @@ function showBrowse(name) {
 
 /* ---------- session ---------- */
 function startSession(scope) {
+  lost = 0;
   const pool = S.data.cards.filter(c => !scope || pileOf(c) === scope.pile);
   let queue = queueFor(pool, S.count);
   const ahead = !queue.length;
@@ -800,11 +781,10 @@ function answer(s, right, from) {
   s.busy = true;
   const c = s.queue[s.i];
   s.results.push({ card: c, right, before: lv(c) });
-  const a = { learner: who(), new: S.typed, card: c.id, right, at: Date.now() };
-  store.set('answers', waiting().concat(a));
+  const a = box.add({ learner: who(), new: S.typed, card: c.id, right });
   move(a);
   keepDeck();
-  sync();
+  box.flush();
   const next = () => {
     if (S.session !== s) return;
     s.i++;
@@ -923,7 +903,6 @@ async function boot() {
     if (S.data.pick && !S.data.learner) showPicker(); else showHome();
   } catch (e) { if (!e.gone) showLoadError(); }
 }
-if (navigator.serviceWorker) navigator.serviceWorker.register(base + '/sw.js', { scope: base }).catch(() => {}); // (no worker: the page works, but does not open while Ted is away)
 boot();
 })();
 </script>

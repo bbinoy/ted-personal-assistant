@@ -24,3 +24,9 @@ export const ICONS = {
 
 /** One icon as markup, for the pages the server renders (the cards page builds its own from ICONS). */
 export const icon = (name: keyof typeof ICONS): string => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+
+export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The start of a page the server renders, for the link `base`: the shared look (ui.css) and the page's own `css`. Search engines are told not to list it (the server says so in a header too). `live`: without script it refreshes itself. */
+export const pageStart = (title: string, css: string, base: string, live: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">${live ? '<noscript><meta http-equiv="refresh" content="60"></noscript>' : ""}<meta name="robots" content="noindex, nofollow, noarchive"><title>${title}</title><link rel="icon" href="${esc(base)}/favicon.svg" type="image/svg+xml"><link rel="manifest" href="${esc(base)}/manifest.webmanifest"><link rel="apple-touch-icon" href="${esc(base)}/icon-192.png"><meta name="theme-color" content="#0f6c6c" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#062224" media="(prefers-color-scheme: dark)"><style>
+${UI_CSS}${css}</style></head><body data-base="${esc(base)}"><main id="app">`;

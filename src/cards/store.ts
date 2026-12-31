@@ -3,7 +3,7 @@ import { liveConvDb, peekConvDb } from "../core/convdb.ts";
 import { convPaths, isGroupConv, type ConvId } from "../core/convpaths.ts";
 import { messagesSince } from "../core/messages.ts";
 import type { Db } from "../core/db.ts";
-import { pageLink, resolvePageLink } from "../core/pagelinks.ts";
+import { pageLink } from "../core/pagelinks.ts";
 import { clean, oneLine } from "../core/sanitize.ts";
 import { settings } from "../core/settings.ts";
 import { addDays, daysBetween, localOf, todayIn, wallToUtc } from "../tasks/when.ts";
@@ -359,8 +359,6 @@ export function cardLink(conv: ConvId, o: { renew?: boolean } = {}, now = Date.n
   writeDb(conv); // (refused in the store's own words while the database is being repaired)
   return pageLink(conv, "learn", o, now)!;
 }
-/** The conversation a link token opens, or undefined. */
-export const resolveLink = (token: string): ConvId | undefined => resolvePageLink("learn", token);
 
 /** Whether the page has a public address to be linked on (INTAKE_BASE_URL); `linkUrl` is that address for a token. */
 export const pageReady = (): boolean => !!settings.intake.baseUrl;

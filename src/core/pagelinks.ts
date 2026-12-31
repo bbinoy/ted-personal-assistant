@@ -44,7 +44,7 @@ export const ownOrigin = (origin: string): boolean => LOOPBACK_ORIGIN.test(origi
 
 // ---- the PIN ----
 
-export const PIN_TRIES = 10; // wrong PINs in a row, over any time, before the link is dead: a guesser gets 10 of a million, and a new link is one message away
+export const PIN_TRIES = 10; // wrong PINs in a row, over any time, before the link is dead: a guesser gets 10 of ten thousand (4 digits) or a million (6), and a new link is one message away
 const UNLOCKED_MS = 30 * 86_400_000; // how long a device stays unlocked, counted from the PIN
 export const UNLOCKED_SECONDS = UNLOCKED_MS / 1000;
 

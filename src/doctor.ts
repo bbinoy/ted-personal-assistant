@@ -99,25 +99,16 @@ export async function openbaoCheck(line: Line, o: { bao?: () => OpenBao; keychai
 // "profile, card, google and notion"
 const list = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
 
+// A conversation's web page (conversation/linkedpage.ts): is it answering on loopback (off with its port at 0), and is there a public address for its links (INTAKE_BASE_URL)?
+async function linkedPageCheck(line: Line, what: string, port: number, off: string, noAddress: string): Promise<void> {
+  if (!port) return line(true, what, `off (${off}=0)`);
+  const up = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+  line(up ? true : "warn", what, up ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port}: restart the agent`);
+  if (!settings.intake.baseUrl) line("warn", `${what} link`, `INTAKE_BASE_URL is not set: ${noAddress}`);
+}
+
 // The intake page (intakeserver.ts): is it configured (INTAKE_BASE_URL, https), is its token write-only (create and update on the items of every kind, no
 // read, list or delete, nothing else), and is the process answering on its loopback port. Off is a valid setup: no setup links are offered.
-// The task page (modules/tasks/pageserver.ts): is it answering on loopback (off with TASKS_PAGE_PORT=0), and is there a public address for its links (INTAKE_BASE_URL)?
-async function tasksPageCheck(line: Line, port: number = settings.tasksPagePort): Promise<void> {
-  if (!port) return line(true, "task page", "off (TASKS_PAGE_PORT=0)");
-  const up = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
-  line(up ? true : "warn", "task page", up ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port}: restart the agent`);
-  if (!settings.intake.baseUrl) line("warn", "task page link", "INTAKE_BASE_URL is not set: the page opens on this computer only");
-}
-
-// The learning cards' practice page (modules/cards/cardspage.ts): answering on loopback (off with CARDS_PAGE_PORT=0), and a public address for the link (INTAKE_BASE_URL).
-// A made-up token gets the page's own 404 with its no-store header: nothing else on the port answers like that.
-async function cardsPageCheck(line: Line, port: number = settings.cardsPagePort, baseUrl: string | undefined = settings.intake.baseUrl): Promise<void> {
-  if (!port) return line(true, "cards page", "off (CARDS_PAGE_PORT=0)");
-  const up = await fetch(`http://127.0.0.1:${port}/learn/doctor-check-0000000000`, { signal: AbortSignal.timeout(2000) }).then((r) => r.status === 404 && r.headers.get("referrer-policy") === "no-referrer", () => false);
-  line(up ? true : "warn", "cards page", up ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port}: restart the agent`);
-  if (!baseUrl) line("warn", "cards page link", "INTAKE_BASE_URL is not set: the cards tool says the practice page is not set up");
-}
-
 export async function intakeCheck(line: Line, o: { cfg?: typeof settings.intake; bao?: () => OpenBao; keychain?: Keychain; probe?: (port: number) => Promise<boolean>; prefix?: string } = {}): Promise<void> {
   const cfg = o.cfg ?? settings.intake;
   const what = "intake page";
@@ -478,8 +469,8 @@ export async function doctor() {
   await openbaoCheck(line);
   if (dbOk) {
     await intakeCheck(line);
-    await tasksPageCheck(line);
-    await cardsPageCheck(line);
+    await linkedPageCheck(line, "task page", settings.tasksPagePort, "TASKS_PAGE_PORT", "the page opens on this computer only");
+    await linkedPageCheck(line, "cards page", settings.cardsPagePort, "CARDS_PAGE_PORT", "the cards tool says the practice page is not set up");
     tenantCheck(line);
   }
   servicesCheck(line);

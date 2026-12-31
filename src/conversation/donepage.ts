@@ -4,7 +4,8 @@ import { dayIn, timeIn } from "../core/timezone.ts";
 import type { Sent } from "../core/messages.ts";
 import { archiveItems, journalCounts, journalSelect, splitJournal } from "../memory/journalread.ts";
 import { dropItem, effectiveStatus, getItem, reopenItem, type Scope } from "../tasks/store.ts";
-import { esc, navLink, pageHead } from "../tasks/taskspage.ts";
+import { esc } from "../core/ui.ts";
+import { navLink, pageHead } from "../tasks/taskspage.ts";
 
 // The second page behind a conversation's task page link and PIN (modules/tasks/pageserver.ts): what the assistant did on its own there, from that conversation's journal (the lines the `journal` tool and /today read), newest first, by day. An entry whose reversal code
 // can do without a model gets an undo button: an archived mail goes back to the inbox (the same function as `npm run restore`), a completed or dropped task is reopened, a task it added is dropped. Every
