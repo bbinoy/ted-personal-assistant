@@ -38,7 +38,7 @@ test("tasks fall into the owner's day buckets, in the owner's zone", () => {
   assert.ok(at.every((i) => i >= 0), html);
   assert.ok(!html.includes("<summary>Overdue"));
   assert.deepEqual([...at].sort((a, b) => a - b), at);
-  assert.ok(index(html, "Pay rent") > at[0]! && index(html, "Pay rent") < index(html, "Call Sam") && index(html, "Call Sam") < at[1]!); // the oldest first
+  assert.ok(index(html, "Call Sam") > at[0]! && index(html, "Call Sam") < index(html, "Pay rent") && index(html, "Pay rent") < at[1]!); // today's own first, then earlier days
   assert.match(html, /5 open</);
   assert.doesNotMatch(html, /overdue<|days ago<|Yesterday</); // (a task from an earlier day is simply one of today's)
   assert.match(html, /<span class="tag c\d" data-p="k:owed_to_me">waiting on<\/span><span class="tag c\d" data-p="p:Sam">Sam<\/span>/);

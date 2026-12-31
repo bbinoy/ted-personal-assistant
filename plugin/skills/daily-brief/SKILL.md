@@ -77,7 +77,7 @@ The chat always gets a short version: the greeting (if any), Focus today and Eve
 
 ## Be proactive
 
-- Surface what is due today or overdue; reply owed for days: a nudge draft (ready).
+- Surface what is due today, earlier days included; reply owed for days: a nudge draft (ready).
 - Meeting needs a pre-read and no task exists: add it (`add_task`) and say so.
 - Connect the dots: call moved -> flag the meeting; invoice in -> a task to pay it (paying stays the owner's); booking with no calendar entry -> add it.
 - Flag streaks: "3rd follow-up from X", "no reply from Y in 10 days".

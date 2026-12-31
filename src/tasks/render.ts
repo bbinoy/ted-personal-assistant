@@ -64,10 +64,13 @@ function bucketOf(it: Item, now: number, zone: string): Bucket {
   return parseLocal(it.due)!.date <= addDays(todayIn(now, zone), WEEK) ? "This week" : "Later";
 }
 
-/** THE grouping of open items, shared by the task page and /tasks: Focus today (the pinned items, in the order given, i.e. time order; in no other group), Today (due today or on an earlier day, the oldest first), This week (up to 7 days on), Later, No date. */
+/** THE grouping of open items, shared by the task page and /tasks: Focus today (the pinned items, in the order given, i.e. time order; in no other group), Today (due today, then what is left from earlier days, so an old pile never hides what today brings), This week (up to 7 days on), Later, No date. */
 export function groupOpen(open: readonly Item[], now: number, zone: string): Record<Bucket, Item[]> {
   const out: Record<Bucket, Item[]> = { [FOCUS]: [], Today: [], "This week": [], Later: [], "No date": [] };
   for (const i of open) out[isFocus(i) ? FOCUS : bucketOf(i, now, zone)].push(i);
+  const today = todayIn(now, zone);
+  const old = (i: Item): boolean => i.due!.slice(0, 10) < today;
+  out.Today = [...out.Today.filter((i) => !old(i)), ...out.Today.filter(old)];
   return out;
 }
 

@@ -264,7 +264,7 @@ test("tasks: the tools, in the person's clock: a reply echoes what was understoo
   assert.match(text(await t.update_task!.handler({ id: 1, reopen: true, title: "Call Sam back" })), /^Edited task #1 'Call Sam back'/);
   assert.match(text(await t.drop_task!.handler({ id: 1 })), /^Dropped task #1 'Call Sam back'/);
   const list = text(await t.list_tasks!.handler({}));
-  assert.match(list, /^<tasks>\nToday is Thu 22 Oct \(2026-10-22\), time zone Europe\/Berlin\. 2 items shown \(2 open, 0 overdue\)\./, "fenced as data, with today's date and the zone");
+  assert.match(list, /^<tasks>\nToday is Thu 22 Oct \(2026-10-22\), time zone Europe\/Berlin\. 2 items shown \(2 open\)\./, "fenced as data, with today's date and the zone");
   assert.match(list, /#2 \[task\] Bare day reminder \| for a member \| remind Mon 2 Nov 09:00/);
   assert.match(list, /#3 \[task\] Standup \| due Mon 26 Oct 09:30 \| repeats every weekday at 09:30/);
   assert.match(text(await t.list_tasks!.handler({ status: "dropped" })), /#1 \[task\] Call Sam back \| .*dropped/);
@@ -393,8 +393,8 @@ test("tasks: /tasks in the owner's chat and a friend's own chat, phone-sized, gr
       "Tasks: 9 open",
       "",
       "Today (2)",
-      "\u2022 Overdue thing \u00b7 today",
       "\u2022 Send invoice \u00b7 15:00",
+      "\u2022 Overdue thing \u00b7 today",
       "",
       "This week (3): Water plants, Dentist, Contract back",
       "No date (4): Someday, Send photos, Maybe reply to Bo +1",
@@ -541,6 +541,13 @@ const statSafe = (p: string): boolean => {
     return false;
   }
 };
+
+test("tasks: a pile of old tasks does not push today's out of /tasks", () => {
+  const k = fresh();
+  for (let i = 1; i <= 9; i++) S.addItem(scope(k), { title: `Old ${i}`, due: "2026-10-10" });
+  S.addItem(scope(k), { title: "Send invoice", due: "2026-10-22T15:00" });
+  assert.match(tasksText(k, NOW, ZONE), /Today \(10\)\n\u2022 Send invoice \u00b7 15:00\n\u2022 Old 1 \u00b7 today\n/);
+});
 
 test("tasks: itemLine shows kind, due (overdue marked), who, reminder, repeat and status in the conversation's clock", () => {
   const k = fresh();

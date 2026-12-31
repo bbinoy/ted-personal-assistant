@@ -133,7 +133,7 @@ it and a time to choose:
   time?" (suggest 07:30 every day)
 - **Evening wrap:** "A short wrap at the end of the workday: what got done, what
   tomorrow holds, what still waits on you. Want it, and when?" (suggest 18:30 on weekdays)
-- **Weekly review:** "A review on Friday afternoon: the week's wins, what slipped,
+- **Weekly review:** "A review on Friday afternoon: the week's wins, what is still open,
   next week's priorities and who to follow up with. Want it, and when?" (suggest
   Fridays at 16:30)
 - **Stay prep:** "Each morning I can check your calendar and notes for a trip or stay
