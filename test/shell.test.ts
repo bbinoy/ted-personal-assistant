@@ -191,22 +191,21 @@ test("only the workbench expert may call the tool: the main run and the other ex
   assert.deepEqual(await call({ agent_id: "b", agent_type: "expert-workbench" }), {}, "its own expert");
 });
 
-test("doctor: off, no CLI, no service, no image, a box that has a network, and a good box are each said plainly", async () => {
+test("doctor: no CLI, no service, no image, a box that has a network, and a good box are each said plainly", async () => {
   const lines: [boolean | "warn", string][] = [];
   const line = (ok: boolean | "warn", what: string, detail = "") => void lines.push([ok, `${what} ${detail}`]);
-  await toolboxCheck(line, false);
-  assert.equal(lines.at(-1)![0], true);
-  await toolboxCheck(line, true, async () => ({ ...text(""), code: null }));
+  await toolboxCheck(line, async () => ({ ...text(""), code: null }));
+  assert.equal(lines.at(-1)![0], "warn", "optional: not a failure");
   assert.match(lines.at(-1)![1], /not installed/);
-  await toolboxCheck(line, true, async (a) => (a[0] === "system" ? text("", 1) : text("")));
+  await toolboxCheck(line, async (a) => (a[0] === "system" ? text("", 1) : text("")));
   assert.match(lines.at(-1)![1], /service is not running/);
-  await toolboxCheck(line, true, async (a) => (a[0] === "image" ? text("", 1) : text("")));
+  await toolboxCheck(line, async (a) => (a[0] === "image" ? text("", 1) : text("")));
   assert.match(lines.at(-1)![1], /npm run toolbox:build/);
-  await toolboxCheck(line, true, fakeVm({ nets: "lo\neth0\n" }).runner);
+  await toolboxCheck(line, fakeVm({ nets: "lo\neth0\n" }).runner);
   assert.equal(lines.at(-1)![0], false);
   assert.match(lines.at(-1)![1], /network interface/);
   const good = fakeVm({ say: () => text("10001\n") });
-  await toolboxCheck(line, true, good.runner);
+  await toolboxCheck(line, good.runner);
   assert.equal(lines.at(-1)![0], true);
   assert.ok(good.calls.some((c) => c[0] === "stop"), "the check's own box is stopped");
 });

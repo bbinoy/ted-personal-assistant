@@ -39,7 +39,7 @@ export const skillsFor = (caps: ReadonlySet<Capability>): string[] => (caps.has(
 // skills the doctor checks are there.
 export function ownerSkills(mail: boolean = settings.mail, provider: string = settings.mailProvider, o: { required?: boolean } = {}): string[] {
   return skillsOf(loaded(mail ? provider : "none"))
-    .filter((s) => (!s.when || s.when()) && (!o.required || s.required))
+    .filter((s) => !o.required || s.required)
     .map((s) => (o.required ? s.name : withPlugin(s.name)));
 }
 

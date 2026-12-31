@@ -20,7 +20,7 @@ const { convDb } = await import("../src/core/convdb.ts");
 const { readSession } = await import("../src/run/sessionstore.ts");
 const T = await import("../src/tenants/tenants.ts");
 const { resolveCapabilities, toolsFor: toolsForCaps } = await import("../src/policy/capabilities.ts");
-const tenantCapabilities = (ctx: { config: any }) => resolveCapabilities(T.FRIEND_CAPABILITIES, { own: ctx.config }); // (a context not in the registry: the pure step of capabilitiesOf)
+const tenantCapabilities = (ctx: { config: any }) => resolveCapabilities(T.FRIEND_CAPABILITIES); // (a context not in the registry: the pure step of capabilitiesOf)
 const tenantTools = (ctx: { config: any }) => toolsForCaps(tenantCapabilities(ctx));
 const NEVER_FOR_ISOLATED: readonly RegExp[] = [/^mcp__mailbird__/, /^mcp__claude_ai_/, /^mcp__tenants__/, /^mcp__browser__/, /^Bash/, /^mcp__card__|payment|profile/i]; // (written out by hand, apart from the manifest)
 const { classify, isReadableData, hiddenTools } = await import("../src/policy/policy.ts");
@@ -171,9 +171,6 @@ test("tenant tools: nothing of the owner's, no payment, no saved profile; only w
     if (tools.has(t)) continue;
     assert.equal(asTenant(t, { file_path: join(ann.notesDir, "x.md") }), "deny", t);
   }
-  // her own settings can only take tools away
-  assert.ok(!tenantTools({ config: { browse: false } }).has("mcp__browse__browse"));
-  assert.ok(!tenantTools({ config: { voice: false } }).has("mcp__voice__voice"));
   assert.deepEqual([...tenantTools({ config: { connectors: ["gmail"] } })].sort(), allowed, "listing a connector adds nothing in this phase");
   assert.deepEqual([...tenantTools({ config: { connectors: ["gmail"] } })].sort(), allowed.filter((t) => t !== "mcp__voice__voice" || true).sort(), "listing a connector adds nothing in this phase");
   // and the owner-only admin tools are the owner's chat's, not hidden away from it
@@ -217,7 +214,7 @@ test("tenant key: her run's environment carries HER key and none of the instance
   assert.deepEqual(o.settingSources, []);
   assert.equal(o.permissionMode, "default");
   assert.deepEqual(o.tools, ["Skill", "Read", "Write", "Edit", "WebSearch", "WebFetch", "Agent"]);
-  assert.deepEqual(Object.keys(o.mcpServers as object).sort(), ["memory", "people", "send", "files", "weather", "draw", "tasks", "cards", "shell", ...(settings.browse ? ["browse"] : []), ...(settings.tts.provider === "qwen" ? ["voice"] : [])].sort());
+  assert.deepEqual(Object.keys(o.mcpServers as object).sort(), ["memory", "people", "send", "files", "weather", "draw", "tasks", "cards", "shell", "browse", ...(settings.tts.provider === "qwen" ? ["voice"] : [])].sort());
   assert.equal((o.settings as { autoMemoryDirectory: string }).autoMemoryDirectory, ann.notesDir);
   // the owner's chat is as it was: the process environment, no key injected; only she has the tenant tools
   const ownerOpts = { conversation: "owner", kind: OWNER_CHAT, systemPrompt: "x", sessionConv: OWNER_CONV, memory: { dir: NOTES_DIR }, maxTurns: 3, maxBudgetUsd: 1 };

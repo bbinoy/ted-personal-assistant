@@ -11,7 +11,7 @@ process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "tenants-test-"));
 const { settings } = await import("../src/core/settings.ts");
 const T = await import("../src/tenants/tenants.ts");
 const { capabilitiesOfRecord, resolveCapabilities, toolsFor: toolsForCaps } = await import("../src/policy/capabilities.ts");
-const tenantCapabilities = (ctx: { config: any }) => resolveCapabilities(T.FRIEND_CAPABILITIES, { own: ctx.config }); // (a context not in the registry: the pure step of capabilitiesOf)
+const tenantCapabilities = (ctx: { config: any }) => resolveCapabilities(T.FRIEND_CAPABILITIES); // (a context not in the registry: the pure step of capabilitiesOf)
 const tenantTools = (ctx: { config: any }) => toolsForCaps(tenantCapabilities(ctx));
 const R = await import("../src/tenants/tenantroute.ts");
 const { reportKeyProblem } = await import("../src/tenants/keynotice.ts");
@@ -49,15 +49,14 @@ function join_(name = "Mara", aci = fresh()): import("../src/tenants/tenants.ts"
 }
 
 test("config: a tenant.json is checked, never trusted; the old lower-case timezone and connectors settings are unknown now", () => {
-  const ok = T.parseTenantConfig({ language: "German", persona: "short and dry", browse: false, timeZone: "Europe/Lisbon" });
+  const ok = T.parseTenantConfig({ language: "German", persona: "short and dry", timeZone: "Europe/Lisbon" });
   assert.deepEqual(ok.problems, []);
-  assert.equal(ok.config.browse, false);
   assert.equal(T.parseTenantConfig({ dailyBudgetUsd: 3, maxTurns: 6, maxBudgetUsdPerRun: 1 }).problems.length, 3, "her own limits are gone: everyone has the same");
   assert.equal(ok.config.timeZone, "Europe/Lisbon");
   assert.deepEqual(T.parseTenantConfig({ timeZone: "Mars/Olympus" }), { config: {}, problems: ["timeZone must be a time zone like Europe/Lisbon"] });
   const bad = T.parseTenantConfig({ browse: "yes", timezone: "Europe/Berlin", color: "red", connectors: ["gmail"] });
   assert.deepEqual(bad.config, {});
-  assert.equal(bad.problems.length, 4); // one bad value, three unknown names (timezone and connectors were dead and are gone)
+  assert.equal(bad.problems.length, 4); // four unknown names (browse, timezone and connectors are gone)
   assert.deepEqual(T.parseTenantConfig(undefined), { config: {}, problems: [] });
   assert.equal(T.parseTenantConfig([]).problems.length, 1);
 });
@@ -370,10 +369,8 @@ test("the CLI has no grant or revoke: nothing about a friend's tools is stored, 
   assert.equal((T as Record<string, unknown>).FRIEND_DEFAULTS, undefined);
   const rec = join_("Ida");
   assert.ok(tenantTools(T.tenantContext(rec)).has("mcp__voice__voice"));
-  writeFileSync(T.tenantContext(rec).configFile, JSON.stringify({ voice: false }));
-  assert.ok(!tenantTools(T.tenantContext(T.tenantById(rec.id)!)).has("mcp__voice__voice"), "her own switch in tenant.json still takes a tool away");
   const lines = describeTenants().filter((l) => l.startsWith(rec.id));
-  assert.match(lines[0]!, /capabilities chat, browse, heartbeat, dream, wake, notes, weather, draw, tasks, learn, shell, groups;/, "the effective set: voice is off by her own switch, and Google, Notion and the setup page are not set up on this instance");
+  assert.match(lines[0]!, /capabilities chat, browse, voice, heartbeat, dream, wake, notes, weather, draw, tasks, learn, shell;/, "the effective set: Google, Notion and the setup page are not set up on this instance");
   assert.doesNotMatch(lines[0]!, /\b(admin|profile|card|drive)\b/, "the owner's own are not hers");
   assert.match(describeTenants()[0]!, /^owner \(.*\): admin; capabilities .*admin/);
 });

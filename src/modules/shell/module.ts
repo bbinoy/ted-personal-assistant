@@ -9,8 +9,8 @@ export const SHELL_TOOL = `${SHELL_PREFIX}run`;
 
 export const shellModule: ToolModule = {
   name: "shell",
-  connection: { kind: "in-process", name: "shell", when: (ctx) => !!ctx.key && settings.workbench && ctx.offers(SHELL_TOOL) },
+  connection: { kind: "in-process", name: "shell", when: (ctx) => !!ctx.key && ctx.offers(SHELL_TOOL) },
   rows: rowsOf(SHELL_PREFIX, "shell", "shell")("run", "run"),
   free: true,
-  skills: [{ name: "workbench", shared: ["shell"], when: () => settings.workbench }],
+  skills: [{ name: "workbench", shared: ["shell"] }],
 };

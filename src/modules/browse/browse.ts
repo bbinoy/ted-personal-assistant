@@ -200,7 +200,6 @@ let wakeSeq = 0;
 
 // Why a browse run may not start now, or undefined. Code only: pause, set-up (a free slot is the pool above, awaited by browse()).
 export function startRefusal(ctx: Pick<BrowseContext, "mode">, now = Date.now(), status: BrowseStatus = browseStatus()): string | undefined {
-  if (!settings.browse) return "Browsing is switched off (BROWSE=off).";
   if (!status.ok) return `Browsing is not set up: ${status.reason}.`;
   if (isPaused(new Date(now))) return "Paused: no browsing now.";
   return undefined;

@@ -56,7 +56,7 @@ export async function mailCheck(line: Line, mail: boolean, check: MailRuntime["c
   await check?.(line);
 }
 
-// The browse tool (BROWSE=on by default) needs the pinned @playwright/mcp (npm install) and its browser (npm run setup:browse). Off is a valid setup.
+// The browse tool needs the pinned @playwright/mcp (npm install) and its browser (npm run setup:browse). Without them it is a warning: the rest of Ted works.
 // The OpenBao checks: the store of the saved profile and the card. Reachable, unsealed, and the app's token is the narrow one it should be: it
 // has the owner's policy and no other, may use the owner's folder, and may NOT use another tenant's or the system paths. With no token in the
 // Keychain the store is not set up (a warning: only saved details and card payments need it); once there is a token, a store that does
@@ -233,9 +233,8 @@ export function tenantCheck(line: Line, o: { key?: string | undefined; now?: num
   }
 }
 
-function browseCheck(line: Line, on: boolean, status: BrowseStatus): void {
-  if (!on) return line(true, "browse: off", "BROWSE=off");
-  line(status.ok, "browse: browser tool ready", status.ok ? `@playwright/mcp ${PLAYWRIGHT_MCP_VERSION}, headless Chromium; the tool is offered but reports "not set up" until this passes` : `${status.reason}; until then the browse tool tells the user it is not set up`);
+function browseCheck(line: Line, status: BrowseStatus): void {
+  line(status.ok || "warn", "browse: browser tool ready", status.ok ? `@playwright/mcp ${PLAYWRIGHT_MCP_VERSION}, headless Chromium; the tool is offered but reports "not set up" until this passes` : `${status.reason}; until then the browse tool tells the user it is not set up`);
 }
 
 // The skills that must ship with the repo for the configured setup.
@@ -473,8 +472,8 @@ export async function doctor() {
   const r = retentionSummary(readRetentionState(instancePaths().retention), settings.retention, localTime);
   line(r.ok, "retention", r.detail);
 
-  browseCheck(line, settings.browse, browseStatus());
-  await toolboxCheck(line, settings.workbench);
+  browseCheck(line, browseStatus());
+  await toolboxCheck(line);
   await openbaoCheck(line);
   if (dbOk) {
     await intakeCheck(line);

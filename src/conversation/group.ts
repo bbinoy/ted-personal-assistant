@@ -8,7 +8,6 @@ import { refusalOnce, type Reason } from "../tenants/errors.ts";
 import { isRefusal, mayRun, type Payer } from "../tenants/payer.ts";
 import { timeIn } from "../core/timezone.ts";
 import { resolveSender } from "../tenants/tenants.ts";
-import { capabilitiesOfRecord } from "../tenants/capabilityset.ts";
 import { askGate, prepareGate } from "./gate.ts";
 import { logTail } from "../run/chattail.ts";
 import { recordWakeKeepingPull } from "./ledger.ts";
@@ -81,14 +80,14 @@ function trimMemberCache(now: number): void {
 }
 export const groupName = (groupId: string): string => oneLine("group name", (memberCache.get(groupId)?.name ?? "").replace(/["<>]/g, " "), 40) || "a group";
 export const memberCacheSize = () => memberCache.size; // tests
-// Who may sponsor a group, as a member sees it: "owner" (the owner), or an active friend whose capabilities allow groups (`since`: when she was approved). Anyone else: undefined.
+// Who may sponsor a group, as a member sees it: "owner" (the owner), or an active friend (`since`: when she was approved). Anyone else: undefined.
 export type SponsorOf = (who: { number?: string; uuid?: string }) => { id: string; since: string } | undefined;
-// Who may sponsor a group: the owner, or an active friend whose capabilities allow groups (a friend owns her Ted, so the group is hers: billed to her, private to her; docs/SAFETY.md "Groups").
+// Who may sponsor a group: the owner, or an active friend (a friend owns her Ted, so the group is hers: billed to her, private to her; docs/SAFETY.md "Groups").
 export const sponsorOfMember: SponsorOf = (who) => {
   const r = resolveSender({ number: who.number, aci: who.uuid });
   if (!r) return undefined;
   if (r.role === "admin") return { id: "owner", since: "" };
-  return r.status === "active" && capabilitiesOfRecord(r).has("groups") ? { id: r.id, since: r.created } : undefined;
+  return r.status === "active" ? { id: r.id, since: r.created } : undefined;
 };
 // The sponsor decides (groupstore.ts sponsorOf): the one recorded when the group was first accepted, and it must still be a member and still eligible, else the group is ignored (it is
 // never handed to another member, who would pay without having agreed). A group with no sponsor yet gets one now: the owner if she is a member (as ever), else the earliest-approved eligible friend.

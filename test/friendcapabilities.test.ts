@@ -12,7 +12,7 @@ process.env.GOOGLE_OAUTH_CLIENT_ID = "fake-client-id.example";
 process.env.GOOGLE_OAUTH_CLIENT_SECRET = "fake-client-secret-not-real";
 process.env.INTAKE_BASE_URL = "https://ted.example.test";
 process.env.TENANT_ANTHROPIC_API_KEY = "sk-" + "ant-api03-INSTANCEINSTANCEINSTANCE";
-for (const name of ["BROWSE", "WEATHER", "DRAW", "DREAM", "WAKEUPS"]) process.env[name] = "on";
+for (const name of ["DREAM", "WAKEUPS"]) process.env[name] = "on";
 
 const { settings } = await import("../src/core/settings.ts");
 const T = await import("../src/tenants/tenants.ts");
@@ -45,7 +45,7 @@ test("the owner-only capabilities are never in a friend's set, however the set i
   const rec = friend();
   for (const c of T.OWNER_ONLY) assert.ok(!her(rec.id).has(c), c);
   for (const c of T.OWNER_ONLY) assert.ok(!capabilitiesOfRecord(rec).has(c), c);
-  for (const c of T.OWNER_ONLY) assert.ok(!resolveCapabilities(T.CAPABILITIES, { own: {} }).has(c), `${c}: not even when something lists it`);
+  for (const c of T.OWNER_ONLY) assert.ok(!resolveCapabilities(T.CAPABILITIES).has(c), `${c}: not even when something lists it`);
   const tools = toolsFor(her(rec.id), FRIEND_CHAT);
   for (const row of allRows()) if (ownerOnly.has(row.cap)) assert.ok(!tools.has(row.tool), `${row.tool} (${row.cap}) is not hers`);
   const owner = capabilitiesOf({ kind: "owner" });
@@ -93,13 +93,8 @@ test("not set up means nothing: no google, mail, calendar, notion or intake capa
   }
 });
 
-test("only readiness, the instance switches, her tenant.json and her status narrow it", () => {
+test("only readiness, the instance switches and her status narrow it", () => {
   const rec = friend();
-  const ctx = T.tenantContext(rec);
-  writeFileSync(ctx.configFile, JSON.stringify({ voice: false, browse: false }));
-  const set = her(rec.id);
-  assert.ok(!set.has("voice") && !set.has("browse") && set.has("mail"));
-  writeFileSync(ctx.configFile, "{}");
   T.setStatus(rec.id, "suspended");
   assert.equal(her(rec.id).size, 0, "to stop a friend: suspend her");
   T.setStatus(rec.id, "active");
