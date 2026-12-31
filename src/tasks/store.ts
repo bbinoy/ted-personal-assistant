@@ -31,7 +31,7 @@ export type Origin = (typeof ORIGINS)[number];
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 export type Action = (typeof ACTIONS)[number];
 
-export const LIMITS = { title: 200, details: 2000, person: 80, assignee: 80, tag: 30, tags: 8, ref: 300, open: 1000, addedByLooksPerDay: 10, list: 200 } as const;
+export const LIMITS = { title: 200, details: 2000, person: 80, assignee: 80, tag: 30, tags: 8, ref: 300, open: 1000, addedByLooksPerDay: 10, list: 200, evidence: 300 } as const;
 
 export interface Item {
   id: number;
@@ -237,6 +237,7 @@ interface Change {
   action: Action;
   set: Partial<Record<keyof Row, string | number | null>>;
   next?: string;
+  evidence?: string; // what showed it was finished or moot, kept in the history row (a later run that meets an older note is told: closedLately)
   keepUpdated?: boolean; // bookkeeping, not an edit: updated_at stays (a reminder being marked sent is not the person touching the item)
   silent?: boolean; // the history row only, no event: the journal line comes later (a reminder is journaled when it was TOLD, heartbeat/remindtick.ts)
 }
@@ -256,8 +257,9 @@ function commit(scope: Scope, id: number, c: Change): { item: Item; line: string
       before[k] = was;
       after[k] = v;
     }
+    const evidence = optText("evidence", c.evidence, LIMITS.evidence);
     db.run(`UPDATE items SET ${[...Object.keys(c.set), ...(c.keepUpdated ? [] : ["updated_at"])].map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...([...Object.values(c.set), ...(c.keepUpdated ? [] : [now])] as (string | number | null)[]), id);
-    db.run("INSERT INTO task_events (item_id, at, by, action, before, after) VALUES (?, ?, ?, ?, ?, ?)", id, now, scope.by, c.action, Object.keys(before).length ? JSON.stringify(before) : null, Object.keys(after).length ? JSON.stringify(after) : null);
+    db.run("INSERT INTO task_events (item_id, at, by, action, before, after) VALUES (?, ?, ?, ?, ?, ?)", id, now, scope.by, c.action, Object.keys(before).length ? JSON.stringify(before) : null, Object.keys(after).length || evidence ? JSON.stringify({ ...after, ...(evidence ? { evidence } : {}) }) : null);
     return { item: toItem(db.get<Row>("SELECT * FROM items WHERE id = ?", id)!), changed: Object.keys(after).filter((k) => k !== "status" && k !== "updated_at" && k !== "snooze_until" && k !== "done_at") };
   });
   const line = lineOf(c.action, out.item, { zone: scope.zone, now, changed: out.changed, next: c.next });
@@ -315,6 +317,15 @@ function addedToday(db: Db, zone: string, now: number): number {
 /** The items looks added since an instant: the fact a look is told about the list (tasks/render.ts tasksFacts). */
 export function addedByLooks(key: string, since: number): Item[] {
   return readDb(key)?.all<Row>(`SELECT i.* FROM items i JOIN task_events e ON e.item_id = i.id WHERE ${byLooks} AND e.at >= ? ORDER BY i.id LIMIT 50`, LOOK_BY, since).map(toItem) ?? [];
+}
+
+/** The items finished or dropped since an instant and still closed, newest first (a repeating one stays open: its last round is what was finished), with the evidence given: the fact a run is told so that an older source does not bring them back (tasks/render.ts tasksFacts). */
+export function closedLately(key: string, since: number, max: number): { item: Item; at: number; evidence?: string }[] {
+  const rows = readDb(key)?.all<Row & { closed_at: number; evidence: string | null }>(
+    "SELECT i.*, e.at AS closed_at, json_extract(e.after, '$.evidence') AS evidence FROM items i JOIN task_events e ON e.id = (SELECT MAX(id) FROM task_events WHERE item_id = i.id AND action IN ('done', 'dropped')) WHERE (i.status IN ('done', 'dropped') OR (i.repeat IS NOT NULL AND e.action = 'done')) AND e.at >= ? ORDER BY e.at DESC, e.id DESC LIMIT ?",
+    since, max,
+  ) ?? [];
+  return rows.map((r) => ({ item: toItem(r), at: r.closed_at, ...(r.evidence ? { evidence: r.evidence } : {}) }));
 }
 
 /** Open items whose due date or reminder was moved on at least `min` different calendar days in `zone` (history rows 'edited' that set due or remind_at; many clicks in one sitting are one day), with that day count and when the first move was: the fact a run is told about tasks that slide (tasks/render.ts tasksFacts). */
@@ -439,7 +450,7 @@ export function editItem(scope: Scope, id: number, p: Patch): { item: Item; line
 }
 
 /** Done. A repeating item is not finished: it moves to its next due (and reminder) and stays open; done_at records this completion and the history says 'done'. */
-export function completeItem(scope: Scope, id: number): { item: Item; line: string; next?: string } {
+export function completeItem(scope: Scope, id: number, evidence?: string): { item: Item; line: string; next?: string } {
   const it = need(scope, id);
   if (it.status === "done") throw new TaskError(`#${id} is already done.`);
   if (it.status === "dropped") throw new TaskError(`#${id} was dropped; reopen it first if it should be done.`);
@@ -464,10 +475,10 @@ export function completeItem(scope: Scope, id: number): { item: Item; line: stri
       set.remind_at = at;
       next = `${localOf(at, scope.zone).date}T${localOf(at, scope.zone).time}`;
     }
-    const r = commit(scope, id, { action: "done", set, next });
+    const r = commit(scope, id, { action: "done", set, next, evidence });
     return { ...r, next };
   }
-  return commit(scope, id, { action: "done", set: { status: "done", done_at: now, snooze_until: null } });
+  return commit(scope, id, { action: "done", set: { status: "done", done_at: now, snooze_until: null }, evidence });
 }
 
 export function reopenItem(scope: Scope, id: number): { item: Item; line: string } {
@@ -477,10 +488,10 @@ export function reopenItem(scope: Scope, id: number): { item: Item; line: string
 }
 
 /** The end state: the item stays in the history, off every list. */
-export function dropItem(scope: Scope, id: number): { item: Item; line: string } {
+export function dropItem(scope: Scope, id: number, evidence?: string): { item: Item; line: string } {
   const it = need(scope, id);
   if (it.status === "dropped") throw new TaskError(`#${id} is already dropped.`);
-  return commit(scope, id, { action: "dropped", set: { status: "dropped", snooze_until: null } });
+  return commit(scope, id, { action: "dropped", set: { status: "dropped", snooze_until: null }, evidence });
 }
 
 /** Out of the way until an instant (UTC ms): it is not open, not overdue and not reminded until then. */

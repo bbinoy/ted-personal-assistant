@@ -30,7 +30,7 @@ import { setDraftReader } from "../../src/modules/mailbird/module.ts";
 import { viewDraft } from "../../src/modules/mailbird/proposals.ts";
 import { Mailbird } from "../../src/modules/mailbird/mailbird.ts";
 import { setupItems } from "../../src/modules/index.ts";
-import { addItem, completeItem, dropItem, editItem, listItems, type Scope } from "../../src/tasks/store.ts";
+import { addItem, completeItem, dropItem, editItem, listItems, LOOK_BY, type Scope } from "../../src/tasks/store.ts";
 import { fireReminders } from "../../src/heartbeat/remindtick.ts";
 import { createHeartbeatLook } from "../../src/heartbeat/look.ts";
 import { heldPosts } from "../../src/heartbeat/notices.ts";
@@ -116,7 +116,14 @@ export async function play(c: Case, o: { now: Date; zone: string; perfect?: bool
   const scope: Scope = { key: OWNER_KEY, zone: o.zone, by: "owner", origin: "owner", source: "chat", now: nowMs };
   const firstId = Math.max(0, ...listItems(ckey, { status: ["open", "done", "dropped", "snoozed"], limit: 200 }, nowMs, o.zone).map((x) => x.id)); // (tasks of an earlier case in the same data folder are not this case's)
   for (const x of listItems(ckey, { status: ["open", "snoozed"], limit: 200 }, nowMs, o.zone)) dropItem(scope, x.id); // (a duplicate of a live task of an earlier case would be refused)
-  for (const { focus, moves, ...t } of world.tasks ?? []) {
+  for (const { focus, moves, doneHoursAgo, evidence, ...t } of world.tasks ?? []) {
+    if (doneHoursAgo !== undefined) { // (rows only, like the moved dates below: no journal line says it was closed)
+      const at = nowMs - doneHoursAgo * 3_600_000;
+      const db = liveConvDb(convIdOfKey(ckey))!;
+      const id = db.run("INSERT INTO items (title, details, status, origin, created_at, updated_at, done_at) VALUES (?, ?, 'done', 'owner', ?, ?, ?)", t.title, t.details ?? null, at - 86_400_000, at, at).lastInsertRowid;
+      db.run("INSERT INTO task_events (item_id, at, by, action, after) VALUES (?, ?, ?, 'done', ?)", id, at, LOOK_BY, JSON.stringify({ status: "done", ...(evidence ? { evidence } : {}) }));
+      continue;
+    }
     const { item } = addItem(scope, t);
     for (let i = 0; i < (moves ?? 0); i++) liveConvDb(convIdOfKey(OWNER_KEY))?.run("INSERT INTO task_events (item_id, at, by, action, before, after) VALUES (?, ?, 'owner', 'edited', ?, ?)", item.id, nowMs - (moves! - i) * 86_400_000, JSON.stringify({ due: `d${i}` }), JSON.stringify({ due: `d${i + 1}` })); // (a history of moved dates, written as rows: the journal and the chat log stay as the case starts them)
     if (focus) editItem(scope, item.id, { focus: true }); // (an owner's pin from the task page)
