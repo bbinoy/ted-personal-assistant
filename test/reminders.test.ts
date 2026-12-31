@@ -282,8 +282,48 @@ test("a repeating reminder is claimed, moves to its next time and stays ONE item
   assert.equal(S.getItem(conv.key, it.id)!.remindAt, berlin("2026-10-23", "11:59"), "tomorrow at the same clock time");
   assert.equal(S.getItem(conv.key, nap.id)!.status, "open");
   assert.deepEqual(T.waitingReminders(conv).map((w) => w.item.title).sort(), ["Nap", "Stretch"]);
-  assert.equal(S.getItem(conv.key, trash.id)!.due, "2026-10-23");
+  assert.equal(S.getItem(conv.key, trash.id)!.due, "2026-10-22", "today's round, not tomorrow's");
   assert.equal(S.listItems(conv.key, { status: ["open", "snoozed", "done", "dropped"] }).length, 3);
+});
+
+// A week and more of ticks, two an hour, from a Monday: when each reminder was claimed, as "2026-10-19 09:00". `each` runs after every tick.
+async function claims(conv: Conv, id: number, days: number, each: (at: number) => void = () => {}): Promise<string[]> {
+  const from = berlin("2026-10-19", "00:00");
+  for (let at = from; at < from + days * 24 * HOUR; at += HOUR / 2) {
+    await tick(rig(), conv, at);
+    each(at);
+  }
+  return rows(conv, id).filter((x) => x.state !== "held").map((x) => showWall(Number(x.key.slice(3))));
+}
+const showWall = (ms: number): string => new Date(ms).toLocaleString("sv-SE", { timeZone: ZONE }).slice(0, 16);
+const days = (from: number, to: number, time: string): string[] => Array.from({ length: to - from + 1 }, (_, i) => `2026-10-${from + i} ${time}`);
+
+test("a repeating task with a due date and a reminder is reminded every round, ticked off or not, before or after the reminder", async () => {
+  const daily = { title: "Vitamins", due: "2026-10-19", remindAt: berlin("2026-10-19", "09:00"), repeat: "every day" };
+  const add = (conv: Conv, o: Partial<import("../src/tasks/store.ts").NewItem> = {}) => S.addItem(scope(conv.key, berlin("2026-10-18", "12:00")), { ...daily, ...o }).item.id;
+  const tickedAt = async (time: string) => {
+    const conv = fresh();
+    const id = add(conv);
+    return claims(conv, id, 8, (at) => showWall(at).endsWith(time) && S.completeItem(scope(conv.key, at), id));
+  };
+  const c = fresh();
+  assert.deepEqual(await claims(c, add(c), 8), days(19, 26, "09:00"), "never ticked off (the clocks change on the 25th)");
+  assert.deepEqual(await tickedAt("10:00"), days(19, 26, "09:00"), "ticked off after each reminder");
+  assert.deepEqual(await tickedAt("08:00"), [], "ticked off before each reminder: that day's is not needed");
+  const late = fresh();
+  assert.deepEqual(await claims(late, add(late, { remindAt: berlin("2026-10-19", "23:00") }), 5), days(19, 23, "23:00").slice(0, 4), "held by quiet hours past midnight: said in the morning, none lost");
+});
+
+test("a reminder on the evening before keeps to its rounds when they are not evenly apart; a moved task keeps its reminder's distance", async () => {
+  const eve = fresh();
+  const id = S.addItem(scope(eve.key, berlin("2026-10-18", "12:00")), { title: "Pack bag", due: "2026-10-19", remindAt: berlin("2026-10-18", "20:00"), repeat: "every weekday" }).item.id;
+  assert.deepEqual(await claims(eve, id, 8), ["2026-10-18 20:00", ...days(19, 22, "20:00"), "2026-10-25 20:00", "2026-10-26 20:00"], "Sunday to Thursday");
+
+  const moved = fresh();
+  const bins = S.addItem(scope(moved.key, berlin("2026-10-18", "12:00")), { title: "Bins", due: "2026-10-19", remindAt: berlin("2026-10-19", "09:00"), repeat: "every week" }).item.id;
+  await tick(rig(), moved, berlin("2026-10-19", "09:00"));
+  S.editItem(scope(moved.key, berlin("2026-10-19", "10:00")), bins, { due: "2026-10-20", remindAt: berlin("2026-10-27", "09:00") }); // (the task page's "later": both by a day)
+  assert.equal(S.completeItem(scope(moved.key, berlin("2026-10-20", "10:00")), bins).item.remindAt, berlin("2026-10-27", "09:00"), "the next Tuesday, not the one after");
 });
 
 test("a task with only a due date is never pinged by code (the brief and the look tell it); an own reminder is one row; two days late is only marked; a conversation without a database is left alone", async () => {
@@ -334,13 +374,13 @@ test("planner: the default ping is at the default time, or the due time when tha
 
   const conv = fresh();
   const daily = S.addItem(scope(conv.key), { title: "Stretch", remindAt: berlin("2026-10-22", "11:00"), repeat: "every day" }).item;
-  assert.equal(R.remindAtAfter(daily, NOW, ZONE), berlin("2026-10-23", "11:00"), "the same clock time tomorrow");
+  assert.equal(R.remindAtAfter(conv.key, daily, NOW, ZONE), berlin("2026-10-23", "11:00"), "the same clock time tomorrow");
   const weekly = S.addItem(scope(conv.key), { title: "Trash", due: "2026-10-22", remindAt: berlin("2026-10-21", "18:00"), repeat: "every thursday" }).item;
-  assert.equal(R.remindAtAfter(weekly, NOW, ZONE), berlin("2026-10-28", "18:00"), "the reminder keeps its distance from the due (the day before)");
+  assert.equal(R.remindAtAfter(conv.key, weekly, NOW, ZONE), berlin("2026-10-28", "18:00"), "the reminder keeps its distance from the due (the day before)");
   const once = S.addItem(scope(conv.key), { title: "Once", remindAt: NOW - MIN }).item;
-  assert.equal(R.remindAtAfter(once, NOW, ZONE), null);
+  assert.equal(R.remindAtAfter(conv.key, once, NOW, ZONE), null);
   const rule = S.addItem(scope(conv.key), { title: "Rent", due: "2026-10-20", repeat: "every month on the 20th" }).item;
-  assert.deepEqual(R.rolledDue(rule, NOW, ZONE), { due: "2026-11-20" });
+  assert.equal(R.rolledDue(rule, NOW, ZONE), "2026-11-20");
   assert.equal(R.rolledDue({ ...rule, due: "2026-10-22" }, NOW, ZONE), undefined, "the due day is not over");
   assert.equal(R.rolledDue({ ...rule, repeat: undefined }, NOW, ZONE), undefined, "a one-off stays overdue (the brief lists it)");
 });

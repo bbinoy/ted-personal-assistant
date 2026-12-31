@@ -77,7 +77,7 @@ async function fire(pipeline: Pick<Pipeline, "enqueue" | "runTurn">, conv: Conve
       );
       if (r.changes === 0) return false; // already claimed (another tick, a restart)
       if (p.kind === "snooze") reopenItem(sc, p.item.id);
-      noteReminded(sc, p.item.id, remindAtAfter(p.item, t, zone));
+      noteReminded(sc, p.item.id, remindAtAfter(conv.key, p.item, t, zone));
       return true;
     });
   for (const p of dueReminders(items, t, { zone, done })) {
@@ -111,8 +111,8 @@ async function fire(pipeline: Pick<Pipeline, "enqueue" | "runTurn">, conv: Conve
   const plannedHeld = new Set(dueReminders(items, t, { zone }).map((p) => doneKey(p.item.id, p.key)));
   for (const r of rows) if (r.state === "held" && !plannedHeld.has(doneKey(r.item_id, r.key))) db.run("DELETE FROM reminders WHERE item_id = ? AND key = ? AND state = 'held'", r.item_id, r.key); // (the item was done, moved or changed meanwhile)
   for (const it of activeItems(conv.key)) {
-    const rd = rolledDue(it, t, zone);
-    if (rd) editItem(sc, it.id, { due: rd.due, ...(rd.remindAt !== undefined ? { remindAt: rd.remindAt } : {}) });
+    const due = rolledDue(it, t, zone);
+    if (due) editItem(sc, it.id, { due });
   }
   return sent;
 }
