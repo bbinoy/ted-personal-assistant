@@ -6,6 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { connectionState, markNeedsReconnect } from "../../intake/intakelinks.ts";
 import { credentialedProxy, SessionHub, UpstreamError, UpstreamSession, type Opened, type SessionLimits, type ToolResult } from "../../intake/mcpproxy.ts";
+import { postForm } from "../../intake/oauth.ts";
 import { appBao, GOOGLE_ITEM, TenantSecrets } from "../../secrets/secrets.ts";
 import { settings } from "../../core/settings.ts";
 
@@ -19,7 +20,7 @@ import { settings } from "../../core/settings.ts";
 // to make to her server. The token is never in a log, an audit row, a prompt, an error message or a tool result. The session lifecycle and the proxy are the ones every
 // credentialed service shares (mcpproxy.ts); this file is what is Google's: the process, the credential file and her address.
 //
-// What the server needs (read from its code at the pinned version, see plans/google-mcp-spike.md): in stdio single-user mode it reads the credentials of the account
+// What the server needs (read from its code at the pinned version): in stdio single-user mode it reads the credentials of the account
 // in USER_GOOGLE_EMAIL from <WORKSPACE_MCP_CREDENTIALS_DIR>/<email>.json ({token, refresh_token, token_uri, client_id, client_secret, scopes, expiry}) and refreshes the
 // access token itself with the OAuth client's id and secret. Its "stateless" mode needs OAuth 2.1 over HTTP and does not take a token from the environment.
 
@@ -30,17 +31,20 @@ export class GoogleReconnect extends GoogleError {}
 
 const PURPOSE = "google"; // the intake purpose she connects again with (intakepurposes.ts)
 
-// Pure: does this tool result say that Google no longer accepts her grant? Only an error result that names the refused grant, or the server's own "authentication needed"
-// message at the very START of a short result: mail she reads is someone else's text (a mail that says "ACTION REQUIRED" must not disconnect her), and it never starts that way.
-// UNVERIFIED LIVE against the pinned server's wording, like the rest of this file: the first revoked grant is the check.
-export function grantGone(r: { text: string; isError: boolean }): boolean {
-  if (r.isError && /invalid_grant|expired or revoked|revoked|RefreshError|refresh token.{0,40}(invalid|expired)|re-?authenticat|authentication (is )?(needed|required)/i.test(r.text.slice(0, 2000))) return true;
-  return r.text.length < 1500 && /^[\s*#>-]*(ACTION REQUIRED:?\s*)?Google Authentication (Needed|Required)/i.test(r.text);
+// Pure: could this tool error mean that Google no longer accepts her grant? Only a suspicion: the pinned server says "authentication needed" for ANY failed token refresh (no
+// network included) and hints at signing in again after EVERY 401 and 403 (a rate limit, a calendar she may only read). grantState asks Google itself before anything is recorded.
+export const grantSuspect = (r: { text: string; isError: boolean }): boolean => r.isError && /invalid_grant|re-?authenticate|Google Authentication Needed/i.test(r.text);
+
+// Asks Google's token endpoint whether her refresh token still works. "unknown": no answer, or one that is not about her grant (the OAuth client, an outage).
+async function grantState(grant: GoogleGrant, cfg: GoogleConfig): Promise<"alive" | "gone" | "unknown"> {
+  const res = await postForm(fetch, cfg.tokenUrl, new URLSearchParams({ grant_type: "refresh_token", refresh_token: grant.refreshToken, client_id: cfg.clientId ?? "", client_secret: cfg.clientSecret ?? "" }));
+  return res?.ok ? "alive" : res?.body.error === "invalid_grant" ? "gone" : "unknown";
 }
 
 export interface GoogleGrant {
   refreshToken: string;
   email: string;
+  scopes?: readonly string[]; // what she granted: a refresh that asks for more (GOOGLE_OAUTH_SCOPES grew since) is refused whole
 }
 
 export interface GoogleConfig {
@@ -104,7 +108,7 @@ async function readGrant(tenantId: string): Promise<GoogleGrant | undefined> {
   const item = await new TenantSecrets(appBao(), tenantId).get("google", GOOGLE_ITEM, { cache: false });
   const refreshToken = item?.refresh_token;
   const email = item?.email;
-  return typeof refreshToken === "string" && refreshToken && typeof email === "string" && email.includes("@") ? { refreshToken, email } : undefined;
+  return typeof refreshToken === "string" && refreshToken && typeof email === "string" && email.includes("@") ? { refreshToken, email, ...(typeof item?.scope === "string" && item.scope ? { scopes: item.scope.split(/\s+/) } : {}) } : undefined;
 }
 
 // The file name the server gives an account's credentials (python urllib.parse.quote(email, safe="@._-")).
@@ -145,7 +149,7 @@ export class GoogleSession extends UpstreamSession {
     const dir = mkdtempSync(join(cfg.tmpRoot ?? tmpdir(), TMP_PREFIX)); // 0700
     try {
       chmodSync(dir, 0o700);
-      writeFileSync(join(dir, credentialFile(grant.email)), JSON.stringify({ token: null, refresh_token: grant.refreshToken, token_uri: cfg.tokenUrl, client_id: cfg.clientId, client_secret: cfg.clientSecret, scopes: [...cfg.scopes], expiry: null }), { mode: 0o600 });
+      writeFileSync(join(dir, credentialFile(grant.email)), JSON.stringify({ token: null, refresh_token: grant.refreshToken, token_uri: cfg.tokenUrl, client_id: cfg.clientId, client_secret: cfg.clientSecret, scopes: [...(grant.scopes ?? cfg.scopes)], expiry: null }), { mode: 0o600 });
     } catch {
       rmSync(dir, { recursive: true, force: true });
       throw new GoogleError("her Google server did not start");
@@ -167,14 +171,26 @@ export class GoogleSession extends UpstreamSession {
     if (connectionState(this.tenantId, PURPOSE).state === "reconnect") throw new GoogleReconnect("her Google permission expired or was withdrawn");
   }
 
-  // A call whose answer is "Google no longer accepts her grant" is not a tool failure the model can fix: it is recorded (she is told to reconnect, the admin's list and the
-  // doctor show it), her server is stopped (it holds the dead token), and the run is told to ask her to connect again.
+  // A call whose error may mean "Google no longer accepts her grant" is checked with Google. Gone: not a tool failure the model can fix, so it is recorded (she is told to
+  // reconnect, the admin's list and the doctor show it), her server is stopped (it holds the dead token), and the run is told to ask her to connect again.
   override async call(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const r = await super.call(name, args);
-    if (!grantGone(r)) return r;
-    markNeedsReconnect(this.tenantId, PURPOSE);
-    this.close();
-    throw new GoogleReconnect("her Google permission expired or was withdrawn");
+    if (!grantSuspect(r)) return r;
+    const grant = await this.grant(this.tenantId).catch(() => undefined);
+    const state = grant ? await grantState(grant, this.cfg()) : "unknown";
+    if (state === "gone") {
+      markNeedsReconnect(this.tenantId, PURPOSE);
+      this.close();
+      throw new GoogleReconnect("her Google permission expired or was withdrawn");
+    }
+    if (state === "unknown") throw new GoogleError("Google could not be reached or did not answer properly; try again later");
+    // Her grant works. An ordinary refusal (403) is the model's to read, without the server's hint at a sign-in that would not help and is not offered.
+    if (!/Google Authentication Needed/i.test(r.text)) {
+      const text = r.text.replace(/\s*You might need to re-authenticate[\s\S]*$/i, "");
+      return { text, isError: true, content: [{ type: "text", text }] };
+    }
+    this.close(); // the next call starts her server again, with the grant as it is now
+    throw new GoogleError("Google did not accept this call; try once more, and if it fails again a permission is missing that she can give by connecting again");
   }
 
   // Her address, once her server is up (starts it if it is not).

@@ -7,8 +7,8 @@ import { rowsOf, tenantOffered, type FloorVerdict, type ToolModule } from "../ty
 
 // Google for friends (capability `google`, with `mail` and `calendar` for the tools): a friend's own Gmail and Calendar, served by a third-party MCP server that
 // runs as one process per friend with her own token (src/modules/google/googlemcp.ts). The owner never has these tools (her mail and calendar are the connectors above); a friend
-// never has the owner's. The tools are those of taylorwilsdon/google_workspace_mcp at the pinned version (docs/SETUP.md); the names, arguments and result shapes
-// are read from its code and UNVERIFIED LIVE: the first live run is the check (plans/google-mcp-spike.md).
+// never has the owner's. The tools are those of taylorwilsdon/google_workspace_mcp at the pinned version (docs/SETUP.md); the names, arguments and scopes
+// were checked against that version running with a made-up grant. What a real account answers is not checked yet: the first live run is.
 //
 // Everything about HOW a call is treated is the same as for the owner's mail and calendar and is not written here: the rows say what a tool is (read, draft, send,
 // label, calendar-write), the floor below only restricts (never grants), and the unified judge, the approvers and the audit are the central ones. A friend's calls are
@@ -26,11 +26,12 @@ export const GOOGLE_MAIL_TOOL = `${GOOGLE_PREFIX}search_gmail_messages`;
 const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "" && v !== false && !(Array.isArray(v) && v.length === 0);
 
 // The floor, in addition to the central one: what these tools can do that the manifest cannot say. A send or draft with attachments (the server reads local files
-// and URLs for them), a "Send As" alias, or a message exported to a file or as raw MIME (attachments inside, files written) are refused. (TRASH and SPAM as a label, and a delete, are never allowed for anyone: neverallowed.ts.)
+// and URLs for them), a "Send As" alias, a `reply_all` (the server adds
+// people from the thread whom the approval would not show), or a message exported to a file or as raw MIME (attachments inside, files written) are refused. (TRASH and SPAM as a label, and a delete, are never allowed for anyone: neverallowed.ts.)
 function verdict(tool: string, input: Record<string, unknown>): Exclude<FloorVerdict, "allow"> | undefined {
   if (!tool.startsWith(GOOGLE_PREFIX)) return undefined;
   const name = tool.slice(GOOGLE_PREFIX.length);
-  if ((name === "send_gmail_message" || name === "draft_gmail_message") && (given(input.attachments) || given(input.from_email))) return "deny";
+  if ((name === "send_gmail_message" || name === "draft_gmail_message") && (given(input.attachments) || given(input.from_email) || given(input.reply_all))) return "deny";
   if (/^get_gmail_(message|messages_content_batch|thread|threads_content_batch)/.test(name) && (input.full === true || /^raw$/i.test(String(input.body_format ?? "")))) return "deny";
   return undefined;
 }
@@ -75,7 +76,8 @@ export const googleModule: ToolModule = {
     creates: (name, input) => (name === "manage_event" && calendarAction(input) === "create") || name === "draft_gmail_message",
     noFix: ["send"],
     deleteToBin: true, // her deleted event lands in the calendar's bin (restorable)
-    judgeNote: { "calendar-write": notifyLine },
+    // The server emails the guests unless the call says send_updates "none": the judge is told so when the call leaves it out.
+    judgeNote: { "calendar-write": (input) => notifyLine({ ...input, send_updates: input.send_updates ?? "all" }) },
     editable: ["calendar-write"],
   },
   mailTools: {

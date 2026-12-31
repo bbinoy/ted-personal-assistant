@@ -396,6 +396,11 @@ export const CONV_SCHEMA: readonly Migration[] = [
   },
   {
     version: 39,
+    name: "a task pinned to focus today stays pinned until somebody takes it out: the marks of past days, which had lapsed, are cleared",
+    up: `UPDATE items SET focus_on = NULL WHERE focus_on < date('now', 'localtime');`,
+  },
+  {
+    version: 40,
     name: "a page's link without a list of the pages in the schema: core/pagelinks.ts says which there are",
     up: `
       ALTER TABLE page_link RENAME TO page_link_old;
