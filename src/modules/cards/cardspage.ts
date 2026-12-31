@@ -6,6 +6,7 @@ import { liveConvDb } from "../../core/convdb.ts";
 import { isGroupConv, tenantIdOfConv, type ConvId } from "../../core/convpaths.ts";
 import { emitRecord } from "../../core/events.ts";
 import { fsrs } from "../../core/fsrs.ts";
+import { ownOrigin } from "../../core/pagelinks.ts";
 import { settings } from "../../core/settings.ts";
 import { ICONS, UI_CSS } from "../../core/ui.ts";
 import { clientIpOf, limitServer, SERVER_OPTIONS, Window } from "../../intake/intakeserver.ts";
@@ -13,7 +14,7 @@ import { tenantById, zoneOf } from "../../tenants/tenants.ts";
 import { todayIn } from "../../tasks/when.ts";
 
 // The learning cards' practice page (docs/SETUP.md "The learning cards page"): one self-contained page (page.html, inline style and script) and a small JSON API, served on 127.0.0.1 and published at INTAKE_BASE_URL/learn
-// by the public tunnel. The link token in the path is the only credential: 128 random bits, found by its sha256 (store.ts resolveLink), and it opens ONE conversation's deck, nothing else. Code, no model.
+// by the public tunnel. The link token in the path is the only credential: 128 random bits, found by its sha256 (core/pagelinks.ts), and it opens ONE conversation's deck, nothing else. Code, no model.
 
 const BODY_MAX = 2048;
 const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{ui}}", () => UI_CSS).replace("{{icons}}", () => JSON.stringify(ICONS)).replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
@@ -23,7 +24,6 @@ const sha = (s: string): string => `'sha256-${createHash("sha256").update(s).dig
 const CSP = `default-src 'none'; manifest-src 'self'; worker-src 'self'; style-src ${sha(/<style>([\s\S]*?)<\/style>/.exec(PAGE)![1]!)}; script-src ${sha(/<script>([\s\S]*?)<\/script>/.exec(PAGE)![1]!)}; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "cross-origin-resource-policy": "same-origin", "content-security-policy": CSP, "x-robots-tag": "noindex, nofollow" };
 
-const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/i;
 const ROUTE = /^\/learn\/([A-Za-z0-9_-]{16,64})(\/|\/state|\/review|\/sw\.js|\/manifest\.webmanifest|\/icon-192\.png|\/icon-512\.png|\/icon-maskable\.png)?$/;
 // Installable as an app (Android's "Install app", iOS "Add to Home Screen"): each link has its own manifest, so the app opens that deck; its URLs are relative to the manifest's, under the link.
 const APP_ICONS: Record<string, Buffer> = Object.fromEntries(["icon-192", "icon-512", "icon-maskable"].map((n) => [`/${n}.png`, readFileSync(new URL(`./${n}.png`, import.meta.url))]));
@@ -42,10 +42,6 @@ const MANIFEST = JSON.stringify({
     { src: "icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
   ],
 });
-const originOk = (origin: string): boolean => {
-  const base = settings.intake.baseUrl;
-  return LOOPBACK_ORIGIN.test(origin) || (!!base && origin === new URL(base).origin);
-};
 
 export interface CardsPageOptions {
   now?: () => number;
@@ -150,7 +146,7 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
       if (!liveConvDb(conv)) return plain(req, res, 503); // (its database is being repaired: "away", never an empty deck the page would keep over the real one)
       if (req.method === "POST" && kind === "/review") {
         const origin = req.headers.origin;
-        if (origin !== undefined && !originOk(origin)) return plain(req, res, 403);
+        if (origin !== undefined && !ownOrigin(origin)) return plain(req, res, 403);
         if (!/^application\/json\s*(;|$)/i.test(req.headers["content-type"] ?? "")) return plain(req, res, 415);
         const chunks: Buffer[] = [];
         let size = 0;

@@ -175,8 +175,8 @@ test("link: one token per conversation, the same one again, renew revokes the ol
   assert.equal(S.cardLink(other) === t2, false);
   assert.equal(S.resolveLink(S.cardLink(other)), other);
   assert.equal(S.resolveLink("nonsense"), undefined);
-  assert.equal(convDb(c).num("SELECT COUNT(*) FROM card_link"), 1);
-  const rows = instanceDb().all<{ hash: string }>("SELECT hash FROM card_links");
+  assert.equal(convDb(c).num("SELECT COUNT(*) FROM page_link"), 1);
+  const rows = instanceDb().all<{ hash: string }>("SELECT hash FROM page_links");
   assert.ok(rows.every((r) => r.hash.length === 64 && r.hash !== t2), "only the hash is in the instance database");
   assert.equal(S.linkUrl(t2), `https://ted.example.org/learn/${t2}`);
   removeConvDir(c);
@@ -238,13 +238,13 @@ test("retention: review rows older than two years go, cards, progress and the li
   assert.equal(db.num("SELECT COUNT(*) FROM card_reviews"), 2);
   rule.run(new Date(now), { dryRun: false });
   assert.equal(db.num("SELECT COUNT(*) FROM card_reviews"), 1);
-  assert.deepEqual([db.num("SELECT COUNT(*) FROM cards"), db.num("SELECT COUNT(*) FROM card_progress"), db.num("SELECT COUNT(*) FROM card_link")], [1, 1, 1]);
+  assert.deepEqual([db.num("SELECT COUNT(*) FROM cards"), db.num("SELECT COUNT(*) FROM card_progress"), db.num("SELECT COUNT(*) FROM page_link")], [1, 1, 1]);
 });
 
 test("link: a link row lost from the instance database comes back the next time the link is asked for", () => {
   const c = fresh();
   const t = S.cardLink(c);
-  instanceDb().run("DELETE FROM card_links WHERE conv = ?", c);
+  instanceDb().run("DELETE FROM page_links WHERE conv = ?", c);
   assert.equal(S.resolveLink(t), undefined);
   assert.equal(S.cardLink(c), t, "the same link");
   assert.equal(S.resolveLink(t), c, "and it opens again");
@@ -253,13 +253,13 @@ test("link: a link row lost from the instance database comes back the next time 
 test("link: a stale hash of a conversation with no database opens nothing, and a damaged instance database does not stop a forget", () => {
   const c = fresh();
   const t = S.cardLink(c);
-  instanceDb().run("ALTER TABLE card_links RENAME TO card_links_away");
+  instanceDb().run("ALTER TABLE page_links RENAME TO page_links_away");
   const dir = convPaths(c).dir;
   try {
     assert.doesNotThrow(() => removeConvDir(c));
     assert.equal(existsSync(dir), false, "the folder went all the same");
   } finally {
-    instanceDb().run("ALTER TABLE card_links_away RENAME TO card_links");
+    instanceDb().run("ALTER TABLE page_links_away RENAME TO page_links");
   }
   assert.equal(S.resolveLink(t), undefined, "the stale row opens nothing: no database");
 });

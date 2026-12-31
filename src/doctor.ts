@@ -56,7 +56,7 @@ export async function mailCheck(line: Line, mail: boolean, check: MailRuntime["c
   await check?.(line);
 }
 
-// The browse tool (BROWSE=on by default) needs the pinned @playwright/mcp (npm install) and its browser (npm run setup:browse). Off is a valid setup.
+// The browse tool needs the pinned @playwright/mcp (npm install) and its browser (npm run setup:browse). Without them it is a warning: the rest of Ted works.
 // The OpenBao checks: the store of the saved profile and the card. Reachable, unsealed, and the app's token is the narrow one it should be: it
 // has the owner's policy and no other, may use the owner's folder, and may NOT use another tenant's or the system paths. With no token in the
 // Keychain the store is not set up (a warning: only saved details and card payments need it); once there is a token, a store that does
@@ -101,11 +101,12 @@ const list = (names: readonly string[]): string => (names.length > 1 ? `${names.
 
 // The intake page (intakeserver.ts): is it configured (INTAKE_BASE_URL, https), is its token write-only (create and update on the items of every kind, no
 // read, list or delete, nothing else), and is the process answering on its loopback port. Off is a valid setup: no setup links are offered.
-// The owner's task page (tasks/taskspage.ts): is it answering on loopback? (Off with TASKS_PAGE_PORT=0.)
+// The task page (modules/tasks/pageserver.ts): is it answering on loopback (off with TASKS_PAGE_PORT=0), and is there a public address for its links (INTAKE_BASE_URL)?
 async function tasksPageCheck(line: Line, port: number = settings.tasksPagePort): Promise<void> {
   if (!port) return line(true, "task page", "off (TASKS_PAGE_PORT=0)");
   const up = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
   line(up ? true : "warn", "task page", up ? `answering on 127.0.0.1:${port}` : `not answering on 127.0.0.1:${port}: restart the agent`);
+  if (!settings.intake.baseUrl) line("warn", "task page link", "INTAKE_BASE_URL is not set: the page opens on this computer only");
 }
 
 // The learning cards' practice page (modules/cards/cardspage.ts): answering on loopback (off with CARDS_PAGE_PORT=0), and a public address for the link (INTAKE_BASE_URL).
@@ -233,9 +234,8 @@ export function tenantCheck(line: Line, o: { key?: string | undefined; now?: num
   }
 }
 
-function browseCheck(line: Line, on: boolean, status: BrowseStatus): void {
-  if (!on) return line(true, "browse: off", "BROWSE=off");
-  line(status.ok, "browse: browser tool ready", status.ok ? `@playwright/mcp ${PLAYWRIGHT_MCP_VERSION}, headless Chromium; the tool is offered but reports "not set up" until this passes` : `${status.reason}; until then the browse tool tells the user it is not set up`);
+function browseCheck(line: Line, status: BrowseStatus): void {
+  line(status.ok || "warn", "browse: browser tool ready", status.ok ? `@playwright/mcp ${PLAYWRIGHT_MCP_VERSION}, headless Chromium; the tool is offered but reports "not set up" until this passes` : `${status.reason}; until then the browse tool tells the user it is not set up`);
 }
 
 // The skills that must ship with the repo for the configured setup.
@@ -473,8 +473,8 @@ export async function doctor() {
   const r = retentionSummary(readRetentionState(instancePaths().retention), settings.retention, localTime);
   line(r.ok, "retention", r.detail);
 
-  browseCheck(line, settings.browse, browseStatus());
-  await toolboxCheck(line, settings.workbench);
+  browseCheck(line, browseStatus());
+  await toolboxCheck(line);
   await openbaoCheck(line);
   if (dbOk) {
     await intakeCheck(line);

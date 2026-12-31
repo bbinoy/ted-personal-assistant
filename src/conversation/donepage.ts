@@ -1,15 +1,14 @@
-import { OWNER_CONV, convPaths } from "../core/convpaths.ts";
+import { convPaths, type ConvId } from "../core/convpaths.ts";
 import { emit } from "../core/events.ts";
-import { OWNER_KEY } from "../core/ownerkey.ts";
-import { dayIn, systemZone, timeIn } from "../core/timezone.ts";
+import { dayIn, timeIn } from "../core/timezone.ts";
 import type { Sent } from "../core/messages.ts";
 import { archiveItems, journalCounts, journalSelect, splitJournal } from "../memory/journalread.ts";
 import { dropItem, effectiveStatus, getItem, reopenItem, type Scope } from "../tasks/store.ts";
-import { esc, pageHead, type DonePage } from "../tasks/taskspage.ts";
+import { esc, navLink, pageHead } from "../tasks/taskspage.ts";
 
-// The second page of the owner's page server: what the assistant did on its own, from the owner's journal (the lines the `journal` tool and /today read), newest first, by day. An entry whose reversal code
+// The second page behind a conversation's task page link and PIN (modules/tasks/pageserver.ts): what the assistant did on its own there, from that conversation's journal (the lines the `journal` tool and /today read), newest first, by day. An entry whose reversal code
 // can do without a model gets an undo button: an archived mail goes back to the inbox (the same function as `npm run restore`), a completed or dropped task is reopened, a task it added is dropped. Every
-// undo is a journal line of its own ("undone on the page"). The rest (a sent mail, an invite) says to ask. ONLY the owner's journal is read, never a friend's or a group's (CLAUDE.md §5).
+// undo is a journal line of its own ("undone on the page"). The rest (a sent mail, an invite) says to ask. A page reads ONE journal, its own conversation's: the owner's never shows a friend's or a group's (CLAUDE.md §5).
 
 const DAYS = 30;
 const MAX_ENTRIES = 400;
@@ -19,7 +18,15 @@ const RESTORED = /^Restored mail to the inbox \(id (.+)\)$/;
 
 type Undo = { kind: "restore"; ids: string[] } | { kind: "reopen" | "drop"; id: number };
 
+/** Whose page it is. */
+export interface Whose {
+  conv: ConvId;
+  key: string;
+  zone: string;
+}
+
 interface Ctx {
+  key: string;
   restored: ReadonlySet<string>;
   canRestore: boolean;
 }
@@ -33,7 +40,7 @@ function undoOf(m: Sent, ctx: Ctx): Undo | undefined {
   }
   if (m.cat !== "task") return undefined;
   const id = Number(/task #(\d+)'$/.exec(p.undo)?.[1]);
-  const it = Number.isInteger(id) ? getItem(OWNER_KEY, id) : undefined;
+  const it = Number.isInteger(id) ? getItem(ctx.key, id) : undefined;
   if (!it) return undefined;
   const status = effectiveStatus(it, Date.now());
   if (/^say 'drop task #/.test(p.undo)) return status === "open" ? { kind: "drop", id } : undefined;
@@ -66,10 +73,11 @@ const CSS = `.list li{align-items:flex-start}.tm{min-width:40px;padding-top:1px;
 const dayTitle = (day: string, today: string, yesterday: string): string =>
   day === today ? "Today" : day === yesterday ? "Yesterday" : new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-/** The page for the journal file `file` at `now` in `zone`. `token` is the undo forms' CSRF token (without it no button); `nonce` switches the one script on. */
-export function donePage(file: string, now: number, zone: string, canRestore: boolean, token?: string, nonce?: string): string {
-  const { lines } = journalSelect(file, { sinceHours: DAYS * 24 }, now, zone);
-  const ctx: Ctx = { restored: restoredIds(lines), canRestore };
+/** The page of `who` at `now`. `canRestore`: an archived mail can be put back by code. `token` is the undo forms' CSRF token (without it no button); `nonce` switches the one script on. */
+export function donePage(who: Whose, now: number, canRestore: boolean, token?: string, nonce?: string, base = ""): string {
+  const { key, zone } = who;
+  const { lines } = journalSelect(convPaths(who.conv).messages, { sinceHours: DAYS * 24 }, now, zone);
+  const ctx: Ctx = { key, restored: restoredIds(lines), canRestore };
   const newest = [...lines].sort((a, b) => b.ts - a.ts).slice(0, MAX_ENTRIES); // (the log is in the order written; the page is in the order done)
   const today = dayIn(new Date(now), zone);
   const yesterday = dayIn(new Date(now - DAY), zone);
@@ -82,38 +90,31 @@ export function donePage(file: string, now: number, zone: string, canRestore: bo
     const p = splitJournal(m.text);
     const u = undoOf(m, ctx);
     const done = m.cat === "archive" && !u && archiveItems([m])[0]?.ids.some((i) => ctx.restored.has(i));
-    const act = u && token !== undefined ? `<form class="undo" method="post" action="/done/${m.ts}/undo"><input type="hidden" name="token" value="${esc(token)}"><button title="Undo this" aria-label="Undo: ${esc(p.what)}">Undo</button></form>` : done ? '<span class="m">undone</span>' : !u && p.undo ? '<span class="m">ask me to undo</span>' : "";
+    const act = u && token !== undefined ? `<form class="undo" method="post" action="${base}/done/${m.ts}/undo"><input type="hidden" name="token" value="${esc(token)}"><button title="Undo this" aria-label="Undo: ${esc(p.what)}">Undo</button></form>` : done ? '<span class="m">undone</span>' : !u && p.undo ? '<span class="m">ask me to undo</span>' : "";
     return `<li><span class="tm">${esc(timeIn(new Date(m.at), zone))}</span><div class="b"><span class="c">${esc(labelOf(m, p.what))}</span><br>${esc(p.what)}${p.why ? `<br><span class="m">${esc(p.why)}</span>` : ""}</div>${act}</li>`;
   };
   const sections = [...days].map(([day, list]) => {
     const counts = journalCounts(list).map(([k, n]) => `${n} ${k}`).join(", ");
     return `<details class="sec" data-k="${esc(day)}"${day === today || day === yesterday ? " open" : ""}><summary>${esc(dayTitle(day, today, yesterday))} <span class="n">${esc(counts)}</span></summary><ul class="sheet list">${list.map(entry).join("")}</ul></details>`;
   });
-  return `${pageHead("What was done", CSS, `<p>${lines.length} action${lines.length === 1 ? "" : "s"} in the last ${DAYS} days</p>`, '<a class="link" href="/tasks">Tasks</a>')}
+  return `${pageHead("What was done", CSS, base, `<p>${lines.length} action${lines.length === 1 ? "" : "s"} in the last ${DAYS} days</p>`, navLink(base || "/", "Tasks"))}
 ${sections.join("") || '<p class="empty">Nothing done on my own yet.</p>'}</main>${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
 }
 
-/** Undo the entry written at `at` (its timestamp), found again in the owner's journal and judged by the state now, never by what the page said. False when there is no such entry or nothing left to undo. */
-async function undoAt(file: string, canRestore: boolean, restore: (id: string) => Promise<number>, at: number): Promise<boolean> {
-  const { lines } = journalSelect(file, { sinceHours: DAYS * 24 }, Date.now(), systemZone());
+/**
+ * Undo the entry written at `at` (its timestamp), found again in the conversation's journal and judged by the state now, never by what the page said. False when there is no such entry or nothing left to undo.
+ * `restore` puts one archived mail back (the mail provider's, as `npm run restore` does); without it an archive cannot be undone here.
+ */
+export async function undoDone(conv: ConvId, s: Scope, at: number, restore?: (id: string) => Promise<number>): Promise<boolean> {
+  const { lines } = journalSelect(convPaths(conv).messages, { sinceHours: DAYS * 24 }, Date.now(), s.zone);
   const m = lines.find((l) => l.ts === at);
-  const u = m && undoOf(m, { restored: restoredIds(lines), canRestore });
+  const u = m && undoOf(m, { key: s.key, restored: restoredIds(lines), canRestore: !!restore });
   if (!u) return false;
   if (u.kind === "restore") {
-    for (const id of u.ids) if ((await restore(id)) !== 0) throw new Error(`could not put ${id} back`);
-    emit({ type: "done", tool: "done_page_undo", conv: OWNER_KEY, source: "handler", input: {}, what: `Restored mail to the inbox (id ${u.ids.join(" ")})`, cat: "archive", why: WHY });
+    for (const id of u.ids) if ((await restore!(id)) !== 0) throw new Error(`could not put ${id} back`);
+    emit({ type: "done", tool: "done_page_undo", conv: s.key, source: "handler", input: {}, what: `Restored mail to the inbox (id ${u.ids.join(" ")})`, cat: "archive", why: WHY });
     return true;
   }
-  const scope: Scope = { key: OWNER_KEY, zone: systemZone(), by: "owner", origin: "owner", source: "chat", now: Date.now(), why: WHY };
-  (u.kind === "drop" ? dropItem : reopenItem)(scope, u.id);
+  (u.kind === "drop" ? dropItem : reopenItem)({ ...s, why: WHY }, u.id);
   return true;
-}
-
-/** The owner's page. `restore` puts one archived mail back (the mail provider's, as `npm run restore` does); without it (mail off) an archive has no button. */
-export function ownerDonePage(restore?: (id: string) => Promise<number>): DonePage {
-  const file = convPaths(OWNER_CONV).messages;
-  return {
-    read: (token, nonce) => donePage(file, Date.now(), systemZone(), !!restore, token, nonce),
-    undo: (at) => undoAt(file, !!restore, restore ?? (async () => 1), at),
-  };
 }

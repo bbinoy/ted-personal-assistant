@@ -1,4 +1,3 @@
-import { settings } from "../../core/settings.ts";
 import { rowsOf, type ToolModule } from "../types.ts";
 
 // shell (shelltool.ts, box.ts): the workbench, a sandboxed shell. One tool, `run`: a command in a throwaway Linux VM with no network, nothing mounted, files in and out only through code. Only the
@@ -9,8 +8,8 @@ export const SHELL_TOOL = `${SHELL_PREFIX}run`;
 
 export const shellModule: ToolModule = {
   name: "shell",
-  connection: { kind: "in-process", name: "shell", when: (ctx) => !!ctx.key && settings.workbench && ctx.offers(SHELL_TOOL) },
+  connection: { kind: "in-process", name: "shell", when: (ctx) => !!ctx.key && ctx.offers(SHELL_TOOL) },
   rows: rowsOf(SHELL_PREFIX, "shell", "shell")("run", "run"),
   free: true,
-  skills: [{ name: "workbench", shared: ["shell"], when: () => settings.workbench }],
+  skills: [{ name: "workbench", shared: ["shell"] }],
 };

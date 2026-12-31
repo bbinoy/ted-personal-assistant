@@ -23,7 +23,7 @@ import { writeFileAtomic } from "./state.ts";
 //   cards / card_progress / card_reviews / card_link   the learning cards (src/cards/store.ts): the deck, how well each learner knows a card (FSRS, core/fsrs.ts), the review log (2 years, a retention rule) and the practice page's link token. User data: cards are archived, never deleted.
 //   lapsed_approvals questions that were declined or nobody answered in time, until the next run is told (7 days at most, a retention rule)
 //   pending_actions  a call waiting for a person's yes after its turn ended, and the single-use grant a yes leaves (src/approvals/pendingstore.ts; pruned after 7 days)
-//   told             what was told once, or at most once a day / in a while, about this conversation: `group-reminder:<member>` = a group member told that a reminder said in the group is the group's (core/told.ts, src/tasks/grouptasks.ts).
+//   told             what was told once, or at most once a day / in a while, about this conversation: `group-reminder:<member>` = a group member told that a reminder said in the group is the group's (core/told.ts, src/tasks/grouptasks.ts); `update:<name>` = a product update (heartbeat/updates.ts).
 //
 // NOT rebuildable. Losing the tasks or the session pointer is bad (not financial), and losing mail_decisions makes the whole inbox look new once (its decisions are gone), so a damaged file is never quietly replaced by an empty
 // one like a cache would be. What happens instead (the policy, tested): the file is SET ASIDE (assistant.db.corrupt-<time>, its -wal and -shm with it), a marker (assistant.db.damaged) is written,
@@ -378,6 +378,22 @@ export const CONV_SCHEMA: readonly Migration[] = [
     `,
   },
   { version: 37, name: "learning cards: how well a card is known (FSRS) instead of a Leitner box, worked out from the review log", up: boxesToMemory },
+  {
+    version: 38,
+    name: "the secret link of each web page of the conversation, with the PIN of a page that asks for one (core/pagelinks.ts); the cards page's link moves here and stays the same",
+    up: `
+      CREATE TABLE page_link (
+        page    TEXT PRIMARY KEY CHECK (page IN ('learn', 'tasks')),
+        token   TEXT NOT NULL,                                      -- kept so the same link can be posted again
+        created INTEGER NOT NULL,
+        pin     TEXT,                                               -- salt:scrypt in hex; null until somebody chose one
+        key     TEXT,                                               -- signs the unlocked devices' cookies; made with the PIN
+        tries   INTEGER NOT NULL DEFAULT 0                          -- wrong PINs in a row
+      );
+      INSERT INTO page_link (page, token, created) SELECT 'learn', token, created FROM card_link;
+      DROP TABLE card_link;
+    `,
+  },
 ];
 
 /** Step 37: replays each learner's answers. A card is known at least as well as its box said, which also covers one placed in a box by hand (no answers in the log). Every card gets its new due day at once, counted from its last answer: never sooner than its box had it. */
@@ -601,9 +617,9 @@ export function removeConvDir(conv: ConvRef): boolean {
   const had = existsSync(dir);
   const id = typeof conv === "string" ? conv : conv.convId;
   try {
-    instanceDb().run("DELETE FROM card_links WHERE conv = ?", id); // its practice page link (cards/store.ts) opens nothing any more; first, so a damaged instance database cannot stop the forget halfway
+    instanceDb().run("DELETE FROM page_links WHERE conv = ?", id); // its pages' links (pagelinks.ts) open nothing any more; first, so a damaged instance database cannot stop the forget halfway
   } catch (e) {
-    console.error(`forget ${id}: its cards link could not be removed (${(e as Error).message.slice(0, 80)}); it opens nothing once the folder is gone`);
+    console.error(`forget ${id}: its page links could not be removed (${(e as Error).message.slice(0, 80)}); they open nothing once the folder is gone`);
   }
   if (isInside(dir, conversationsDir())) rmSync(dir, { recursive: true, force: true });
   return had;
