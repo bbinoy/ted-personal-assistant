@@ -9,7 +9,7 @@ const CAL = "mcp__mailbird__";
 const MB = "mcp__mailbird__";
 const own = (message: string, o: { reacted?: { text: string; at: number } } = {}): Provenance => ({ kind: "owner", message, ...o });
 
-test("judge floor: calendar events are judged with or without guests, new or existing (an untrusted run's unnamed guest is asked: permissions.ts)", () => {
+test("judge floor: calendar events are judged with or without guests, new or existing (an unnamed guest is a fact for the judge: permissions.ts)", () => {
   assert.equal(isJudgeable(`${CAL}create_calendar_event`, { summary: "Pottery", startTime: "2026-10-14T16:00:00" }), true);
   assert.equal(isJudgeable(`${CAL}update_calendar_event`, { eventId: "x", attendees: [] }), true);
   assert.equal(isJudgeable(`${CAL}update_calendar_event`, { eventId: "x", location: "Balboa" }), true);
@@ -98,13 +98,6 @@ test("judge prompt: each provenance names its kind in words the judge's prompt k
   assert.equal((said.match(/<\/chat_log>/g) ?? []).length, 1);
   const plain = judgePrompt({ description: "d", provenance: own("hi") });
   assert.doesNotMatch(plain, /reacted_message|chat_log/);
-});
-
-test("judge prompt: untrusted_input_in_run is stated for every provenance, true only for runs that read mail or pages", () => {
-  for (const provenance of [own("hi"), { kind: "standing", source: "handler", task: "t" } as const, { kind: "member", message: "hi" } as const]) {
-    assert.match(judgePrompt({ description: "d", provenance }), /untrusted_input_in_run: false/);
-    assert.match(judgePrompt({ description: "d", provenance, untrustedInput: true }), /untrusted_input_in_run: true \(the run has read raw mail or web pages/);
-  }
 });
 
 test("judge report: counts where it agreed with the owner and where it would have been wrong", () => {

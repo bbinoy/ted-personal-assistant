@@ -1,8 +1,7 @@
 import { settings } from "../../core/settings.ts";
 import { rowsOf, type ToolModule } from "../types.ts";
 
-// browse (browse.ts): the entry tool starts a sandboxed run with the browser; starting one is free (it only opens pages; the steps that commit are judged inside it, browseguard.ts). What it brings back is the web, so reading it
-// makes the run's arguments untrusted. The research-booking skill is its skill.
+// browse (browse.ts): the entry tool starts a sandboxed run with the browser; starting one is free (it only opens pages; the steps that commit are judged inside it, browseguard.ts). The research-booking skill is its skill.
 export const browseModule: ToolModule = {
   name: "browse",
   connection: {
@@ -13,7 +12,6 @@ export const browseModule: ToolModule = {
   rows: rowsOf("mcp__browse__", "browse", "browse")("browse", "browse"),
   free: true,
   titles: { "mcp__browse__browse": { icon: "🌐", title: "Start a browser task", labels: { task: "Task" } } },
-  untrusted: true,
   skills: [{ name: "research-booking", shared: ["browse"] }],
 };
 
@@ -31,5 +29,4 @@ export const browserModule: ToolModule = {
     ...browser("browser-dialog", "handle_dialog", { who: ["browse"] }),
   ],
   free: ["browser-read", "browser-nav"],
-  untrusted: true,
 };

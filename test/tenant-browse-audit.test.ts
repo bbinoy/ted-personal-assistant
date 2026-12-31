@@ -13,7 +13,7 @@ import { BROWSE_RUN } from "./runkinds.ts";
 // A tenant's browse run: the audit log is the admin's, so its rows carry no words.
 
 const opts = { signal: new AbortController().signal } as never;
-type Seen = { description: string; provenance: { kind: string; by?: string; text?: string; message?: string; task?: string; browseTask?: string; assistantSaid?: string }; untrustedInput?: boolean };
+type Seen = { description: string; provenance: { kind: string; by?: string; text?: string; message?: string; task?: string; browseTask?: string; assistantSaid?: string } };
 const fake = (decision: Verdict["decision"] = "auto", reason = "test") => {
   const seen: Seen[] = [];
   return { seen, fn: (async (i: Seen): Promise<Verdict> => (seen.push(i), { decision, reason })) as never };
@@ -39,7 +39,7 @@ test("a tenant's browse run: no host, control name, task or error text in the au
     const g = new BrowseGuard({ mode: "group", tenant, task: "book a root canal at Dr Strange for Anneliese tooth-pain-task", outDir: join(tmpdir(), "nope"), resolver });
     g.shape("mcp__browser__browser_snapshot", {}, FORM);
     const j = fake("ask", "Anneliese wants a root canal at clinic-secret.example");
-    const can = makeCanUseTool(async () => ({ approved: false }), BROWSE_RUN, undefined, j.fn, g, undefined, tenant, { provenance: () => ({ kind: "member", message: "book a root canal for Anneliese" }), browseTask: g.task, untrusted: true });
+    const can = makeCanUseTool(async () => ({ approved: false }), BROWSE_RUN, undefined, j.fn, g, undefined, tenant, { provenance: () => ({ kind: "member", message: "book a root canal for Anneliese" }), browseTask: g.task });
     await can("mcp__browser__browser_navigate", { url: "https://clinic-secret.example/booking" }, opts);
     await can("mcp__browser__browser_click", { target: "e71" }, opts); // a commit step: the judge, then the question
     await can("mcp__browser__browser_navigate", { url: "http://127.0.0.1/admin" }, opts); // a refusal with the address in it

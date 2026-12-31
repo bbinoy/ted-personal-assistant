@@ -210,7 +210,7 @@ test("idle connections are closed by the tick and opened again by the next use; 
 test("session record: whole-record read and write, optional fields stay absent, the record of a fresh conversation is { costUsd: 0 }", () => {
   const c = friendConvId("parity-1");
   assert.deepEqual(readSession(c), { costUsd: 0 });
-  const full = { sessionId: "s", costUsd: 2.5, lastTurnAt: "2026-10-20T10:00:00.000Z", lastContextTokens: 5, compactFailedAt: "2026-10-20T11:00:00.000Z", baseTokens: 3, seenAt: "x", untrustedIn: "pending" };
+  const full = { sessionId: "s", costUsd: 2.5, lastTurnAt: "2026-10-20T10:00:00.000Z", lastContextTokens: 5, compactFailedAt: "2026-10-20T11:00:00.000Z", baseTokens: 3, seenAt: "x" };
   writeSession(c, full);
   assert.deepEqual(readSession(c), full);
   writeSession(c, { costUsd: 0 });

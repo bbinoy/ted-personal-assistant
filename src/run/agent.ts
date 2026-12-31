@@ -5,7 +5,7 @@ import { capacity, pool, runWarmOrCold, warmUp } from "./agentwarm.ts";
 import { readIndex } from "../memory/notes.ts";
 import { runFor, turnContext, TRIGGERS, type RunInputs, type Trigger } from "./runoptions.ts";
 import { markShown, spoke, turnFacts, unseen, type TurnFacts } from "./turncontext.ts";
-import { chatResume, sessionTaint } from "./chatsession.ts";
+import { chatResume } from "./chatsession.ts";
 import { lookerOf } from "./scope.ts";
 import type { Conversation } from "../conversation/conversationmodel.ts";
 import { userInput, type Picture } from "./image.ts";
@@ -37,12 +37,11 @@ export interface LookExtra {
   onDelegate?: (agent: string) => void; // told each accepted delegation to an expert
   triage?: Triage; // the look's decision log of the inbox (tasks/maildecisions.ts)
   signal?: AbortSignal; // the look is called off (a chat message overtook it, look.ts)
-  untrusted?: boolean; // the message itself carries a third party's words (a task made from a mail, look.ts): the judge is told from the first call
   facts: TurnFacts; // the facts of this look, taken by look.ts (it needs them before it writes its message, and settles them itself with what it knows of how the look ended)
 }
 
 // What a trigger says, made once it is known whether the session resumes (`since`: the newest line the session has been shown; groups' chat and every look).
-export type TurnBuilder = (since?: string) => { prompt: string; seenAt?: string; pictures?: Picture[]; documents?: Document[]; untrusted?: boolean }; // untrusted: the prompt carries a third party's words (the continuation of an approved call): the session is marked, so the judge is told from the first call
+export type TurnBuilder = (since?: string) => { prompt: string; seenAt?: string; pictures?: Picture[]; documents?: Document[] };
 
 interface Wiring {
   approve: Approve;
@@ -57,7 +56,7 @@ async function runTurn(conv: Conversation, trigger: Trigger, build: TurnBuilder,
   const t = TRIGGERS[trigger];
   const now = w.inputs.now ?? new Date();
   const r = t.fresh ? { resume: undefined, seenAt: undefined } as ReturnType<typeof chatResume> : chatResume(conv.convId);
-  const { prompt, seenAt, pictures, documents, untrusted } = build(r.resume ? r.seenAt : undefined);
+  const { prompt, seenAt, pictures, documents } = build(r.resume ? r.seenAt : undefined);
   const built = runFor(conv, trigger, w.inputs);
   const o: RunOptions = { ...built, ...w.extra?.(built), seenAt, onFirstOutput: w.onFirstOutput };
   // The clock, the same for every run: the conversation's own zone, taken as the run starts, in the message (not the cached system prompt) and in what each expert is told.
@@ -80,8 +79,6 @@ async function runTurn(conv: Conversation, trigger: Trigger, build: TurnBuilder,
     const fresh = unseen(key, r.resume, text);
     return fresh ? [{ key, text: fresh }] : [];
   });
-  if (facts?.untrusted && shown.some((s) => s.key.endsWith(":status"))) sessionTaint(t.fresh ? undefined : conv.convId, r.resume).mark(); // (the session now holds a mail's words: the judge is told from here on)
-  if (untrusted) sessionTaint(t.fresh ? undefined : conv.convId, r.resume).mark();
   // The previous turn of this conversation was cut short by a newer message (interrupt.ts): this is the turn that message makes, and the run is told so.
   const cut = t.attended && takeCutShort(conv.key);
   const large = documents?.length || pictures?.length ? await keepSent(conv.key, documents ?? [], pictures) : ""; // what the person sent is also kept as a file of the conversation (open_file's store); a PDF over a window of pages is only there, not in the prompt

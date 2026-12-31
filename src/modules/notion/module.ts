@@ -21,7 +21,6 @@ export const notionHostedModule: ToolModule = {
   connection: { kind: "external", name: "notion", when: tenantOffered(rows) },
   rows,
   free: ["read"],
-  untrustedPrefix: NOTION_FRIEND_PREFIX,
   titles: {
     [`${NOTION_FRIEND_PREFIX}notion-create-pages`]: { icon: "📝", title: "Create Notion page" },
     [`${NOTION_FRIEND_PREFIX}notion-update-page`]: NOTION_UPDATE_TITLE,

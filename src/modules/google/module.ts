@@ -58,7 +58,6 @@ export const googleModule: ToolModule = {
   connection: { kind: "external", name: "google", when: tenantOffered(rows) },
   rows,
   free: ["read"],
-  untrustedPrefix: GOOGLE_PREFIX,
   titles: {
     [`${GOOGLE_PREFIX}send_gmail_message`]: { icon: "✉️", title: "Send email" },
     [`${GOOGLE_PREFIX}draft_gmail_message`]: { icon: "✉️", title: "Save email draft" },

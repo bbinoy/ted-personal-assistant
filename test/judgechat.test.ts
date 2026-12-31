@@ -37,8 +37,8 @@ const say = (key: string, kind: "owner" | "chat" | "approval" | "reaction", text
   recordMessage(kind, ts, text, new Date(ts), convPaths(convIdOfKey(key)).messages);
 };
 const okJudge = (seen: JudgeInput[], decide: (i: JudgeInput) => Verdict | Promise<Verdict> = () => ({ decision: "auto", reason: "fine" })) => async (i: JudgeInput): Promise<Verdict> => (seen.push(i), decide(i));
-const canOf = (key: string, judge: unknown, o: { untrusted?: boolean; run?: typeof OWNER_CHAT } = {}) =>
-  makeCanUseTool(async () => ({ approved: false }), o.run ?? OWNER_CHAT, undefined, judge as never, undefined, undefined, false, { provenance: scopeOf(key).read, conversation: key, ...(o.untrusted ? { untrusted: true } : {}) });
+const canOf = (key: string, judge: unknown, o: { run?: typeof OWNER_CHAT } = {}) =>
+  makeCanUseTool(async () => ({ approved: false }), o.run ?? OWNER_CHAT, undefined, judge as never, undefined, undefined, false, { provenance: scopeOf(key).read, conversation: key });
 let evt = 0;
 const del = () => ({ summary: `Dentist ${++evt}`, startTime: "2026-11-05T19:00:00", endTime: "2026-11-05T20:00:00", notifyAttendees: false, confirm: false });
 const friend = (name: string) => {
@@ -185,7 +185,7 @@ test("recipients: an address only our message showed is listed, with when it was
   say(key, "owner", "send", 8);
   scopeOf(key).say("send");
   const seen: JudgeInput[] = [];
-  await canOf(key, okJudge(seen), { untrusted: true })(SEND, { messageId: 901, confirm: true }, opts);
+  await canOf(key, okJudge(seen))(SEND, { messageId: 901, confirm: true }, opts);
   assert.equal(seen[0]!.outside!.length, 1, "no exemption: the person never wrote the address");
   assert.match(seen[0]!.outside![0]!, /^peter@example\.com: shown in the assistant's message of \d\d-\d\d \d\d:\d\d; the person wrote 1 message\(s\) after it/);
   assert.doesNotMatch(seen[0]!.outside![0]!, /the person wrote it/);
@@ -200,7 +200,7 @@ test("recipients: an address a mail introduced and nothing in the chat shows is 
   say(key, "owner", "thanks", 1);
   scopeOf(key).say("thanks");
   const seen: JudgeInput[] = [];
-  await canOf(key, okJudge(seen), { untrusted: true })(SEND, { messageId: 902, confirm: true }, opts);
+  await canOf(key, okJudge(seen))(SEND, { messageId: 902, confirm: true }, opts);
   assert.deepEqual(seen[0]!.outside, ["billing@example.org: no message in the chat above shows it"]);
   scopeOf(key).end();
 });
@@ -212,7 +212,7 @@ test("recipients: our own approval question never counts as the person naming an
   say(key, "owner", "what time is it", 1);
   scopeOf(key).say("what time is it");
   const seen: JudgeInput[] = [];
-  await canOf(key, okJudge(seen), { untrusted: true })(SEND, { messageId: 903, confirm: true }, opts);
+  await canOf(key, okJudge(seen))(SEND, { messageId: 903, confirm: true }, opts);
   assert.match(seen[0]!.outside![0]!, /^billing@example\.org: shown in the assistant's approval question of .*the person wrote 1 message/);
   scopeOf(key).end();
 });
@@ -224,10 +224,10 @@ test("recipients: an address the person typed in an earlier message is listed wi
   say(key, "owner", "send it", 1);
   scopeOf(key).say("send it");
   const seen: JudgeInput[] = [];
-  await canOf(key, okJudge(seen), { untrusted: true })(SEND, { messageId: 904, confirm: true }, opts);
+  await canOf(key, okJudge(seen))(SEND, { messageId: 904, confirm: true }, opts);
   assert.match(seen[0]!.outside![0]!, /^peter@example\.com: the person wrote it in a message of \d\d-\d\d \d\d:\d\d$/, "listed, with the fact: the judge weighs it");
   scopeOf(key).say("write to peter@example.com about lunch");
-  await canOf(key, okJudge(seen), { untrusted: true })(SEND, { messageId: 905, confirm: true }, opts);
+  await canOf(key, okJudge(seen))(SEND, { messageId: 905, confirm: true }, opts);
   assert.deepEqual(seen[1]!.outside, [], "the message that started the turn names it");
   scopeOf(key).end();
 });

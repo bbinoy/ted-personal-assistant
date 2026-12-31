@@ -6,7 +6,6 @@ import { delegationHook, expertSetup } from "../src/run/delegation.ts";
 import { adoptFile, listHeld, loadFile } from "../src/modules/send/shots.ts";
 import { withSend } from "../src/modules/send/send.ts";
 import { classify } from "../src/policy/policy.ts";
-import { readsUntrusted } from "../src/policy/toolmanifest.ts";
 import { readAudit } from "../src/core/audit.ts";
 import { parseTenantConfig } from "../src/tenants/tenants.ts";
 import { OWNER_CHAT } from "./runkinds.ts";
@@ -178,9 +177,8 @@ test("run: a box that cannot start gives a plain message, nothing of the cause",
   await stopBox("shell-b");
 });
 
-test("the tool is free and untrusted: its output taints a later send, it is no journal action", () => {
+test("the tool is free and it is no journal action", () => {
   assert.equal(classify("mcp__shell__run", { command: "ls" }, OWNER_CHAT), "allow");
-  assert.ok(readsUntrusted("mcp__shell__run"));
 });
 
 test("only the workbench expert may call the tool: the main run and the other experts are refused", async () => {

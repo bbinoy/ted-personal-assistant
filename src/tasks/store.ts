@@ -14,8 +14,7 @@ import { isZone, localOf, parseLocal, showInstant, showLocal, todayIn, wallToUtc
 //
 // A look (an unattended run) may do what a chat may: add, change, finish, snooze and drop. Its changes are attributed to "assistant (look)" in the history (`by`), the journal says why it ran, and
 // every change is undone with reopen. The one limit in code is the flood guard: at most LIMITS.addedByLooksPerDay items a day per conversation added by looks (a flood of mail is not a flood of
-// tasks). Where an item came from is its source (source_kind, and source_ref such as the mail id, so the same mail never adds it twice); an item from a mail carries a third party's words, so a run
-// that lists one is told so (modules/tasks/module.ts untrustedWhen). `origin` records whose conversation made the row (owner, member, friend); old rows with origin `inferred` are still in the
+// tasks). Where an item came from is its source (source_kind, and source_ref such as the mail id, so the same mail never adds it twice); an item from a mail carries a third party's words. `origin` records whose conversation made the row (owner, member, friend); old rows with origin `inferred` are still in the
 // files and are never read as anything.
 //
 // Dates are LOCAL wall times in the conversation's zone ("2026-10-24" or "2026-10-24T14:30", with the zone it was set in); only remind_at and snooze_until are instants (UTC ms).
@@ -554,8 +553,6 @@ export function storeFacts(key: string): { items: number; imported: number } {
   return { items: all.length, imported: all.filter((it) => it.sourceKind === "import").length };
 }
 
-/** Does the list hold a live item that came from a mail (its text is a third party's)? (modules/tasks/module.ts: reading the list then counts as reading untrusted text.) */
-export const hasMailItems = (key: string): boolean => (readDb(key)?.num("SELECT COUNT(*) FROM items WHERE source_kind = 'mail' AND status IN ('open', 'snoozed')") ?? 0) > 0;
 
 /** Every open or snoozed item (the reminder tick reads these; no cap, unlike a list). */
 export const activeItems = (key: string): Item[] => allItems(key).filter((it) => it.status === "open" || it.status === "snoozed");

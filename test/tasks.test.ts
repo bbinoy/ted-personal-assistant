@@ -567,9 +567,9 @@ test("tasks: the facts say on how many days an open task's due date or reminder 
   for (let i = 0; i < 6; i++) S.editItem(scope(k), finished.item.id, { due: `2026-05-${10 + i}` });
   S.completeItem(scope(k), finished.item.id);
   const f = tasksFacts(k, NOW, ZONE);
-  assert.match(f.text, new RegExp(`#${slide.item.id} Book flights for the trip \\| moved on 6 days since 12 Oct`));
-  assert.doesNotMatch(f.text.slice(f.text.indexOf("Open tasks whose")), /Renew the pass|Tidy the shelf|Pay the fee/);
-  assert.equal(tasksFacts(fresh(), NOW, ZONE).text, "");
+  assert.match(f, new RegExp(`#${slide.item.id} Book flights for the trip \\| moved on 6 days since 12 Oct`));
+  assert.doesNotMatch(f.slice(f.indexOf("Open tasks whose")), /Renew the pass|Tidy the shelf|Pay the fee/);
+  assert.equal(tasksFacts(fresh(), NOW, ZONE), "");
 });
 
 test("tasks: 15 moves in one sitting are one day (not sliding); moves on 5 different days slide", () => {
@@ -581,8 +581,8 @@ test("tasks: 15 moves in one sitting are one day (not sliding); moves on 5 diffe
   for (let i = 0; i < 5; i++) S.editItem(scope(k, { now: NOW - (i + 1) * day }), spread.item.id, { due: `2026-06-${10 + i}` });
   assert.deepEqual(S.slidingItems(k, 5, ZONE).map((s) => [s.item.id, s.moves]), [[spread.item.id, 5]]);
   const f = tasksFacts(k, NOW, ZONE);
-  assert.match(f.text, /Book the dentist \| moved on 5 days/);
-  assert.doesNotMatch(f.text, /parking permit/);
+  assert.match(f, /Book the dentist \| moved on 5 days/);
+  assert.doesNotMatch(f, /parking permit/);
 });
 
 test("tasks: tags are normalised, stored with the item, replaced by an edit, shown in the line and the facts, and filter a list", async () => {
@@ -599,7 +599,7 @@ test("tasks: tags are normalised, stored with the item, replaced by an edit, sho
   assert.deepEqual(S.listItems(k, { tags: ["Work"] }).map((i) => i.title), ["Draft the report", "Send the invoice"]);
   assert.deepEqual(S.listItems(k, { tags: ["work", "project-x"] }).map((i) => i.title), ["Draft the report"]);
   assert.deepEqual(S.listItems(k, { tags: ["nothing"] }), []);
-  assert.equal(tasksFacts(k, NOW, ZONE).text, "Tags in use: work 2, private 1, project-x 1");
+  assert.equal(tasksFacts(k, NOW, ZONE), "Tags in use: work 2, private 1, project-x 1");
   const e = S.editItem(scope(k), a.item.id, { tags: ["private", "Zurich"] });
   assert.deepEqual(e.item.tags, ["private", "zurich"]);
   assert.equal(S.editItem(scope(k), a.item.id, { tags: [] }).item.tags, undefined);
@@ -620,7 +620,7 @@ test("tasks: tags are normalised, stored with the item, replaced by an edit, sho
   assert.deepEqual(S.getItem(k, id)?.tags, ["private"]);
   await t.update_task!.handler({ id, tags: null });
   assert.equal(S.getItem(k, id)?.tags, undefined);
-  assert.equal(tasksFacts(fresh(), NOW, ZONE).text, "");
+  assert.equal(tasksFacts(fresh(), NOW, ZONE), "");
 });
 
 // ---- what was closed lately is a fact every run gets: an older source does not bring it back ----
@@ -638,19 +638,15 @@ test("tasks: what was closed in the last 7 days is in the facts, newest first; r
   S.completeItem(scope(k, { now: NOW - 2 * DAY }), back);
   S.reopenItem(scope(k, { now: NOW - DAY }), back);
   S.completeItem(scope(k), fee);
-  const f = tasksFacts(k, NOW, ZONE).text;
+  const f = tasksFacts(k, NOW, ZONE);
   assert.match(f, /Closed in the last 7 days, so settled:[^\n]*\n#1 Pay the locker fee \| done [^|\n]+\n#3 Bring the rope \| dropped [^|\n]+$/);
-  assert.equal(tasksFacts(fresh(), NOW, ZONE).text, "");
+  assert.equal(tasksFacts(fresh(), NOW, ZONE), "");
 });
 
-test("tasks: a finished round of a repeating item is told as done with its next due; a closed mail task marks the facts untrusted", () => {
+test("tasks: a finished round of a repeating item is told as done with its next due", () => {
   const k = fresh();
   const rent = S.addItem(scope(k, { now: NOW - 86_400_000 }), { title: "Pay the hall rent", due: "2026-10-21", repeat: "monthly" }).item.id;
   assert.equal(S.completeItem(scope(k), rent).item.status, "open");
-  const f = tasksFacts(k, NOW, ZONE).text;
+  const f = tasksFacts(k, NOW, ZONE);
   assert.match(f, /#1 Pay the hall rent \| done [^|\n]+\(repeats: only this round, next due [^)\n]*21 Nov[^)\n]*\)$/);
-  const m = fresh();
-  const id = S.addItem(scope(m), { title: "Answer the club", sourceKind: "mail", sourceRef: "5000" }).item.id;
-  S.dropItem(scope(m), id);
-  assert.equal(tasksFacts(m, NOW, ZONE).fromMail, true);
 });

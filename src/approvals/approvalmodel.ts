@@ -33,7 +33,6 @@ export interface QuestionInput {
   source: Source;
   conversation?: string; // the conversation key: the names its reads gave to addresses in the call (seennames.ts)
   provenance?: Provenance; // whose words led to the call, as the action judge reads it (permissions.ts)
-  untrusted?: boolean;
   typedYes?: boolean; // a card payment: only a typed yes approves it; its question is checked like any other
 }
 export type Composed = { text: string; ms: number; by?: "model" } | { text?: undefined; failure: string; ms: number; by?: undefined };
@@ -49,7 +48,7 @@ export async function composeQuestion(q: QuestionInput, io: JudgeIO = {}, run: R
   const started = Date.now();
   const facts = factsOf(q.args, q.details);
   // ONE context for the writer and the check (and the action judge before them): the same facts, so the check can accept what the writer was given
-  const context = judgeContext({ details: q.details, provenance: q.provenance, untrusted: q.untrusted, chat: q.chat, names: q.conversation ? peopleFor(q.conversation, `${JSON.stringify(q.args)}\n${q.details}`) : [] });
+  const context = judgeContext({ details: q.details, provenance: q.provenance, chat: q.chat, names: q.conversation ? peopleFor(q.conversation, `${JSON.stringify(q.args)}\n${q.details}`) : [] });
   let failure: string;
   try {
     let refused: string | undefined; // the judge's reason for a first question it refused: the writer gets ONE more try with it (errors never retry)

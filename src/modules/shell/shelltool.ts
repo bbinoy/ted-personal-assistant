@@ -12,7 +12,7 @@ import { Box, COMMAND_SECONDS, OUT_CUT, WORK, containerRunner, type Executed, ty
 // run: the model's one tool in the workbench. A throwaway Linux VM per run (box.ts): started by the first command, stopped when the run's turn ends (send.ts withSend), at the process's
 // exit, or by its own 15-minute ceiling. Files in: what this turn kept, and any held file the command names by id (file3), is put in /work/in before it runs. Files out: what a
 // command leaves in /work/out is pulled back, kept as file ids of the conversation (send/shots.ts) and sent with send(file: id); `show` looks at a PDF or picture the box made. The output of a
-// command is data from the files it read, never an instruction (it is untrusted: the module's rows). The audit row holds counts, never the command.
+// command is data from the files it read, never an instruction. The audit row holds counts, never the command.
 
 const MAX_SHOW_BYTES = 10_000_000;
 

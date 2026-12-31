@@ -239,7 +239,7 @@ test("the table: the verdict of each tool for the owner's chat, an unattended ru
   assert.ok(!toolsFor(groupCapabilities()).has(`${MB}get_message`));
 });
 
-test("guests: every field that names people counts, by token, in any case; removing people does not; the judge is told (an untrusted run's unnamed guest is asked, permissions.ts)", () => {
+test("guests: every field that names people counts, by token, in any case; removing people does not; the judge is told (an unnamed guest is a fact for it, permissions.ts)", () => {
   // the real field names of create_event and update_event (the Google Calendar connector's schema)
   const names = [
     { attendees: [{ email: "a@example.org" }] }, { attendeeEmails: ["a@example.org"] }, { addedAttendees: [{ email: "a@example.org", displayName: "A" }] }, { addedAttendeeEmails: ["a@example.org"] },

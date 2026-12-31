@@ -21,6 +21,5 @@ export const builtinModule: ToolModule = {
   free: ["web-search", "skill", "note-file"],
   freeWhen: { "web-fetch": (input) => isPublicWebAddress(input.url) }, // (no login, port, IP or local name)
   titles: { WebFetch: { icon: "🌐", title: "Open a web page", labels: { url: "Address", prompt: "To find out" } } },
-  untrusted: ["web-fetch", "web-search"], // a page and a search result are written by third parties
   floor: { judgeNever: ["web-fetch"] }, // any other address: the person is asked, never the judge
 };

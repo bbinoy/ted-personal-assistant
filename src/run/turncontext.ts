@@ -30,7 +30,6 @@ export const forgetShown = (conv: string): void => void [conv, `${conv}:facts`, 
 export interface TurnFacts {
   blocks: string[];
   status: string[];
-  untrusted: boolean; // a block quotes a third party's words (a task made from mail): the session is marked as having read untrusted text
   done(end: { ended: boolean; said: boolean; abandoned: boolean }): void; // the turn is over: settle what it was handed (said: the reply carried words)
 }
 let provider: ((conv: Conversation, now: Date) => TurnFacts) | undefined;

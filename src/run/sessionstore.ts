@@ -2,8 +2,9 @@ import { convDb, peekConvDb } from "../core/convdb.ts";
 import type { ConvRef } from "../core/convpaths.ts";
 import type { ChatSession } from "./session.ts";
 
-// The conversation's resumed-session pointers, cost and taint: the `session` row of its assistant.db (core/convdb.ts), which replaced session.json. A look keeps no session (runoptions.ts: a fresh one every time). Whole-record reads and writes, like the file
+// The conversation's resumed-session pointers, cost: the `session` row of its assistant.db (core/convdb.ts), which replaced session.json. A look keeps no session (runoptions.ts: a fresh one every time). Whole-record reads and writes, like the file
 // was: a caller reads the record, changes it, writes it back (the pipeline runs one turn of a conversation at a time). No row = a fresh session: { costUsd: 0 }.
+// (The row's `untrusted_in` column is no longer read or written.)
 interface Row {
   session_id: string | null;
   cost_usd: number;
@@ -12,11 +13,10 @@ interface Row {
   compact_failed_at: string | null;
   base_tokens: number | null;
   seen_at: string | null;
-  untrusted_in: string | null;
 }
 
 export function readSession(conv: ConvRef): ChatSession {
-  const r = peekConvDb(conv)?.get<Row>(`SELECT session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at, untrusted_in FROM session WHERE id = 1`);
+  const r = peekConvDb(conv)?.get<Row>(`SELECT session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at FROM session WHERE id = 1`);
   if (!r) return { costUsd: 0 };
   return {
     ...(r.session_id !== null ? { sessionId: r.session_id } : {}),
@@ -26,7 +26,6 @@ export function readSession(conv: ConvRef): ChatSession {
     ...(r.compact_failed_at !== null ? { compactFailedAt: r.compact_failed_at } : {}),
     ...(r.base_tokens !== null ? { baseTokens: r.base_tokens } : {}),
     ...(r.seen_at !== null ? { seenAt: r.seen_at } : {}),
-    ...(r.untrusted_in !== null ? { untrustedIn: r.untrusted_in } : {}),
   };
 }
 
@@ -34,9 +33,9 @@ const n = (v: number | undefined): number | null => (typeof v === "number" && Nu
 
 export function writeSession(conv: ConvRef, s: ChatSession): void {
   convDb(conv).run(
-    `INSERT INTO session (id, session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at, untrusted_in) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session (id, session_id, cost_usd, last_turn_at, last_context_tokens, compact_failed_at, base_tokens, seen_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET session_id = excluded.session_id, cost_usd = excluded.cost_usd, last_turn_at = excluded.last_turn_at, last_context_tokens = excluded.last_context_tokens,
-       compact_failed_at = excluded.compact_failed_at, base_tokens = excluded.base_tokens, seen_at = excluded.seen_at, untrusted_in = excluded.untrusted_in`,
-    s.sessionId ?? null, n(s.costUsd) ?? 0, s.lastTurnAt ?? null, n(s.lastContextTokens), s.compactFailedAt ?? null, n(s.baseTokens), s.seenAt ?? null, s.untrustedIn ?? null,
+       compact_failed_at = excluded.compact_failed_at, base_tokens = excluded.base_tokens, seen_at = excluded.seen_at`,
+    s.sessionId ?? null, n(s.costUsd) ?? 0, s.lastTurnAt ?? null, n(s.lastContextTokens), s.compactFailedAt ?? null, n(s.baseTokens), s.seenAt ?? null,
   );
 }

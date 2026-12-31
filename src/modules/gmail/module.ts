@@ -86,7 +86,6 @@ export const gmailModule: ToolModule = {
     [`${GMAIL_PREFIX}reply`]: { icon: "✉️", title: "Reply to email" },
     [`${GMAIL_PREFIX}delete_draft`]: { icon: "🗑️", title: "Delete draft", labels: { draftId: "Draft" } },
   },
-  untrustedPrefix: GMAIL_PREFIX,
   floor: {
     perRun: archiveGate, // at most ARCHIVE_MAX_PER_RUN archives per run (archivecap.ts)
     // Gmail's rules a row cannot say: attachment content, raw MIME, label renames (gmailrules.ts). They hold whichever provider is
