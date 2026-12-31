@@ -434,6 +434,25 @@ test("a move shifts the reminder by the same days, drops today's focus mark when
   assert.ok(lines.some((l) => l.startsWith(`Edited task #${id} 'Ring plumber' (changed due, reminder, focus)`) && l.includes("moved on the task page")), lines.join("\n"));
 });
 
+test("a repeating task moved after its reminder went out is reminded on its new day too", async () => {
+  const t = today();
+  const zone = systemZone();
+  const at = (days: number, time: string): number => wallToUtc(zone, addDays(t, days), time);
+  const add = (title: string, due: number, remindAt: number) => S.addItem(sc(at(-1, "12:00")), { title, due: addDays(t, due), remindAt, repeat: "every week" }).item.id;
+  const fired = add("Bins", 0, at(0, "00:00"));
+  S.noteReminded(sc(), fired, at(7, "00:00")); // (told: the reminder is a round ahead of the due)
+  const eve = add("Pack bag", 3, at(2, "20:00"));
+  await withServer(async (port, token) => {
+    for (const id of [fired, eve]) await moveBody(port, id, token, "later");
+    assert.equal(dueOf(fired), addDays(t, 1));
+    assert.equal(S.getItem(OWNER_KEY, fired)!.remindAt, at(1, "00:00"));
+    assert.equal(S.getItem(OWNER_KEY, eve)!.remindAt, at(3, "20:00"), "still ahead: it keeps its distance");
+    await moveBody(port, fired, token, "earlier");
+    assert.ok(S.getItem(OWNER_KEY, fired)!.remindAt! > Date.now(), "today's time is over: the next round's, never one that fires at once");
+    assert.equal(S.completeItem(sc(), fired).item.remindAt, at(7, "00:00"), "and the next round keeps its distance");
+  });
+});
+
 test("a focus mark stays when the task moves to today", async () => {
   const id = addNow("Keep focus", { due: addDays(today(), 1) });
   S.editItem(sc(), id, { focus: true });
