@@ -96,19 +96,42 @@ test("run wrapper: a warm process that hangs is closed on timeout, and the conve
     const conv = group(gid());
     const closedQuery: string[] = [];
     const closed: string[] = [];
-    const start = (() => Promise.resolve({ query: () => ({ close: () => void closedQuery.push("q"), async *[Symbol.asyncIterator]() { await never(); } }), close: () => void closed.push("w") })) as any;
+    const built: AbortController[] = []; // each warm process's own controller: the turn it serves aborts it, and with it the browse child
+    const start = ((p: any) => (built.push(p.options.abortController), Promise.resolve({ query: () => ({ close: () => void closedQuery.push("q"), async *[Symbol.asyncIterator]() { await never(); } }), close: () => void closed.push("w") }))) as any;
     prepare(conv, { start, keep: true });
     await sleep(5);
     const turn = runConversation(conv, {}, build, undefined, { query: (() => ok()) as any });
     await sleep(5);
     // a spare built while the turn runs (the session is the same, so it would fit) is dropped with the aborted run
-    prepare(conv, { start: (() => Promise.resolve({ query: () => ok(), close: () => void closed.push("spare") })) as any });
+    prepare(conv, { start: ((p: any) => (built.push(p.options.abortController), Promise.resolve({ query: () => ok(), close: () => void closed.push("spare") }))) as any });
     await assert.rejects(turn, /timed out/);
     await sleep(5);
     assert.deepEqual(closedQuery, ["q"]); // the query of the warm process was stopped
     assert.deepEqual(closed, ["spare"]);
+    assert.deepEqual(built.map((c) => c?.signal.aborted), [true, false]); // the turn's process is aborted, the spare built meanwhile is not
     mutable.runMaxMinutesChat = 40;
     assert.equal((await runConversation(conv, {}, build, undefined, { query: (() => ok()) as any })).text, "hi"); // cold: nothing stale to reuse
+  } finally {
+    Object.assign(mutable, was);
+  }
+});
+
+test("run wrapper: a turn that times out while its warm process is still starting aborts it once it is up", async () => {
+  const was = { ...mutable };
+  mutable.runMaxMinutesChat = 0.001;
+  mutable.warm = true;
+  try {
+    const conv = group(gid());
+    const up = defer<void>();
+    const closedQuery: string[] = [];
+    let built: AbortController | undefined;
+    const warm = { query: () => ({ close: () => void closedQuery.push("q"), async *[Symbol.asyncIterator]() { await never(); } }), close: () => {} };
+    prepare(conv, { start: ((p: any) => ((built = p.options.abortController), up.promise.then(() => warm))) as any, keep: true });
+    await assert.rejects(runConversation(conv, {}, build, undefined, { query: (() => ok()) as any }), /timed out/);
+    up.resolve();
+    await sleep(5);
+    assert.equal(built?.signal.aborted, true);
+    assert.deepEqual(closedQuery, ["q"]);
   } finally {
     Object.assign(mutable, was);
   }
