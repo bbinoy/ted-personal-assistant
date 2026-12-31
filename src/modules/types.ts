@@ -137,7 +137,6 @@ export interface CallTitle {
 export interface ModuleSkill {
   name: string; // the folder in plugin/skills
   shared?: readonly Capability[]; // a group or a tenant holding all of these may load it; absent: private to the owner
-  when?: () => boolean; // offered to the owner only while this holds (the weather and draw switches)
   required?: boolean; // the doctor checks the folder is there
 }
 

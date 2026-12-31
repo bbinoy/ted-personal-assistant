@@ -6,7 +6,6 @@ import { classify } from "../src/policy/policy.ts";
 import { ownerSkills } from "../src/modules/skills.ts";
 import { sendNow, withSend, type Content } from "../src/modules/send/send.ts";
 import { OWNER_KEY } from "../src/core/ownerkey.ts";
-import { settings } from "../src/core/settings.ts";
 import { listHeld, MAX_FILES } from "../src/modules/send/shots.ts";
 import { access, dropFiles } from "./util.ts";
 import { BROWSE_RUN, GROUP_CHAT, GROUP_LOOK, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
@@ -76,7 +75,7 @@ test("draw: manifest and policy: free in every run of a conversation that has th
   assert.equal(classify("mcp__draw__nothing", {}, GROUP_CHAT), "deny");
 });
 
-test("draw: the server exists for the owner's and a group's runs alike, look or chat (its capability), and the skill is offered with DRAW=on", () => {
+test("draw: the server exists for the owner's and a group's runs alike, look or chat (its capability), and the skill is offered", () => {
   const servers = (o: Parameters<typeof buildOptions>[1]) => Object.keys(buildOptions(async () => ({ approved: true }), o, undefined).mcpServers ?? {});
   const base = { systemPrompt: "x", maxTurns: 1, maxBudgetUsd: 1 };
   assert.ok(servers({ ...base, conversation: "owner", kind: OWNER_CHAT, memory: { dir: "/tmp/n" } }).includes("draw"));
@@ -84,7 +83,7 @@ test("draw: the server exists for the owner's and a group's runs alike, look or 
   assert.ok(servers({ ...base, conversation: "owner", kind: OWNER_LOOK }).includes("draw"), "the owner's look has draw, like a group's look");
   assert.ok(servers({ ...base, kind: GROUP_LOOK, groupId: "g" }).includes("draw"));
   assert.ok(!servers({ ...base, kind: BROWSE_RUN }).includes("draw"));
-  assert.equal(ownerSkills(true).includes("ted-personal-assistant:draw"), settings.draw);
+  assert.ok(ownerSkills(true).includes("ted-personal-assistant:draw"));
 });
 
 test("policy: the weather tools are allowed in a group run, other weather names are not", async () => {

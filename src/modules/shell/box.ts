@@ -198,12 +198,11 @@ export async function sweepBoxes(run: Runner = containerRunner): Promise<number>
   return ids.length;
 }
 
-// The doctor's checks: the CLI and its service, the image at the expected tag, and a real box that must come up with loopback only and go away again. Off is a valid setup.
-export async function toolboxCheck(line: DoctorLine, on: boolean, run: Runner = containerRunner): Promise<void> {
-  if (!on) return line(true, "workbench: off", "WORKBENCH=off");
+// The doctor's checks: the CLI and its service, the image at the expected tag, and a real box that must come up with loopback only and go away again. No CLI is a warning: the rest of Ted works without it.
+export async function toolboxCheck(line: DoctorLine, run: Runner = containerRunner): Promise<void> {
   const what = "workbench (sandboxed shell)";
   const status = await run(["system", "status"], { timeoutMs: 15_000 });
-  if (status.code === null) return line(false, what, "the `container` CLI is not installed (Apple silicon, macOS 26: https://github.com/apple/container); until then the shell tool tells the user it is not available");
+  if (status.code === null) return line("warn", what, "the `container` CLI is not installed (Apple silicon, macOS 26: https://github.com/apple/container); until then the shell tool tells the user it is not available");
   if (status.code !== 0) return line(false, what, "the container service is not running; it is started automatically when a workbench run needs it, so this means that start failed (try `container system start` by hand)");
   const image = await run(["image", "inspect", TOOLBOX_IMAGE], { timeoutMs: 15_000 });
   if (image.code !== 0) return line(false, what, `image ${TOOLBOX_IMAGE} is missing: npm run toolbox:build`);

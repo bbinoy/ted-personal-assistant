@@ -17,7 +17,6 @@ const { group, tenant } = await import("../src/conversation/conversation.ts");
 const { groupSystem, tenantSystem } = await import("../src/run/persona.ts");
 const { lookerOf } = await import("../src/run/scope.ts");
 
-const on = settings as unknown as Record<string, unknown>;
 let n = 0;
 function friend(name: string, config?: object) {
   const rec = T.addTenant({ aci: `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`, name })!;
@@ -27,23 +26,11 @@ function friend(name: string, config?: object) {
 }
 const promptOf = (id: string): string => runFor(tenant(id), "message", { apiKey: "k" }).systemPrompt as string;
 
-test("a friend whose tenant.json turns browsing off is not told she can browse; the others are, with weather and draw by capability", () => {
-  const withBrowse = friend("Ada");
-  const without = friend("Bo", { browse: false });
-  assert.equal(capabilitiesOf({ kind: "tenant", tenantId: without.id }).has("browse"), false);
-  assert.match(promptOf(withBrowse.id), /call the browse tool with the task/);
-  assert.doesNotMatch(promptOf(without.id), /call the browse tool with the task/);
-  for (const id of [withBrowse.id, without.id]) {
-    assert.match(promptOf(id), /weather tools/);
-    assert.match(promptOf(id), /draw tool/);
-  }
-  const was = settings.draw;
-  on.draw = false;
-  try {
-    assert.doesNotMatch(promptOf(withBrowse.id), /simple picture with the draw tool/, "the instance switched drawing off: not mentioned");
-  } finally {
-    on.draw = was;
-  }
+test("a friend is told of browsing, the weather and drawing: she has them all", () => {
+  const text = promptOf(friend("Ada").id);
+  assert.match(text, /call the browse tool with the task/);
+  assert.match(text, /weather tools/);
+  assert.match(text, /draw tool/);
 });
 
 test("a group's prompt follows its capability set too", () => {
@@ -80,8 +67,8 @@ test("the voice rule is a template with the kind of conversation as flags, and o
     const f = friend("Cy");
     const hers = tenantSystem({ name: "Cy", caps: capabilitiesOf({ kind: "tenant", tenantId: f.id }), looker: lookerOf({ kind: "tenant", tenantId: f.id }) });
     assert.match(hers, /sets your spoken voice for THIS chat only \(she asks you to talk as someone, with their voice note or audio file, or one they reply to\); she can ask for the normal voice again\./);
-    const mute = friend("Di", { voice: false });
-    assert.doesNotMatch(tenantSystem({ name: "Di", caps: capabilitiesOf({ kind: "tenant", tenantId: mute.id }), looker: lookerOf({ kind: "tenant", tenantId: mute.id }) }), /voice tool/);
+    const less = new Set([...capabilitiesOf({ kind: "tenant", tenantId: f.id })].filter((c) => c !== "voice"));
+    assert.doesNotMatch(tenantSystem({ name: "Cy", caps: less, looker: lookerOf({ kind: "tenant", tenantId: f.id }) }), /voice tool/);
   } finally {
     tts.provider = was;
   }

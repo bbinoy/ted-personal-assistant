@@ -18,7 +18,7 @@ import { FRIEND_CHAT, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
 const { settings } = await import("../src/core/settings.ts");
 const T = await import("../src/tenants/tenants.ts");
 const { resolveCapabilities, toolsFor: toolsForCaps } = await import("../src/policy/capabilities.ts");
-const tenantCapabilities = (ctx: { config: any; capabilities?: readonly import("../src/tenants/tenants.ts").Capability[] }) => resolveCapabilities(ctx.capabilities ?? T.FRIEND_CAPABILITIES, { own: ctx.config }); // (a set chosen here, or the friend one: the pure step of capabilitiesOf)
+const tenantCapabilities = (ctx: { config: any; capabilities?: readonly import("../src/tenants/tenants.ts").Capability[] }) => resolveCapabilities(ctx.capabilities ?? T.FRIEND_CAPABILITIES); // (a set chosen here, or the friend one: the pure step of capabilitiesOf)
 const tenantTools = (ctx: { config: any; capabilities?: readonly import("../src/tenants/tenants.ts").Capability[] }) => toolsForCaps(tenantCapabilities(ctx), FRIEND_CHAT);
 const L = await import("../src/intake/intakelinks.ts");
 const { IntakeServer } = await import("../src/intake/intakeserver.ts");

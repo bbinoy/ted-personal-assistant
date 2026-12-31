@@ -12,7 +12,7 @@ process.env.GOOGLE_OAUTH_CLIENT_ID = "fake-client-id.example";
 process.env.GOOGLE_OAUTH_CLIENT_SECRET = "fake-client-secret-not-real";
 process.env.INTAKE_BASE_URL = "https://ted.example.test";
 process.env.TENANT_ANTHROPIC_API_KEY = "sk-" + "ant-api03-INSTANCEINSTANCEINSTANCE";
-for (const name of ["BROWSE", "WEATHER", "DRAW", "DREAM", "WAKEUPS"]) process.env[name] = "on";
+for (const name of ["DREAM", "WAKEUPS"]) process.env[name] = "on";
 
 const { settings } = await import("../src/core/settings.ts");
 const T = await import("../src/tenants/tenants.ts");
@@ -28,7 +28,6 @@ const friend = () => T.addTenant({ aci: `00000000-0000-4000-8000-${String(++n).p
 const registryFile = T.REGISTRY;
 const her = (id: string) => capabilitiesOf({ kind: "tenant", tenantId: id });
 const ownerOnly = new Set<string>(T.OWNER_ONLY);
-const grantOnly = new Set<string>(["shell"]); // the workbench: a friend has it only when her tenant.json says shell: true (capabilityset.ts), so it is no part of the set she gets by herself
 
 test("owner-only is exactly what the login alone gives: admin, profile, card, drive, login", () => {
   assert.deepEqual([...T.OWNER_ONLY].sort(), ["admin", "card", "drive", "login", "profile"]);
@@ -38,17 +37,15 @@ test("owner-only is exactly what the login alone gives: admin, profile, card, dr
 
 test("every capability that is not owner-only is in a friend's effective set (a new capability reaches friends by itself)", () => {
   const set = her(friend().id);
-  for (const c of T.CAPABILITIES) if (!ownerOnly.has(c) && !grantOnly.has(c)) assert.ok(set.has(c), `${c} reaches a friend`);
-  assert.deepEqual([...set].sort(), T.CAPABILITIES.filter((c) => !ownerOnly.has(c) && !grantOnly.has(c)).sort());
-  assert.ok(!set.has("shell"), "the workbench is granted, not given");
-  assert.ok(resolveCapabilities(T.FRIEND_CAPABILITIES, { own: { shell: true } }).has("shell"));
+  for (const c of T.CAPABILITIES) if (!ownerOnly.has(c)) assert.ok(set.has(c), `${c} reaches a friend`);
+  assert.deepEqual([...set].sort(), T.CAPABILITIES.filter((c) => !ownerOnly.has(c)).sort());
 });
 
 test("the owner-only capabilities are never in a friend's set, however the set is built, and the owner has all of hers", () => {
   const rec = friend();
   for (const c of T.OWNER_ONLY) assert.ok(!her(rec.id).has(c), c);
   for (const c of T.OWNER_ONLY) assert.ok(!capabilitiesOfRecord(rec).has(c), c);
-  for (const c of T.OWNER_ONLY) assert.ok(!resolveCapabilities(T.CAPABILITIES, { own: {} }).has(c), `${c}: not even when something lists it`);
+  for (const c of T.OWNER_ONLY) assert.ok(!resolveCapabilities(T.CAPABILITIES).has(c), `${c}: not even when something lists it`);
   const tools = toolsFor(her(rec.id), FRIEND_CHAT);
   for (const row of allRows()) if (ownerOnly.has(row.cap)) assert.ok(!tools.has(row.tool), `${row.tool} (${row.cap}) is not hers`);
   const owner = capabilitiesOf({ kind: "owner" });
@@ -96,13 +93,8 @@ test("not set up means nothing: no google, mail, calendar, notion or intake capa
   }
 });
 
-test("only readiness, the instance switches, her tenant.json and her status narrow it", () => {
+test("only readiness, the instance switches and her status narrow it", () => {
   const rec = friend();
-  const ctx = T.tenantContext(rec);
-  writeFileSync(ctx.configFile, JSON.stringify({ voice: false, browse: false }));
-  const set = her(rec.id);
-  assert.ok(!set.has("voice") && !set.has("browse") && set.has("mail"));
-  writeFileSync(ctx.configFile, "{}");
   T.setStatus(rec.id, "suspended");
   assert.equal(her(rec.id).size, 0, "to stop a friend: suspend her");
   T.setStatus(rec.id, "active");
@@ -115,5 +107,5 @@ test("the real data is covered: a record written by the older version with a sho
   const stored = reg.tenants.find((t: { id: string }) => t.id === rec.id);
   stored.capabilities = ["chat", "browse", "voice", "heartbeat", "dream", "wake", "weather", "draw"];
   writeFileSync(registryFile, JSON.stringify(reg));
-  for (const c of T.FRIEND_CAPABILITIES) if (!grantOnly.has(c)) assert.ok(her(rec.id).has(c), c);
+  for (const c of T.FRIEND_CAPABILITIES) assert.ok(her(rec.id).has(c), c);
 });

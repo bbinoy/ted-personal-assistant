@@ -1,4 +1,3 @@
-import { settings } from "../../core/settings.ts";
 import { rowsOf, type ToolModule } from "../types.ts";
 
 // browse (browse.ts): the entry tool starts a sandboxed run with the browser; starting one is free (it only opens pages; the steps that commit are judged inside it, browseguard.ts). The research-booking skill is its skill.
@@ -7,7 +6,7 @@ export const browseModule: ToolModule = {
   connection: {
     kind: "in-process",
     name: "browse",
-    when: (ctx) => settings.browse && ctx.offers("mcp__browse__browse"),
+    when: (ctx) => ctx.offers("mcp__browse__browse"),
   },
   rows: rowsOf("mcp__browse__", "browse", "browse")("browse", "browse"),
   free: true,

@@ -206,6 +206,6 @@ test("the tool end to end: a CSV is totalled, a chart comes back as a file id, t
 
 test("doctor: the real check passes with the real image", async () => {
   const lines: [boolean | "warn", string][] = [];
-  await toolboxCheck((ok, what, detail) => void lines.push([ok, `${what}: ${detail ?? ""}`]), true, containerRunner);
+  await toolboxCheck((ok, what, detail) => void lines.push([ok, `${what}: ${detail ?? ""}`]), containerRunner);
   assert.equal(lines.at(-1)![0], true, lines.at(-1)![1]);
 });

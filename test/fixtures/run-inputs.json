@@ -41,11 +41,11 @@
     "group chat": {
       "system": ["personality", "participation", "routine", "sources", "send", "reactions", "identity", "capabilities", "shared", "tasks", "background", "delegate"],
       "blocks": ["notes", "status", "held-posts", "clock", "message"],
-      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
+      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "shell server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
       "builtin": ["Agent", "Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write"],
-      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research"],
-      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "tasks", "voice", "weather"],
-      "agents": ["expert", "expert-opus"],
+      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research", "ted-personal-assistant:workbench"],
+      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "shell", "tasks", "voice", "weather"],
+      "agents": ["expert", "expert-opus", "expert-workbench"],
       "expertSystem": ["personality", "capabilities", "expert"],
       "expertBrief": ["clock", "context", "held-posts", "chat-tail"],
       "model": "HARNESS_MODEL",
@@ -60,11 +60,11 @@
     "group look": {
       "system": ["personality", "participation", "routine", "sources", "send", "reactions", "identity", "capabilities", "shared", "tasks", "background", "delegate"],
       "blocks": ["notes", "status", "held-posts", "clock", "message"],
-      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
+      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "shell server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
       "builtin": ["Agent", "Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write"],
-      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research"],
-      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "tasks", "voice", "weather"],
-      "agents": ["expert", "expert-opus"],
+      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research", "ted-personal-assistant:workbench"],
+      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "shell", "tasks", "voice", "weather"],
+      "agents": ["expert", "expert-opus", "expert-workbench"],
       "expertSystem": ["personality", "capabilities", "expert"],
       "expertBrief": ["clock", "other(This is a background che)", "context", "held-posts", "chat-tail"],
       "model": "HEARTBEAT_MODEL",
@@ -79,11 +79,11 @@
     "friend chat": {
       "system": ["personality", "routine", "sources", "send", "reactions", "identity", "capabilities", "shared", "tasks", "background", "delegate"],
       "blocks": ["first-contact", "notes", "status", "held-posts", "clock", "message"],
-      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
+      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "shell server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
       "builtin": ["Agent", "Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write"],
-      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research"],
-      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "tasks", "voice", "weather"],
-      "agents": ["expert", "expert-opus"],
+      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research", "ted-personal-assistant:workbench"],
+      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "shell", "tasks", "voice", "weather"],
+      "agents": ["expert", "expert-opus", "expert-workbench"],
       "expertSystem": ["personality", "capabilities", "expert"],
       "expertBrief": ["clock", "context", "held-posts", "chat-tail"],
       "model": "HARNESS_MODEL",
@@ -98,11 +98,11 @@
     "friend look": {
       "system": ["personality", "routine", "sources", "send", "reactions", "identity", "capabilities", "shared", "tasks", "background", "delegate"],
       "blocks": ["notes", "status", "held-posts", "clock", "message"],
-      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
+      "tools": ["Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write", "browse server", "cards server", "draw server", "files server", "memory server", "memory server", "memory server", "memory server", "people server", "send server", "send server", "shell server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "tasks server", "voice server", "weather server", "weather server", "weather server", "weather server", "weather server"],
       "builtin": ["Agent", "Edit", "Read", "Skill", "WebFetch", "WebSearch", "Write"],
-      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research"],
-      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "tasks", "voice", "weather"],
-      "agents": ["expert", "expert-opus"],
+      "skills": ["ted-personal-assistant:cards", "ted-personal-assistant:draw", "ted-personal-assistant:how-ted-works", "ted-personal-assistant:research-booking", "ted-personal-assistant:surf-conditions", "ted-personal-assistant:web-research", "ted-personal-assistant:workbench"],
+      "mcp": ["browse", "cards", "draw", "files", "memory", "people", "send", "shell", "tasks", "voice", "weather"],
+      "agents": ["expert", "expert-opus", "expert-workbench"],
       "expertSystem": ["personality", "capabilities", "expert"],
       "expertBrief": ["clock", "other(This is a background che)", "context", "held-posts", "chat-tail"],
       "model": "HEARTBEAT_MODEL",
@@ -141,14 +141,6 @@
       }
     },
     "agents:expert-weekly-review": {
-      "by": "conversation",
-      "reason": "capability (the owner's whole plugin: mail, calendar, briefs, setup): a group or a friend gets the shared skills only, and an expert variant exists per skill",
-      "values": {
-        "on": ["owner chat", "owner look"],
-        "-": ["group chat", "group look", "friend chat", "friend look"]
-      }
-    },
-    "agents:expert-workbench": {
       "by": "conversation",
       "reason": "capability (the owner's whole plugin: mail, calendar, briefs, setup): a group or a friend gets the shared skills only, and an expert variant exists per skill",
       "values": {
@@ -205,14 +197,6 @@
       }
     },
     "mcp:meetings": {
-      "by": "either",
-      "reason": "capability X: a tool or server exists where the conversation's capability set holds it (capabilities.ts toolsFor), minus what attendance removes",
-      "values": {
-        "on": ["owner chat", "owner look"],
-        "-": ["group chat", "group look", "friend chat", "friend look"]
-      }
-    },
-    "mcp:shell": {
       "by": "either",
       "reason": "capability X: a tool or server exists where the conversation's capability set holds it (capabilities.ts toolsFor), minus what attendance removes",
       "values": {
@@ -348,14 +332,6 @@
         "-": ["group chat", "group look", "friend chat", "friend look"]
       }
     },
-    "skills:ted-personal-assistant:workbench": {
-      "by": "conversation",
-      "reason": "capability (the owner's whole plugin: mail, calendar, briefs, setup): a group or a friend gets the shared skills only, and an expert variant exists per skill",
-      "values": {
-        "on": ["owner chat", "owner look"],
-        "-": ["group chat", "group look", "friend chat", "friend look"]
-      }
-    },
     "strictMcp": {
       "by": "conversation",
       "reason": "privacy (§5): only the owner's run loads her login's connectors and user settings; a group's and a friend's are isolated (strict MCP, no settings sources)",
@@ -413,14 +389,6 @@
       }
     },
     "tools:meetings server": {
-      "by": "either",
-      "reason": "capability X: a tool or server exists where the conversation's capability set holds it (capabilities.ts toolsFor), minus what attendance removes",
-      "values": {
-        "1": ["owner chat", "owner look"],
-        "-": ["group chat", "group look", "friend chat", "friend look"]
-      }
-    },
-    "tools:shell server": {
       "by": "either",
       "reason": "capability X: a tool or server exists where the conversation's capability set holds it (capabilities.ts toolsFor), minus what attendance removes",
       "values": {
