@@ -733,7 +733,7 @@ src/core/budget.ts  spend ledger and spend warnings
 src/core/callkey.ts  identity of a tool call
 src/core/fsrs.ts  how well a learning card is known and when it is due again (pure; the practice page runs it too)
 src/core/loginwatch.ts  when the Claude login ends: read once a day, a fact under three days
-src/core/ui.ts  the design system of the web pages (cards, tasks, what was done): one stylesheet (ui.css beside it: colours, header, buttons, sheets, lists, sections) and one icon set; each page inlines it and adds only its own
+src/core/ui.ts  the design system of the web pages (cards, tasks, what was done): one stylesheet (ui.css beside it: colours, header, buttons, sheets, lists, sections) one icon set and the pup (pup.svg, pup.js); each page inlines it and adds only its own
 src/core/until.ts  the one "until" value of /pause and /quiet: parse, test, words
 src/core/notify.ts  notify(key, rule, text): told once / per day / every N ms, and a system matter as a fact for the owner's next run
 src/core/contain.ts  `isInside`: path containment

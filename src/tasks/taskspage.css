@@ -11,6 +11,12 @@
 .c0{--pc:#2fc4ae}.c1{--pc:#6ea8e8}.c2{--pc:#b08ae0}.c3{--pc:#f27a62}.c4{--pc:#e0a93a}.c5{--pc:#93a5b0}
 [data-p^="t:"]::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--pc);vertical-align:1px}
 
+/* the pup sits in the header; when that is scrolled away, it cheers on the edge of the "Done" message */
+#pup{flex:none;width:72px;height:54px}
+#pup .pup{width:72px}
+#pup .near{position:fixed;z-index:4;left:calc(26px + var(--sl));bottom:calc(66px + var(--sb));animation:up .25s cubic-bezier(.2,.8,.2,1)}
+@media (min-width:700px){#pup .near{left:50%;margin-left:-180px}}
+
 /* sections */
 .focus summary svg{width:18px;height:18px;margin-right:-2px;color:var(--gold)}
 .past .peek{display:none}

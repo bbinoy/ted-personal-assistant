@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { icon, UI_CSS } from "../core/ui.ts";
+import { icon, PUP_ART, PUP_JS, UI_CSS } from "../core/ui.ts";
 import { counts, dueClass, isFocus, listItems, type Item } from "./store.ts";
 import { parseQuick } from "./quickdate.ts";
 import { dueLabel, localOf, todayIn } from "./when.ts";
@@ -107,11 +107,11 @@ const bucket = (b: Bucket, items: readonly Item[], now: number, zone: string, ba
  */
 const UNDO_MS = 6000;
 const SCRIPT = String.raw`(()=>{
-document.documentElement.classList.add("js");
+${PUP_JS}document.documentElement.classList.add("js");
 const B=document.body.dataset.base;
 try{navigator.serviceWorker.register(B+"/sw.js",{scope:B})}catch(e){}
 const $=(q,e=document)=>e.querySelector(q),$$=(q,e=document)=>[...e.querySelectorAll(q)];
-const H=$(".h"),N=document.createElement("span"),note=$("#note"),SUM=$("#sum"),T=$("#toast"),C=$("#cmdk");H.append(N);
+const H=$(".h"),N=document.createElement("span"),note=$("#note"),SUM=$("#sum"),T=$("#toast"),C=$("#cmdk"),pup=PUP.el(),spot=$("#pup");H.append(N);spot.append(pup);
 if(Date.now()-H.dataset.at>150000)H.append(" · offline copy of "+new Date(+H.dataset.at).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}));
 const S=sessionStorage,K=B+"#page",secs=()=>$$("details");
 const save=()=>{try{const o={};secs().forEach((d)=>{o[d.dataset.k]=d.open});S.setItem(K,JSON.stringify({o,y:scrollY,r:$("li.open")?.dataset.id}))}catch(e){}};
@@ -128,6 +128,7 @@ let lead=true;[...ul.children].forEach((li)=>{if(!li.hidden){li.classList.toggle
 const open=$$("li[data-id]:not(.gone)"),late=open.filter((li)=>li.classList.contains("late")).length;
 SUM.textContent=open.length+" open"+(late?" · "+late+" overdue":"");
 note.textContent=sel.size?(shown?"":"Nothing matches these filters."):!open.length?"Nothing open.":today?"":"Today is clear.";note.hidden=!note.textContent;
+pup.dataset.glad=+(!sel.size&&!today);PUP.schedule();
 P.forEach((b)=>b.setAttribute("aria-pressed",sel.has(b.dataset.p)));if(A)A.setAttribute("aria-pressed",!sel.size)};
 const parseQuick=${parseQuick};
 const stepDate=${stepDate};
@@ -159,10 +160,10 @@ keep(queue().filter((x)=>x.at!==a.at))}
 busy=false;N.textContent="";
 if(again&&!held&&!$(".t input")&&(!C||C.hidden)){save();location.reload()}else fetch(B).catch(()=>{});
 }catch(x){busy=false;again=true;const n=queue().filter((a)=>a.at!==held).length;N.textContent=n?" · "+n+(n===1?" change":" changes")+" waiting to sync":""}};
-const free=()=>{clearTimeout(timer);held=0;if(T)T.hidden=true};
+const free=()=>{clearTimeout(timer);held=0;pup.classList.remove("near");if(T)T.hidden=true};
 const act=(path,f)=>{free();const l=queue(),a={path,f,at:Math.max(Date.now(),...l.map((x)=>x.at+1))};keep([...l,a]);if(/add$|focus$/.test(path))again=true;if(/move$/.test(path))q=Date.now();
 paint(a);const li=/done$/.test(path)&&$('li[data-id="'+path.split("/")[0]+'"]');
-if(li&&T){held=a.at;$("span",T).textContent="Done: "+text(li);$("button",T).onclick=()=>{keep(queue().filter((x)=>x.at!==a.at));free();li.classList.remove("gone");apply();send()};T.hidden=false;timer=setTimeout(()=>{free();send()},${UNDO_MS})}
+if(li&&T){held=a.at;$("span",T).textContent="Done: "+text(li);$("button",T).onclick=()=>{keep(queue().filter((x)=>x.at!==a.at));free();li.classList.remove("gone");apply();send()};T.hidden=false;pup.classList.toggle("near",spot.getBoundingClientRect().top<0);PUP.react("cheer");timer=setTimeout(()=>{free();send()},${UNDO_MS})}
 send()};
 apply();
 try{const v=JSON.parse(S.getItem(K)||"null");S.removeItem(K);if(v){secs().forEach((d)=>{if(d.dataset.k in v.o)d.open=v.o[d.dataset.k]});const li=v.r&&$('li[data-id="'+v.r+'"]');if(li)more(li,true);scrollTo(0,v.y)}}catch(e){}
@@ -208,8 +209,8 @@ send()});
 /** The start of every page of this link: the shared look (core/ui.css) and the page's own `css`. Search engines are told not to list it (the server says so in a header too). `live`: without script it refreshes itself. */
 const pageStart = (title: string, css: string, base: string, live: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">${live ? '<noscript><meta http-equiv="refresh" content="60"></noscript>' : ""}<meta name="robots" content="noindex, nofollow, noarchive"><title>${title}</title><link rel="icon" href="${esc(base)}/favicon.svg" type="image/svg+xml"><link rel="manifest" href="${esc(base)}/manifest.webmanifest"><link rel="apple-touch-icon" href="${esc(base)}/icon-192.png"><meta name="theme-color" content="#0f6c6c" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#062224" media="(prefers-color-scheme: dark)"><style>
 ${UI_CSS}${css}</style></head><body data-base="${esc(base)}"><main id="app">`;
-/** The start of the two pages behind the PIN, with a header: the `title`, the line under it and what stands at its right. */
-export const pageHead = (title: string, css: string, base: string, line: string, right: string): string => `${pageStart(title, css, base, true)}<header class="top"><div class="hello"><h1>${title}</h1>${line}</div>${right}</header>`;
+/** The start of the two pages behind the PIN, with a header: the `title`, the line under it and what stands at its right and left. */
+export const pageHead = (title: string, css: string, base: string, line: string, right: string, left = ""): string => `${pageStart(title, css, base, true)}<header class="top">${left}<div class="hello"><h1>${title}</h1>${line}</div>${right}</header>`;
 /** The link in each page's header to the other one. */
 export const navLink = (href: string, label: string): string => `<a class="link" href="${esc(href)}">${label}</a>`;
 const CSS = readFileSync(new URL("./taskspage.css", import.meta.url), "utf8");
@@ -222,10 +223,10 @@ export function tasksPage(key: string, now: number, zone: string, token?: string
   const g = groupOpen(open, now, zone);
   const plus = nonce && token ? `<button type="button" class="icon-btn" id="plus" title="Find or add a task (Cmd+K)" aria-label="Find or add a task">${icon("plus")}</button>` : "";
   const note = !open.length ? "Nothing open." : g.Today.length || g[FOCUS].length ? "" : "Today is clear.";
-  return `${pageHead("Tasks", CSS, base, `<p class="h" data-at="${now}"><span id="sum">${open.length} open${c.overdue ? ` · ${c.overdue} overdue` : ""}</span></p>`, `${navLink(`${base}/done`, "What was done")}${plus}`)}
+  return `${pageHead("Tasks", CSS, base, `<p class="h" data-at="${now}"><span id="sum">${open.length} open${c.overdue ? ` · ${c.overdue} overdue` : ""}</span></p>`, `${navLink(`${base}/done`, "What was done")}${plus}`, nonce ? '<span id="pup"></span>' : "")}
 ${nonce ? pillBar([...open, ...done]) : ""}<p id="note"${note ? "" : " hidden"}>${note}</p>
 ${BUCKETS.map((b) => bucket(b, g[b], now, zone, base, token)).join("")}
-${section("Done in the last 7 days", done.length, done.map((i) => doneRow(i, now, zone)).join(""), false, " past")}</main>${nonce && token ? `<div id="toast" class="sheet" role="status" hidden><span></span><button type="button">Undo</button></div><div id="cmdk" data-token="${esc(token)}" role="dialog" aria-modal="true" aria-label="Find or add a task" hidden><div class="sheet"><input class="field" type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" maxlength="200" autocomplete="off" enterkeyhint="go"><ul></ul></div></div>` : ""}${nonce ? `<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
+${section("Done in the last 7 days", done.length, done.map((i) => doneRow(i, now, zone)).join(""), false, " past")}</main>${nonce && token ? `<div id="toast" class="sheet" role="status" hidden><span></span><button type="button">Undo</button></div><div id="cmdk" data-token="${esc(token)}" role="dialog" aria-modal="true" aria-label="Find or add a task" hidden><div class="sheet"><input class="field" type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" maxlength="200" autocomplete="off" enterkeyhint="go"><ul></ul></div></div>` : ""}${nonce ? `${PUP_ART}<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
 }
 
 // What only the PIN page has.

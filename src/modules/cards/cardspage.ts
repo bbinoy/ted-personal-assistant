@@ -8,7 +8,7 @@ import { emitRecord } from "../../core/events.ts";
 import { fsrs } from "../../core/fsrs.ts";
 import { ownOrigin } from "../../core/pagelinks.ts";
 import { settings } from "../../core/settings.ts";
-import { ICONS, UI_CSS } from "../../core/ui.ts";
+import { ICONS, PUP_ART, PUP_JS, UI_CSS } from "../../core/ui.ts";
 import { clientIpOf, limitServer, SERVER_OPTIONS, Window } from "../../intake/intakeserver.ts";
 import { tenantById, zoneOf } from "../../tenants/tenants.ts";
 import { todayIn } from "../../tasks/when.ts";
@@ -17,7 +17,7 @@ import { todayIn } from "../../tasks/when.ts";
 // by the public tunnel. The link token in the path is the only credential: 128 random bits, found by its sha256 (core/pagelinks.ts), and it opens ONE conversation's deck, nothing else. Code, no model.
 
 const BODY_MAX = 2048;
-const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{ui}}", () => UI_CSS).replace("{{icons}}", () => JSON.stringify(ICONS)).replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
+const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{ui}}", () => UI_CSS).replace("{{pup}}", () => PUP_ART).replace("{{pupjs}}", () => PUP_JS).replace("{{icons}}", () => JSON.stringify(ICONS)).replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
 const WORKER = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
 const sha = (s: string): string => `'sha256-${createHash("sha256").update(s).digest("base64")}'`;
 // The page's one inline style and one inline script are allowed by their hashes (computed once), nothing else is: no other script, no network but this origin.
