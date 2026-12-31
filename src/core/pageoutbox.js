@@ -4,7 +4,7 @@
   //   base, key        the link's path, and the localStorage key
   //   token            a page that needs one (the one it came with): <base>/token is asked first, for `request`
   //   request(a,token) [path, fetch options] of one entry
-  //   sent(a,res)      the server has it;  refused(a,status)  it can never be done, and is dropped
+  //   sent(a,reply)    the server has it, and said so in JSON (a page that has this keeps an entry until such a reply came);  refused(a,status)  it can never be done, and is dropped
   //   state(away)      after each round: could the server not be reached?
   //   freed()          nothing is held any more
   //   wake()           instead of `flush` when the page is back (shown, online, or every 30 seconds with something waiting)
@@ -46,8 +46,9 @@
         if (await shut(r.status)) return false;
         const ok = r.ok || r.type === 'opaqueredirect';
         if (!ok && !REFUSED.includes(r.status)) throw r;
+        const reply = ok && o.sent ? await r.json() : undefined;
         drop(a.at);
-        if (ok) await (o.sent && o.sent(a, r)); else o.refused(a, r.status);
+        if (!ok) o.refused(a, r.status); else if (o.sent) o.sent(a, reply);
       }
       o.state(false);
       return true;

@@ -10,7 +10,7 @@ const { OUTBOX } = await import("../src/core/pageapp.ts");
 
 interface Entry { at: number; what: string }
 type Box = { list(): Entry[]; add(a: object, hold?: number): Entry; drop(at: number): void; free(): void; flush(): Promise<boolean>; held(): number };
-function browser(answers: (what: string) => number, stored: Entry[] = []) {
+function browser(answers: (what: string) => number, stored: Entry[] = [], reply = () => "{}") {
   const kept = new Map<string, string>(stored.length ? [["k", JSON.stringify(stored)]] : []);
   const log: string[] = [];
   let full = false;
@@ -31,7 +31,7 @@ function browser(answers: (what: string) => number, stored: Entry[] = []) {
       const status = answers(url.replace("/learn/a", ""));
       if (!status) throw new TypeError("offline");
       log.push(`${url.replace("/learn/a", "")} ${status}`);
-      return { ok: status < 300, status, type: "basic", text: async () => "tok" };
+      return { ok: status < 300, status, type: "basic", text: async () => "tok", json: async () => JSON.parse(reply()) as unknown };
     },
   };
   const box = new Function(...Object.keys(env), `return (${OUTBOX})`)(...Object.values(env))({
@@ -63,6 +63,15 @@ test("outbox: what can never be done is dropped and said, and a passing failure 
   for (const what of ["gone", "busy", "later"]) b.box.add({ what });
   assert.equal(await b.box.flush(), false);
   assert.deepEqual([b.waiting(), b.log], [["busy", "later"], ["/token 200", "/gone?tok 410", "refused gone 410", "/busy?tok 503", "away"]]);
+});
+
+test("outbox: an answer that is not the server's own (a tunnel's page, a redirect) delivers nothing: the entry waits until the server says it has it", async () => {
+  let reply = "<html>try later</html>";
+  const b = browser(() => 200, [], () => reply);
+  b.box.add({ what: "x" });
+  assert.deepEqual([await b.box.flush(), b.waiting(), b.log], [false, ["x"], ["/token 200", "/x?tok 200", "away"]]);
+  reply = "{}";
+  assert.deepEqual([await b.box.flush(), b.waiting(), b.log.slice(3)], [true, [], ["/token 200", "/x?tok 200", "sent x", "here"]]);
 });
 
 test("outbox: a dead or locked link forgets this link's kept page only, reloads, and keeps what waits; what waited before an update is still there", async () => {
