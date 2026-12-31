@@ -7,6 +7,5 @@ export const cardsModule: ToolModule = {
   connection: { kind: "in-process", name: "cards", when: (ctx) => !!ctx.key && ctx.offers("mcp__cards__cards") },
   rows: rowsOf("mcp__cards__", "cards", "learn")("cards", "cards"),
   free: true,
-  trusted: true, // the deck is the conversation's own; card text a member wrote is fenced as data when listed (cardtools.ts)
   skills: [{ name: "cards", shared: ["learn"] }],
 };

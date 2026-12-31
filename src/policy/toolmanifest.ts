@@ -74,7 +74,7 @@ export const confirmsDelete = (tool: string, input: Record<string, unknown> = {}
   anyRow(tool)?.entry.action === DELETE_CONFIRM || confirmedArguments(tool, input, confirmDeleteOf(tool)).hit;
 
 // Read verbs, matched against the tool's own name (after the server name), ignoring a "notion-" style prefix: both
-// "get_message" and "notion-fetch" are reads. Used only to mark text as untrusted and to tell a read for the audit and the no-repeat rule; it never makes a tool free.
+// "get_message" and "notion-fetch" are reads. Used only to tell a read for the audit and the no-repeat rule; it never makes a tool free.
 const READ_VERB = /^(list|get|search|read|query|fetch|summarize|suggest|whats|download|show|ai-search)/i;
 const readVerb = (tool: string) => READ_VERB.test((tool.split("__").pop() ?? "").replace(/^notion-/i, ""));
 
@@ -90,30 +90,17 @@ export function availableFor(tool: string, run: RunKind, mail?: MailProvider): b
   return !e || presentFor(e, run);
 }
 
-// A module's `free` and `untrusted` say "all my rows" (true) or "the rows with these actions".
+// A module's `free` says "all my rows" (true) or "the rows with these actions".
 const covers = (set: true | readonly string[] | undefined, action: string): boolean => set === true || !!set?.includes(action);
 
 // Free: the call runs without the judge and without a question, because it changes nothing of the owner's and sends nothing out: a read, and the
 // assistant's own plumbing (its notes, memory, skills, the conversation's own send, draw and voice, the browser's reads), and a call of an action that a module
 // declares free for that call (`freeWhen`: the brief to the owner's own address; it needs the call, hence `call`). Everything else is not free: it is judged
-// (autojudge.ts) or asked. A tool the manifest does not know is never free, whatever its name says (the read-verb heuristic above is for untrusted marking
-// only). Which PATH a note tool may touch is code (policy.ts classify).
+// (autojudge.ts) or asked. A tool the manifest does not know is never free, whatever its name says (the read-verb heuristic above never does that). Which PATH a note tool may touch is code (policy.ts classify).
 export function isFree(tool: string, mail: MailProvider = settings.mailProvider, call?: { input: Record<string, unknown>; run: RunKind }): boolean {
   const f = lookup(tool, mail);
   if (!f) return false;
   return covers(f.module.free, f.entry.action) || (!!call && !!f.module.freeWhen?.[f.entry.action]?.(call.input, call.run));
-}
-
-// Reading these shows the run text a third party wrote: mail, a web page, a search result, and any other data kind (an event's description, a Notion page, a
-// Drive file are written by whoever can edit them): every `read` row is untrusted unless its module opts out (`trusted`: public weather data). After one, the
-// run's arguments may be steered by it (permissions.ts tells the judge). A mail provider's reads only count while that provider is loaded; an unlisted tool
-// with a read verb under a connector's prefix counts too, loaded or not (it can only make the judge more careful), and so does anything in the browse run. `conversation`: the run's, for a
-// module whose reads are third-party text only sometimes (`untrustedWhen`: the task list once it holds a task made from a mail).
-export function readsUntrusted(tool: string, mail: MailProvider = settings.mailProvider, conversation?: string): boolean {
-  const f = lookup(tool, mail);
-  if (!f) return readVerb(tool) && registered().some((m) => m.untrustedPrefix !== undefined && tool.startsWith(m.untrustedPrefix));
-  if (covers(f.module.untrusted ?? (f.module.trusted ? undefined : ["read"]), f.entry.action)) return true;
-  return f.entry.action === "read" && conversation !== undefined && !!f.module.untrustedWhen?.(f.entry.action, conversation);
 }
 
 // Rows of a claude.ai connector or user-scope server: the owner's own accounts on the instance's login. Such a row needs the `login` capability besides its own (capabilities.ts).

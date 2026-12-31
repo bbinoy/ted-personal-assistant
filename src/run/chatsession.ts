@@ -9,7 +9,7 @@ import { type ConvId } from "../core/convpaths.ts";
 import { readSession, writeSession } from "./sessionstore.ts";
 import type { Source } from "../core/audit.ts";
 import { auditSource, type Who } from "../core/runkind.ts";
-import { planSession, type ChatSession, type CompactMode } from "./session.ts";
+import { planSession, type CompactMode } from "./session.ts";
 import { settings } from "../core/settings.ts";
 import { turnCost } from "./turncost.ts";
 import { forgetShown } from "./turncontext.ts";
@@ -91,8 +91,8 @@ async function compactChatIfNeeded(conv: ConvId, who: Who, notesDir: string | un
           throw isApiRefusal(refused) ? refused : new Error(`/compact produced no compact_boundary (${message.subtype})`);
         }
         if (!lastError) succeeded(payer);
-        const { compactFailedAt: _cleared, untrustedIn: _held, ...rest } = saved;
-        writeSession(conv, { ...rest, sessionId: message.session_id, costUsd: message.total_cost_usd, lastContextTokens: boundary.post_tokens, ...carriedTaint(saved, message.session_id) }); // (a compaction continues the session: its summary may still hold the untrusted text)
+        const { compactFailedAt: _cleared, ...rest } = saved;
+        writeSession(conv, { ...rest, sessionId: message.session_id, costUsd: message.total_cost_usd, lastContextTokens: boundary.post_tokens });
         forgetShown(conv); // the summary may have lost what the session was last told at the start of a turn (turncontext.ts)
         console.log(`${source}: compacted ${boundary.pre_tokens} -> ${boundary.post_tokens ?? "?"} tokens (${mode})`);
         emitRecord("chat_session", "compacted", source);
@@ -121,36 +121,9 @@ export async function compactConversation(conv: Pick<Conversation, "kind" | "ten
 // one instead of failing the same way for ever. Returns whether it did.
 export function forgetUnresumable(conv: ConvId, e: unknown, source: Source): boolean {
   if (!/no conversation found|session id.*not found|could not (resume|find) (the )?(session|conversation)/i.test((e as Error)?.message ?? "")) return false;
-  const { sessionId: _gone, baseTokens: _base, lastContextTokens: _ctx, untrustedIn: _tainted, ...rest } = readSession(conv);
+  const { sessionId: _gone, baseTokens: _base, lastContextTokens: _ctx, ...rest } = readSession(conv);
   writeSession(conv, { ...rest, costUsd: 0 });
   console.error(`${source}: the saved session can no longer be resumed, the next message starts a fresh one`);
   emitRecord("chat_session", "unresumable-reset", source);
   return true;
-}
-
-// ---- the untrusted-input flag of a session ----
-// A session that has read raw mail or a web page still holds that text in its context on every later turn, so the approval judge must be told "untrusted input in
-// this run" from then on, not just in the turn that read it. The flag lives in the session record (ChatSession.untrustedIn, the id of the session) and follows the
-// session: a fresh session starts clean (consume() carries it only for the session that held it), a compaction CONTINUES the session and its summary may still
-// contain the text, so it stays set (compactChatIfNeeded carries it); it is cleared only when a new session starts (or the saved one can no longer be resumed).
-export interface Taint {
-  read(): boolean; // does the session this run continues, or this run itself, hold untrusted input?
-  mark(): void; // this run has read some: kept in the record for the turns after it
-}
-
-export function sessionTaint(conv: ConvId | undefined, resume: string | undefined): Taint {
-  let here = false; // this run
-  return {
-    read: () => here || (!!conv && readSession(conv).untrustedIn === (resume ?? "pending")), // (a fresh run reads the "pending" mark of its own turn: a continuation marks it before the run, whatever process serves it)
-    mark: () => {
-      here = true;
-      if (conv) writeSession(conv, { ...readSession(conv), untrustedIn: resume ?? "pending" }); // (a fresh run does not know its session id yet: consume() fills it in)
-    },
-  };
-}
-
-// The flag of the session record after a turn that ended in session `id`: kept for the session that held it (or that this turn started and marked), dropped for any other.
-export function carriedTaint(before: ChatSession, id: string): { untrustedIn?: string } {
-  const held = before.untrustedIn;
-  return held !== undefined && (held === "pending" || held === before.sessionId) ? { untrustedIn: id } : {};
 }

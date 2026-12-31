@@ -13,7 +13,7 @@ const NOTION_TOOLS_BY_ACTION: readonly (readonly [action: string, names: string]
   ["page-move", "notion-move-pages"],
 ];
 // The owner's connector has more reads than a friend is offered. Beyond the default visible list (`hide.visible`) they are hidden from the model, but are listed so that
-// enabling one in the settings makes it a free, untrusted read and not a tool nobody knows. (The rest of the connector, sessions and databases, asks.)
+// enabling one in the settings makes it a free read and not a tool nobody knows. (The rest of the connector, sessions and databases, asks.)
 const OWNER_READS = "notion-ai-search notion-get-comments notion-get-users notion-get-teams notion-get-tool-access notion-list-recent-pages notion-list-favorite-pages notion-list-private-pages notion-list-shared-pages notion-query-data-sources notion-query-meeting-notes notion-query-multiple-data-sources notion-search-agents";
 export const notionRows = (prefix: string, o: Parameters<ReturnType<typeof rowsOf>>[2] = {}) => NOTION_TOOLS_BY_ACTION.flatMap(([action, names]) => rowsOf(prefix, "notion", "notion")(action, names, o));
 

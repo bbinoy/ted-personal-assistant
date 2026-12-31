@@ -168,23 +168,21 @@ test("open_file: every conversation has it; a public url and a held file are fre
 });
 
 // open_file with a url is a page fetch like WebFetch : a public address is free and audited with its url, any other address asks. A held file or a mail attachment is free.
-test("open_file: a public url is free like WebFetch (clean run and untrusted run), and so is a held file; the audit carries the url", async () => {
+test("open_file: a public url is free like WebFetch, and so is a held file; the audit carries the url", async () => {
   const opts = { signal: new AbortController().signal } as never;
   said("owner", "what does the council report say about bins");
-  for (const untrusted of [false, true]) {
-    const seen: unknown[] = [];
-    let asked = 0;
-    const judge = async (i: never): Promise<Verdict> => (seen.push(i), { decision: "auto", reason: "test" });
-    const can = makeCanUseTool(async () => (asked++, { approved: true }), OWNER_CHAT, undefined, judge as never, undefined, undefined, false, { ...CHAT, untrusted });
-    const plain = `https://example.org/${untrusted ? "u" : "c"}/report.pdf`;
-    assert.equal((await can(OPEN_TOOL, { url: plain }, opts))!.behavior, "allow");
-    assert.equal((await can(OPEN_TOOL, { url: `http://example.org/${untrusted ? "u" : "c"}/long.pdf?d=${"x".repeat(350)}#frag` }, opts))!.behavior, "allow");
-    assert.deepEqual([seen.length, asked], [0, 0], "neither judged nor asked, a long or http address with a fragment included");
-    for (const bad of ["https://user:pw@example.org/a.pdf", "https://example.org:8443/a.pdf", "https://192.168.1.4/a.pdf"]) assert.equal((await can(OPEN_TOOL, { url: bad }, opts))!.behavior, "allow", "asked, and the owner said yes");
-    assert.deepEqual([seen.length, asked], [0, 3], "a non-public address is never judged: the owner is asked");
-    assert.equal((await can(OPEN_TOOL, { file: "file1", query: "bins" }, opts))!.behavior, "allow");
-    assert.equal((await can(OPEN_TOOL, { messageId: 1, attachmentId: "a" }, opts))!.behavior, "allow");
-    assert.deepEqual([seen.length, asked], [0, 3], "a held file or an attachment is neither judged nor asked");
-    assert.equal(readAudit((e) => e.tool === OPEN_TOOL && (e.meta?.args as { url?: string } | undefined)?.url === plain).length > 0, true, "the url is in the audit");
-  }
+  const seen: unknown[] = [];
+  let asked = 0;
+  const judge = async (i: never): Promise<Verdict> => (seen.push(i), { decision: "auto", reason: "test" });
+  const can = makeCanUseTool(async () => (asked++, { approved: true }), OWNER_CHAT, undefined, judge as never, undefined, undefined, false, CHAT);
+  const plain = `https://example.org/report.pdf`;
+  assert.equal((await can(OPEN_TOOL, { url: plain }, opts))!.behavior, "allow");
+  assert.equal((await can(OPEN_TOOL, { url: `http://example.org/long.pdf?d=${"x".repeat(350)}#frag` }, opts))!.behavior, "allow");
+  assert.deepEqual([seen.length, asked], [0, 0], "neither judged nor asked, a long or http address with a fragment included");
+  for (const bad of ["https://user:pw@example.org/a.pdf", "https://example.org:8443/a.pdf", "https://192.168.1.4/a.pdf"]) assert.equal((await can(OPEN_TOOL, { url: bad }, opts))!.behavior, "allow", "asked, and the owner said yes");
+  assert.deepEqual([seen.length, asked], [0, 3], "a non-public address is never judged: the owner is asked");
+  assert.equal((await can(OPEN_TOOL, { file: "file1", query: "bins" }, opts))!.behavior, "allow");
+  assert.equal((await can(OPEN_TOOL, { messageId: 1, attachmentId: "a" }, opts))!.behavior, "allow");
+  assert.deepEqual([seen.length, asked], [0, 3], "a held file or an attachment is neither judged nor asked");
+  assert.equal(readAudit((e) => e.tool === OPEN_TOOL && (e.meta?.args as { url?: string } | undefined)?.url === plain).length > 0, true, "the url is in the audit");
 });

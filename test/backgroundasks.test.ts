@@ -152,7 +152,7 @@ test("a payment from a background run asks like a foreground one: a typed YES in
 });
 
 test("the stale check: a yes that comes after the call changed does not run it and the run says so", async () => {
-  const h = handoffFor({ conv: "owner", tool: CAL, input: event(), renderHash: "not-what-it-renders-now", label: "x", question: "q", provenance: undefined, untrusted: false, askedBy: "chat" } as never, 1440);
+  const h = handoffFor({ conv: "owner", tool: CAL, input: event(), renderHash: "not-what-it-renders-now", label: "x", question: "q", provenance: undefined, askedBy: "chat" } as never, 1440);
   h.sent(1, Date.now() + 60_000);
   const c0 = continued.length;
   h.decided({ approved: true });

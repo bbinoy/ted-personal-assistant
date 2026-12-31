@@ -142,7 +142,7 @@ const runChat: PipelineDeps["run"] = (conv, prompt, ownerMessage, pictures, hook
   if (continuation && !ownerMessage) {
     turn.carry(continuation.provenance ?? null); // (a call the person approved: the judge reads what led to the asking and any reply in words, never the prompt or the arguments in it)
   } else turn.say(ownerMessage, reactedTo, reactedAt, arrivedAt);
-  return (conv.tenantId ? tenantRunner.run(conv, prompt, pictures, hooks, documents, !!continuation) : runConversation(conv, {}, chatTurn(conv, { prompt, pictures, documents, untrusted: !!continuation }), hooks?.firstOutput)).finally(() => turn.end());
+  return (conv.tenantId ? tenantRunner.run(conv, prompt, pictures, hooks, documents) : runConversation(conv, {}, chatTurn(conv, { prompt, pictures, documents }), hooks?.firstOutput)).finally(() => turn.end());
 };
 // The cloned voice takes 5 to 50 s to load: have it ready for the first spoken reply, at start-up and when a voice note comes in (it is stopped again after
 // WARM_IDLE_MINUTES (settings.ts) idle; warmQwen is idempotent while a start is under way or the server is up).

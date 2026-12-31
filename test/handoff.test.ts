@@ -11,8 +11,7 @@ import { recordMessage } from "../src/core/messages.ts";
 import { declinedAgo } from "../src/approvals/declined.ts";
 import { lapsedIn } from "../src/approvals/approvals.ts";
 import { convDb } from "../src/core/convdb.ts";
-import { convIdOfKey, convPaths, groupConvId } from "../src/core/convpaths.ts";
-import { buildOptions } from "../src/run/agentrun.ts";
+import { convIdOfKey, convPaths } from "../src/core/convpaths.ts";
 import { callKey } from "../src/core/callkey.ts";
 import { whyOf } from "../src/approvals/journalrender.ts";
 import { LIMITS } from "../src/core/sanitize.ts";
@@ -25,9 +24,6 @@ import type { Verdict } from "../src/approvals/autojudge.ts";
 import type { AnswerDeps } from "../src/approvals/approvals.ts";
 import { settings } from "../src/core/settings.ts";
 import * as T from "../src/tenants/tenants.ts";
-import { sessionTaint } from "../src/run/chatsession.ts";
-import { runConversation } from "../src/run/agent.ts";
-import { readSession } from "../src/run/sessionstore.ts";
 import { BROWSE_RUN, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
 
 // The approval hand-off (docs/SAFETY.md): a question that needs a yes does not hold its turn. Fakes only: no model, a temporary data folder (test/setup.ts).
@@ -260,7 +256,7 @@ test("a restart keeps the question: it is open again with its time left, and a l
   const scope = "group-restart-a";
   const input = { summary: "Standup", startTime: "2026-10-21T09:00:00", endTime: "2026-10-21T09:15:00" };
   const real = (await renderHashOf(scope, CAL, input))!; // (a yes is checked against what the call renders now: handoff.ts)
-  const base = { conv: scope, tool: CAL, input, callKey: callKey(CAL, input), renderHash: real, label: "Create event Standup", question: "Shall I add Standup?", untrusted: false, askedBy: "group", askedAt: Date.now() - 60_000 };
+  const base = { conv: scope, tool: CAL, input, callKey: callKey(CAL, input), renderHash: real, label: "Create event Standup", question: "Shall I add Standup?", askedBy: "group", askedAt: Date.now() - 60_000 };
   savePending({ ...base, id: "p-live", qTs: 777, expiresAt: Date.now() + 600_000 });
   savePending({ ...base, id: "p-old", qTs: 778, expiresAt: Date.now() - 1000 });
   const c0 = continued.length;
@@ -461,15 +457,6 @@ test("the journal gives a reply no other message's time", () => {
   assert.match(whyOf({ conv: "owner", provenance: { kind: "owner", message: "send it", at: Date.now() }, step: "allow", input: {} }).text, /^your message at \d\d:\d\d$/);
 });
 
-test("a continuation marks the session untrusted, also on a session that was clean (after a rotation)", async () => {
-  const conv = owner();
-  const query = (() => (async function* () { yield { type: "result", subtype: "success", is_error: false, result: "[[silent]]", session_id: "s-rot", total_cost_usd: 0, structured_output: { nextCheckMinutes: 30 } }; })()) as never;
-  await runConversation(conv, {}, () => ({ prompt: "hello" }), undefined, { query });
-  assert.equal(readSession(conv.convId).untrustedIn, undefined, "a plain turn leaves the session clean");
-  await runConversation(conv, {}, () => ({ prompt: "approved call", untrusted: true }), undefined, { query });
-  assert.equal(readSession(conv.convId).untrustedIn, "s-rot");
-});
-
 function rig2(typing = true, group?: import("../src/conversation/conversationmodel.ts").GroupDeps) {
   const calls: unknown[][] = [];
   const reacts: unknown[] = [];
@@ -507,7 +494,7 @@ test("a private continuation is no message: no owner message, no quote, no statu
 });
 
 test("a group continuation runs without the gate, takes no member's address, and is told as code data", async () => {
-  const seen: { prompt: string; untrusted?: boolean }[] = [];
+  const seen: { prompt: string }[] = [];
   let gated = 0;
   const g: import("../src/conversation/conversationmodel.ts").GroupDeps = {
     gate: async () => (gated++, { act: false, delaySeconds: 0, nextCheckMinutes: 30 }),
@@ -521,7 +508,6 @@ test("a group continuation runs without the gate, takes no member's address, and
   assert.match(seen[0]!.prompt, /approved call text/);
   assert.doesNotMatch(seen[0]!.prompt, /You were addressed/);
   assert.match(seen[0]!.prompt, /Nobody addressed you directly[^\n]*leave them unanswered/, "chatter in the same burst is still answered only if it fits");
-  assert.equal(seen[0]!.untrusted, true);
   assert.deepEqual(reacts, []);
   assert.deepEqual(quotes, [undefined]);
 });
@@ -572,14 +558,6 @@ test("a continuation whose asking turn had no provenance has none: the call asks
   assert.equal((scope.read() as { message: string }).message, "an older message with evil@example.com", "an ordinary turn is unchanged");
 });
 
-test("a continuation with no session to resume is untrusted for the whole run", async () => {
-  const fresh = group("g-fresh-untrusted");
-  let during: boolean | undefined;
-  const query = (() => (async function* () { during = sessionTaint(fresh.convId, undefined).read(); yield { type: "result", subtype: "success", is_error: false, result: "[[silent]]", session_id: "s-fresh", total_cost_usd: 0, structured_output: { nextCheckMinutes: 30 } }; })()) as never;
-  await runConversation(fresh, {}, () => ({ prompt: "approved call", untrusted: true }), undefined, { query });
-  assert.equal(during, true);
-});
-
 test("a question that was sent but could not be stored is a failure, not a no", async () => {
   const can = canOf("owner", approverOf("owner", { request: (s, d, c, sig, o) => approvals.request(s, d, c, sig, { ...o, handoff: { sent: () => { throw new Error("disk"); }, decided: () => assert.fail("never decided") } }) }));
   const input = event();
@@ -601,24 +579,3 @@ test("the audit tells the yes from the run, and the journal keeps the question a
   assert.doesNotMatch(w.text, /no reason/);
 });
 
-test("a continuation that runs on a warm process built earlier is still untrusted in canUseTool", async () => {
-  const key = "g-warm-spare";
-  const sessionConv = groupConvId(key);
-  scopeOf(key).say("send it");
-  setDraftReader(async () => ({ to: ["stranger@example.com"], cc: [], bcc: [], subject: "s", body: "b", hasAttachments: false }) as never);
-  const asked: (boolean | undefined)[] = [];
-  const approve: Approve = async (_d, _c, _s, o) => (asked.push(o?.untrusted), { approved: false });
-  // the spare is built before the continuation exists, with the session it will resume
-  const spare = buildOptions(approve, { conversation: key, kind: OWNER_CHAT, systemPrompt: "x", sessionConv, maxTurns: 3, maxBudgetUsd: 1 }, "S-warm");
-  // the continuation turn marks the session as agent.ts runTurn does, then the spare serves it
-  sessionTaint(sessionConv, "S-warm").mark();
-  const s = settings as { autoApprove: string };
-  const was = s.autoApprove;
-  s.autoApprove = "off"; // (buildOptions takes no fake judge: with the judge off the call goes straight to the person, which is what is checked here)
-  try {
-    await spare.canUseTool!(SEND, { messageId: 5001, confirm: true }, opts);
-  } finally {
-    s.autoApprove = was;
-  }
-  assert.deepEqual(asked, [true], "untrusted: the recipient floor is on and the person is asked");
-});

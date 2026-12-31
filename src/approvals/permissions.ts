@@ -4,7 +4,6 @@ import { auditSource, type RunKind } from "../core/runkind.ts";
 import { emit, type Why } from "../core/events.ts";
 import { readChat, wroteSince } from "./recentchat.ts";
 import { isJudgeable, judgeAction, mayAutoApprove, mayFix, notifyNote, provenanceFor, recipientsOutside, type CarriedApproval, type Provenance, type RunProvenance, type Verdict } from "./autojudge.ts";
-import type { Taint } from "../run/chatsession.ts";
 import { settleAsk, type Decision } from "./approvals.ts";
 import { objectLines, UNNAMED } from "./describe.ts";
 import { clearDeclined, declinedAgo, declinedLine, declinedMinutes, noteDeclined } from "./declined.ts";
@@ -17,11 +16,12 @@ import { classify, denial, isReadTool } from "../policy/policy.ts";
 import { indexText } from "../memory/notes.ts";
 import { knownPeople } from "../modules/people/people.ts";
 import { peopleIn } from "../policy/guests.ts";
-import { entryFor, mailToolsOf, mailView, readsUntrusted } from "../policy/toolmanifest.ts";
+import { entryFor, mailToolsOf, mailView } from "../policy/toolmanifest.ts";
 import { kindOfKey, UNSCOPED_KEY } from "../core/ownerkey.ts";
 import { callKey } from "../core/callkey.ts";
 import { OWNER, settings } from "../core/settings.ts";
 import { journalable, whyOf } from "./journalrender.ts";
+import { namesForJudge } from "./seennames.ts";
 import { askedRow, GRANT_MS, renderHash, takeGrant, type Pending } from "./pendingstore.ts";
 import { OPEN_TOOL } from "../modules/files/module.ts";
 import { heldPath } from "../modules/send/shots.ts";
@@ -33,7 +33,7 @@ export type Approve = (
   description: string,
   call: { tool: string; input: Record<string, unknown> },
   signal: AbortSignal,
-  o?: { typedYes?: boolean; provenance?: Provenance; untrusted?: boolean; handoff?: { renderHash: string; provenance?: RunProvenance } }, // (the context the judge read, shared with the question: judgecontext.ts) `handoff`: the question does not hold the turn (handoff.ts); the hash is what the person is shown
+  o?: { typedYes?: boolean; provenance?: Provenance; handoff?: { renderHash: string; provenance?: RunProvenance } }, // (the context the judge read, shared with the question: judgecontext.ts) `handoff`: the question does not hold the turn (handoff.ts); the hash is what the person is shown
 ) => Promise<Decision>;
 
 // A conversation nobody can be asked in (not set up, a person who is gone).
@@ -129,15 +129,11 @@ export interface CallGuard {
 
 // What the approval judge is told about the run, set by code from how the run was started (never by the model): `provenance`: whose words or which fixed or derived
 // text started it (autojudge.ts RunProvenance; read at every call, since a warm process is built before the message that uses it arrives); `browseTask`: the task the
-// assistant wrote for its browser worker, shown next to the provenance the sub-run inherited; `untrusted`: the run reads raw mail or web pages from its first call (the
-// mail handler, the browse worker); `taint`: the session it continues has read some (chatsession.ts), which keeps the flag on in the turns after it. Either way the
-// flag also turns on once the run has read mail or a page. `conversation`: the conversation the run acts for (Conversation.key; the owner's by default): the anti-repeat
+// assistant wrote for its browser worker, shown next to the provenance the sub-run inherited. `conversation`: the conversation the run acts for (Conversation.key; the owner's by default): the anti-repeat
 // state below is kept per conversation.
 export interface JudgeSetup {
   provenance?: () => RunProvenance | undefined;
   browseTask?: string;
-  untrusted?: boolean;
-  taint?: Taint;
   conversation?: string;
   run?: string; // this run's id: the journal pairs a call's why with its success within the run only (agentrun.ts)
   triage?: { judged: (ids: readonly string[], outcome: string, reason?: string) => void }; // the look's decision log: what the code floor and the judge said about an archive of these mail ids, shown next to the look's own reason
@@ -184,12 +180,6 @@ const HELD_QUIET = `Not asked now: it is quiet hours, so the question to ${OWNER
 const ALREADY_ASKED = `${OWNER} was already asked about exactly this and has not answered yet. Do not ask again or wait; end your turn.`;
 
 export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string | undefined, judge: typeof judgeAction = judgeAction, guard?: CallGuard, tools?: ReadonlySet<string>, tenant = false, setup: JudgeSetup = {}): CanUseTool {
-  let untrusted = !!setup.untrusted;
-  const isUntrusted = () => untrusted || !!setup.taint?.read();
-  const markUntrusted = () => {
-    untrusted = true;
-    setup.taint?.mark();
-  };
   const conversation = setup.conversation ?? UNSCOPED_KEY;
   const source = auditSource(run); // (the audit label)
   const notesAtStart = memoryDir ? indexText(memoryDir) : ""; // the judge reads the notes as they were when the run began: a rule a mail-steered run saves mid-run never counts for its own calls
@@ -249,7 +239,6 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
       return typeof r === "string" ? { deny: r } : { input: r };
     };
     if (verdict === "allow") {
-      if (readsUntrusted(tool, undefined, conversation)) markUntrusted();
       // Reads log tool + decision only (a public lookup adds its inputs). Writes also log the ids they touch (ids, never
       // content), so "what did it archive?" can always be answered from the audit log.
       const reads = isReadTool(tool);
@@ -291,7 +280,6 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
       else if (granted) {
         log(tool, "granted-run", source, { grant: granted.id, ...idsOf(input) }, journalable(tool, input) ? { call: { input }, why: whyOf({ conv: conversation, step: "approved", input, granted: granted.question }) } : undefined);
         if (onceOnly) remember(memo);
-        if (readsUntrusted(tool, undefined, conversation)) markUntrusted();
         return { behavior: "allow", updatedInput: granted.input };
       }
       // An open question about exactly this call holds a repeat back only while nobody has written since it was asked. A person's turn after that (in a group: the turn of the member whose words
@@ -304,7 +292,6 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
         return { behavior: "deny", message: ALREADY_ASKED };
       }
       reopened = open;
-      if (open?.untrusted) markUntrusted(); // (the asking run had read mail or pages: the call is still theirs, whatever this session has read)
     }
     let description = rendered.description;
     const view: MailView | undefined = rendered.view;
@@ -322,19 +309,20 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     // The same for every call in every place: the floor (a guard step, or isJudgeable), then the judge, told by code whose words or which standing task led
     // here. With nothing on record there is nothing to judge the action against and the owner is asked.
     const provenance = provenanceFor(setup.provenance?.(), source, setup.browseTask, agentID ? setup.expertBriefs?.() : undefined);
-    // A fact for the judge, not a floor: a send, or an event's guests, reaching someone the person's words, contacts and accounts do not account for, in a run that has read
-    // untrusted mail or pages. The judge weighs it with the person's standing rules in the notes; it fails toward asking.
-    const reached = view && MAIL_OUT.has(entryFor(tool)?.view ?? "") ? view : entryFor(tool)?.action === "calendar-write" ? { action: "send" as const, to: peopleIn(input), cc: [], bcc: [] } : undefined;
-    const own = reached && isUntrusted() ? await mailToolsOf(tool)?.ownAddresses?.(conversation).catch(() => []) : undefined; // the person's own mail accounts as the provider reports them; unconfirmed: none
+    // A fact for the judge, not a floor: a send, or an event's guests, reaching someone the person's words, contacts and accounts do not account for, whatever the run
+    // read. The judge weighs it with the person's standing rules in the notes; it fails toward asking.
+    const guests = entryFor(tool)?.action === "calendar-write" ? peopleIn(input) : [];
+    const reached = view && MAIL_OUT.has(entryFor(tool)?.view ?? "") ? view : guests.length ? { action: "send" as const, to: guests, cc: [], bcc: [] } : undefined;
+    const own = reached ? await mailToolsOf(tool)?.ownAddresses?.(conversation).catch(() => []) : undefined; // the person's own mail accounts as the provider reports them; unconfirmed: none
     // The judge reads the conversation's own chat as it is when it judges (recentchat.ts). The person's words for the recipient check: the message that started the turn, nothing else; every other
     // address is listed with the chat's fact about it. With a person's request on record but no line of a person in the log there is nothing to read it against: ask.
     const judgeOnce = async () => {
       const chat = readChat(conversation);
       const words = provenance?.kind === "owner" || provenance?.kind === "member" ? provenance.message : "";
-      const outside = reached && isUntrusted() ? recipientsOutside(reached, input, words, knownAtStart, own ?? []) : [];
+      const outside = reached ? recipientsOutside(reached, input, words, knownAtStart, own ?? []) : [];
       if (outside.length) log(tool, "judge-fact", source, { reason: "recipients-outside", recipients: outside.length });
       const blind = (provenance?.kind === "owner" || provenance?.kind === "member") && !chat.people;
-      const v: Verdict = blind ? { decision: "ask", reason: "no message of the person is in the log" } : await judge({ description, provenance: provenance!, untrustedInput: isUntrusted(), approved: g?.carried, notes: notesAtStart || undefined, ...(provenance?.kind === "derived" && provenance.by === "assistant" ? {} : { chat: chat.text }), ...(reached && isUntrusted() ? { outside: outside.map((a) => `${a}: ${chat.showed(a)}`) } : {}) });
+      const v: Verdict = blind ? { decision: "ask", reason: "no message of the person is in the log" } : await judge({ description, provenance: provenance!, approved: g?.carried, notes: notesAtStart || undefined, ...(provenance?.kind === "derived" && provenance.by === "assistant" ? {} : { chat: chat.text }), ...(reached ? { outside: outside.map((a) => `${a}: ${chat.showed(a)}`), names: namesForJudge(conversation, outside) } : {}) });
       return { v, mark: chat.mark };
     };
     if (settings.autoApprove !== "off" && provenance && !g?.payment && (g?.kind !== "ask" || g.judge === true) && (g?.judge === true || isJudgeable(tool, input, view))) {
@@ -373,7 +361,6 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
            !journalable(tool, input) ? undefined : { call: { input, ...(g?.input ? { final: g.input } : {}) }, why: whyOf({ conv: conversation, step: "auto-approved", notes: setup.notesSeen?.(), input, provenance, judge: judged.reason }) }); // silent on purpose: logged, never announced (npm run report shows them)
         if (g?.carried) log(tool, "covered-by-approval", source, { approval: g.carried.id, approvedAt: new Date(g.carried.at).toISOString(), host: g.carried.host, approvedStep: g.carried.step, approvedControl: g.carried.label });
         if (onceOnly) remember(memo);
-        if (readsUntrusted(tool, undefined, conversation)) markUntrusted();
         return { behavior: "allow", updatedInput: g?.input ?? input };
       }
     }
@@ -384,7 +371,7 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     }
     setup.triage?.judged(archivedBy(tool, input) ?? [], "asked", judged?.reason ?? "needs a yes");
     log(tool, "ask-sent", source); // logged before the wait, so a stuck approval is visible
-    const d = await approve(description, { tool, input: g?.redacted ?? input }, signal, { ...(g?.payment ? { typedYes: true } : {}), ...(g ? {} : { handoff: { renderHash: shownHash, provenance: setup.provenance?.() } }), provenance, untrusted: isUntrusted() });
+    const d = await approve(description, { tool, input: g?.redacted ?? input }, signal, { ...(g?.payment ? { typedYes: true } : {}), ...(g ? {} : { handoff: { renderHash: shownHash, provenance: setup.provenance?.() } }), provenance });
     if (d.held) {
       log(tool, "ask-held", source); // quiet hours: the wish waits as a held post for the next look (approvers.ts)
       return { behavior: "deny", message: HELD_QUIET };
@@ -414,7 +401,6 @@ export function makeCanUseTool(approve: Approve, run: RunKind, memoryDir: string
     if (d.approved) clearDeclined(conversation, tool, input, Date.now(), g?.description);
     else if (!d.feedback && !d.expired && !signal.aborted && !g?.payment) noteDeclined(conversation, tool, input, Date.now(), g?.description); // a no (not silence, not a reply, not an aborted turn)
     if (d.approved && onceOnly) remember(memo);
-    if (d.approved && readsUntrusted(tool, undefined, conversation)) markUntrusted();
     if (d.approved && d.question) g?.approved?.(d.question);
     if (d.approved && g?.payment && g.resolve) {
       const f = await final(); // the card is opened only now, after the owner's typed yes

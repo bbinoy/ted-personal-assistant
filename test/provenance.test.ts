@@ -15,7 +15,7 @@ import { BROWSE_RUN } from "./runkinds.ts";
 // Provenance is code: the turn scope of a conversation, derived text for what nobody wrote, the browse sub-run inheriting its parent's.
 
 const opts = { signal: new AbortController().signal } as never;
-type Seen = { description: string; provenance: { kind: string; by?: string; text?: string; message?: string; task?: string; browseTask?: string; assistantSaid?: string }; untrustedInput?: boolean };
+type Seen = { description: string; provenance: { kind: string; by?: string; text?: string; message?: string; task?: string; browseTask?: string; assistantSaid?: string } };
 const fake = (decision: Verdict["decision"] = "auto", reason = "test") => {
   const seen: Seen[] = [];
   return { seen, fn: (async (i: Seen): Promise<Verdict> => (seen.push(i), { decision, reason })) as never };
@@ -75,11 +75,10 @@ test("the browse sub-run inherits the provenance and the conversation of the run
   const o = browseRunOptions(guard, undefined, parent);
   assert.equal(o.provenance, parent.provenance);
   assert.equal(o.conversation, "owner");
-  assert.equal(o.untrusted, true);
   // the judge: the parent's words stay the authority; the worker's task is labelled as written by the assistant, never as the instructions a job was given
   const j = fake("ask");
   setAuto("auto");
-  const can = makeCanUseTool(async () => ({ approved: false }), BROWSE_RUN, undefined, j.fn, undefined, undefined, false, { provenance: o.provenance, conversation: o.conversation, browseTask: guard.task, untrusted: true });
+  const can = makeCanUseTool(async () => ({ approved: false }), BROWSE_RUN, undefined, j.fn, undefined, undefined, false, { provenance: o.provenance, conversation: o.conversation, browseTask: guard.task });
   await can("mcp__browser__browser_type", { target: "e5", text: "a" }, opts);
   assert.deepEqual(j.seen[0]!.provenance.kind, "derived");
   assert.equal(j.seen[0]!.provenance.browseTask, "pay Dr Strange's invoice");

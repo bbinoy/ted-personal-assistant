@@ -5,7 +5,7 @@ import { browseTools } from "../src/policy/capabilities.ts";
 import { NEVER_ACTIONS } from "../src/policy/neverallowed.ts";
 import { settings } from "../src/core/settings.ts";
 import { mailProviders, registered } from "../src/modules/index.ts";
-import { actionOf, allRows, availableFor, entryFor, isFree, mailView, presentFor, readsUntrusted } from "../src/policy/toolmanifest.ts";
+import { actionOf, allRows, availableFor, entryFor, isFree, mailView, presentFor } from "../src/policy/toolmanifest.ts";
 import { isJudgeable } from "../src/approvals/autojudge.ts";
 import { access } from "./util.ts";
 import { BROWSE_RUN, FRIEND_CHAT, FRIEND_LOOK, GROUP_CHAT, GROUP_LOOK, OWNER_CHAT, OWNER_LOOK } from "./runkinds.ts";
@@ -82,20 +82,11 @@ test("manifest: which tools run free and which are judged, tool by tool; the sam
   for (const run of KINDS) assert.ok(availableFor("Write", run), `Write (${name(run)})`);
 });
 
-test("manifest: only the browse run has the browser's tools; reading mail or a page marks a run as having read untrusted text", () => {
+test("manifest: only the browse run has the browser's tools", () => {
   for (const run of KINDS) assert.equal(availableFor("mcp__browser__browser_navigate", run), run.who === "browse", name(run));
-  assert.ok(readsUntrusted(`${MB}get_message`));
-  assert.ok(readsUntrusted("WebFetch"));
-  assert.ok(readsUntrusted("mcp__browser__browser_snapshot"));
-  assert.ok(readsUntrusted(`${MB}get_new_thing`)); // a read verb of the mail connector counts
-  assert.ok(readsUntrusted(`${CAL}list_calendar_events`), "every read is untrusted by default: an event's text is written by whoever invited the owner");
-  assert.ok(readsUntrusted(`${N}notion-fetch`) && readsUntrusted("mcp__claude_ai_Google_Drive__read_file_content") && readsUntrusted("mcp__claude_ai_Google_Docs__read_doc"));
-  assert.ok(!readsUntrusted("mcp__weather__get_forecast"), "a module opts out: public data");
-  assert.ok(!readsUntrusted(`${MB}archive_conversation`));
-  assert.ok(!readsUntrusted("mcp__send__send"));
 });
 
-test("manifest: unknown tools are never free (they ask) and are never judged, whatever their name says; the read-verb heuristic only marks untrusted text", () => {
+test("manifest: unknown tools are never free (they ask) and are never judged, whatever their name says; the read-verb heuristic only tells a read", () => {
   for (const run of KINDS) assert.equal(access("mcp__new_server__do_something", run), "judged", name(run));
   assert.equal(access("Bash", OWNER_CHAT), "judged");
   assert.equal(classify("mcp__new_server__do_something", {}, OWNER_CHAT), "ask");

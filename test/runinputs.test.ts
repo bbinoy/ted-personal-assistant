@@ -63,7 +63,7 @@ const REQUIRED = ["block:clock=1", "block:message=1", "expert-brief:clock=1", "s
 // ---- the kinds ------------------------------------------------------------------------------------------------------------------------------------------------
 const rec = T.addTenant({ aci: "00000000-0000-4000-8000-0000000000cc", name: "Bea" })!;
 const payer = { kind: "instance" as const, id: rec.id, apiKey: KEY, ledger: T.tenantContext(rec).ledger };
-const FACTS = { blocks: ["HELD-MARK a post held for this routine"], status: ["STATUS-MARK information"], untrusted: false, done: () => {} };
+const FACTS = { blocks: ["HELD-MARK a post held for this routine"], status: ["STATUS-MARK information"], done: () => {} };
 turnFactsFrom(() => FACTS as never);
 const noop = async () => ({ approved: false });
 

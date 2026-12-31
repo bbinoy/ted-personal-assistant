@@ -311,27 +311,26 @@ const G = GOOGLE_PREFIX;
 function rig(ctx: ReturnType<typeof T.tenantContext>, verdict: "auto" | "ask" = "ask") {
   rememberNames(`tenant:${ctx.id}`, JSON.stringify([{ id: "e1", title: "Dentist" }, { id: "e2", title: "Lunch" }, { id: "p1", title: "Notes" }, { id: "p2", title: "Plan" }])); // (the run has read them: a delete of an unseen object is first sent back to look it up)
   const asked: string[] = [];
-  const judged: { description: string; untrustedInput?: boolean }[] = [];
+  const judged: { description: string }[] = [];
   const approve = async (description: string) => (asked.push(description), { approved: true });
-  const judge = (async (i: { description: string; untrustedInput?: boolean }) => (judged.push(i), { decision: verdict, reason: "t" })) as never;
+  const judge = (async (i: { description: string }) => (judged.push(i), { decision: verdict, reason: "t" })) as never;
   const can = makeCanUseTool(approve as never, FRIEND_CHAT, ctx.notesDir, judge, undefined, tenantTools(ctx), true, { provenance: scopeOf(`tenant:${ctx.id}`).read, conversation: `tenant:${ctx.id}` });
   return { asked, judged, run: (tool: string, input: Record<string, unknown>) => can(G + tool, input, opts) as Promise<Out> };
 }
 
 test("google: reads run free; a send, a draft and a label go to the judge and, unless it passes them, to HER chat; the floor refuses what no verdict may allow", async () => {
   const ctx = friend(["google", "mail", "calendar"]);
-  said(`tenant:${ctx.id}`, "write to Carl (carl@example.org) that Thursday works"); // (the address is hers: in a run that has read mail a send to an address nobody wrote always asks, autojudge.ts recipientsOutside)
+  said(`tenant:${ctx.id}`, "write to Carl (carl@example.org) that Thursday works"); // (the address is hers)
   // reads
   let r = rig(ctx);
   assert.equal((await r.run("search_gmail_messages", { query: "in:inbox" })).behavior, "allow");
   assert.equal(r.judged.length, 0, "a read is not judged");
-  // a send: asked, with the recipients shown, in her chat (the approver is hers); the judge is told the run has read mail
+  // a send: asked, with the recipients shown, in her chat (the approver is hers)
   assert.equal((await r.run("get_gmail_message_content", { message_id: "a1" })).behavior, "allow");
   assert.equal((await r.run("send_gmail_message", { to: "carl@example.org", subject: "Re: Lunch?", body: "Thursday works", thread_id: "t1" })).behavior, "allow");
   assert.equal(r.asked.length, 1);
   assert.match(r.asked[0]!, /Send reply now|Send email now/);
   assert.match(r.asked[0]!, /carl@example\.org/);
-  assert.equal(r.judged.at(-1)!.untrustedInput, true, "after reading mail the arguments may be steered");
   // a draft is judged (auto passes it, nobody is asked)
   r = rig(ctx, "auto");
   assert.equal((await r.run("draft_gmail_message", { to: "carl@example.org", subject: "x", body: "y" })).behavior, "allow");

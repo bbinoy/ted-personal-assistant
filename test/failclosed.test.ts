@@ -13,7 +13,7 @@ const MB = "mcp__mailbird__";
 const CAL = "mcp__mailbird__create_calendar_event";
 const opts = { signal: new AbortController().signal } as never;
 type Out = { behavior: string; message?: string };
-type Seen = { description: string; provenance: { kind: string; by?: string; text?: string; message?: string; task?: string; browseTask?: string; assistantSaid?: string }; untrustedInput?: boolean };
+type Seen = { description: string; provenance: { kind: string; by?: string; text?: string; message?: string; task?: string; browseTask?: string; assistantSaid?: string } };
 const fake = (decision: Verdict["decision"] = "auto", reason = "test") => {
   const seen: Seen[] = [];
   return { seen, fn: (async (i: Seen): Promise<Verdict> => (seen.push(i), { decision, reason })) as never };

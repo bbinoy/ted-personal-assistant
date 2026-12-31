@@ -17,7 +17,7 @@ const { searchContacts } = await import("../src/modules/google/googlemcp.ts");
 const { classify } = await import("../src/policy/policy.ts");
 const { toolsFor, groupCapabilities } = await import("../src/policy/capabilities.ts");
 const { CAPABILITIES, FRIEND_CAPABILITIES } = await import("../src/tenants/tenants.ts");
-const { readsUntrusted, isFree } = await import("../src/policy/toolmanifest.ts");
+const { isFree } = await import("../src/policy/toolmanifest.ts");
 const { recipientsOutside } = await import("../src/approvals/autojudge.ts");
 const { loadSettings } = await import("../src/core/settings.ts");
 const { hiddenTools } = await import("../src/policy/policy.ts");
@@ -154,14 +154,13 @@ test("people: a friend's contacts are searched through HER session, with HER add
   await assert.rejects(searchContacts("t-mara", "sam", failing as never), /connect Google again to allow contacts/);
 });
 
-test("people: the tool is in a group's and a friend's set and the owner's; read-only, free, and what it reads is untrusted text", () => {
+test("people: the tool is in a group's and a friend's set and the owner's; read-only and free", () => {
   const T = "mcp__people__find_person";
   assert.ok(toolsFor(groupCapabilities()).has(T));
   assert.ok(toolsFor(new Set(FRIEND_CAPABILITIES), FRIEND_CHAT).has(T));
   assert.ok(toolsFor(new Set(CAPABILITIES)).has(T));
   assert.equal(classify(T, { name: "sam" }, OWNER_CHAT), "allow");
   assert.equal(classify(T, { name: "sam" }, FRIEND_CHAT), "allow");
-  assert.equal(readsUntrusted(T), true, "contact data is third-party text: a run that read it is a tainted run");
   assert.equal(isFree(T), true);
 });
 

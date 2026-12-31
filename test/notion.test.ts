@@ -517,14 +517,14 @@ type Out = { behavior: string; message?: string };
 function rig(ctx: ReturnType<typeof T.tenantContext>, verdict: "auto" | "ask" = "ask") {
   rememberNames(`tenant:${ctx.id}`, JSON.stringify([{ id: "e1", title: "Dentist" }, { id: "e2", title: "Lunch" }, { id: "p1", title: "Notes" }, { id: "p2", title: "Plan" }])); // (the run has read them: a delete of an unseen object is first sent back to look it up)
   const asked: string[] = [];
-  const judged: { description: string; untrustedInput?: boolean }[] = [];
+  const judged: { description: string }[] = [];
   const approve = async (description: string) => (asked.push(description), { approved: true });
-  const judge = (async (i: { description: string; untrustedInput?: boolean }) => (judged.push(i), { decision: verdict, reason: "t" })) as never;
+  const judge = (async (i: { description: string }) => (judged.push(i), { decision: verdict, reason: "t" })) as never;
   const can = makeCanUseTool(approve as never, FRIEND_CHAT, ctx.notesDir, judge, undefined, tenantTools(ctx), true, { provenance: scopeOf(`tenant:${ctx.id}`).read, conversation: `tenant:${ctx.id}` });
   return { asked, judged, run: (tool: string, input: Record<string, unknown>) => can(P + tool, input, opts) as Promise<Out> };
 }
 
-test("notion: reads run free and are shown to the judge as outside text; a page write goes to the judge and, unless it passes, to HER chat; a move, a trashing and anything unlisted are never judged or never offered", async () => {
+test("notion: reads run free; a page write goes to the judge and, unless it passes, to HER chat; a move, a trashing and anything unlisted are never judged or never offered", async () => {
   const ctx = ctxOf(mara);
   said(`tenant:${ctx.id}`, "add a page for the trip to my Notion");
   let r = rig(ctx);
@@ -534,7 +534,6 @@ test("notion: reads run free and are shown to the judge as outside text; a page 
   assert.equal((await r.run("notion-create-pages", { pages: [{ title: "Trip" }] })).behavior, "allow");
   assert.equal(r.asked.length, 1, "asked in her chat");
   assert.match(r.asked[0]!, /Create Notion page/);
-  assert.equal(r.judged.at(-1)!.untrustedInput, true, "after reading pages the arguments may be steered");
   r = rig(ctx, "auto");
   assert.equal((await r.run("notion-update-page", { page_id: "p1", command: "replace_content", new_str: "x" })).behavior, "allow");
   assert.equal(r.judged.length, 1);

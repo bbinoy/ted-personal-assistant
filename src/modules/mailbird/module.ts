@@ -106,7 +106,6 @@ export const mailbirdModule: ToolModule = {
     [`${MB}remove_conversation_from_folder`]: { icon: "📁", title: "Take email out of folder", labels: { conversationId: "Email", folderId: "Folder" } },
     [`${MB}send_message_now`]: { icon: "✉️", title: "Send email now" }, [`${MB}forward_conversation`]: { icon: "✉️", title: "Forward email" },
   },
-  untrustedPrefix: MB, // (mail is written by third parties: every read is untrusted by default)
   floor: {
     perRun: archiveGate, // at most ARCHIVE_MAX_PER_RUN archives per run (archivecap.ts)
     judgeVeto: { send: (_input, view) => !!view && view.to.length > 0 }, // a mail nobody can be named for is not judged

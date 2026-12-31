@@ -136,7 +136,6 @@ export interface Facts {
   status: string[]; // information that is not claimed: own posts, what was added to the list, failing looks (a chat session is told only when these change)
   routines: string; // a look: the routines section of its instruction (what to delegate or do now); a chat turn: "" (it only sees their status)
   handedUnsent: boolean; // the blocks hold words a look wrote and never sent (a look handed them passes none on)
-  untrusted: boolean; // a block carries a mail's words (a task made from mail): acting on it is judged like acting on the mail
   onDelegate(agent: string): void; // the run handed a task to its expert
   onTool(tool: string, input: unknown, response?: unknown): void; // a tool of the run succeeded
   done(end: End): void; // settle what the run was handed, once, and release it
@@ -162,7 +161,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
   const welcome = looker.own ? takeWelcome() : ""; // (once ever, on the owner's first run, whichever it is)
   const handed = looker.tasks ? waitingReminders(conv).filter((w) => grab(`rem:${w.item.id}|${w.key}`)) : [];
   const prepping = looker.meetings ? waitingMeetings(conv).filter((m) => grab(`prep:${m.eventId}|${m.startMs}`)) : [];
-  const tasks = looker.tasks ? tasksFacts(conv.key, t, zone) : { text: "", fromMail: false };
+  const tasks = looker.tasks ? tasksFacts(conv.key, t, zone) : "";
   const dueFacts = looker.tasks ? reminderFacts(handed, attended ? [] : activeItems(conv.key), { now: t, zone, group: conv.kind === "group" }) : "";
   const skill = `${PLUGIN}:meeting-prep`;
   const prepFacts = meetingFacts(prepping, { now: t, zone, skill: looker.skills.includes(skill) ? skill : undefined });
@@ -189,14 +188,13 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
   const lapsed = lapsedFact(conv.convId, lapsedNow, t);
   if (lapsed) grab("lapsed");
   const blocks = [heldBlock(held.held, now, zone), welcome, dueFacts, prepFacts].filter(Boolean);
-  const status = [heldFilesBlock(conv.key, zone), looker.mail ? inboxBlock(conv.convId, t) : "", looker.mail ? mailSlot()?.folders?.() ?? "" : "", ownPostsBlock(withoutDeleted(ledgerEntries(conv.logFile)), now, zone), tasks.text && fence("task_list_facts", tasks.text), settings.tasksPageUrl && capabilitiesOf(conv).has("login") ? `Your owner's task page (tasks grouped like /tasks, with tick-off): ${settings.tasksPageUrl}` : "", routineStatus(conv.convId, ownRoutines.filter((r) => r.name !== routines?.due?.routine.name), now, zone), broken.length ? `Routine notes that will never run, fix their when: line (front matter, a repeat rule like "every weekday at 18:30"): ${broken.map(brokenText).join("; ")}.` : "", failingLooksFact(conv), looker.own ? loginExpiryFact(now, zone, FIXES.login.fix) : "", lapsed].filter(Boolean);
+  const status = [heldFilesBlock(conv.key, zone), looker.mail ? inboxBlock(conv.convId, t) : "", looker.mail ? mailSlot()?.folders?.() ?? "" : "", ownPostsBlock(withoutDeleted(ledgerEntries(conv.logFile)), now, zone), tasks && fence("task_list_facts", tasks), settings.tasksPageUrl && capabilitiesOf(conv).has("login") ? `Your owner's task page (tasks grouped like /tasks, with tick-off): ${settings.tasksPageUrl}` : "", routineStatus(conv.convId, ownRoutines.filter((r) => r.name !== routines?.due?.routine.name), now, zone), broken.length ? `Routine notes that will never run, fix their when: line (front matter, a repeat rule like "every weekday at 18:30"): ${broken.map(brokenText).join("; ")}.` : "", failingLooksFact(conv), looker.own ? loginExpiryFact(now, zone, FIXES.login.fix) : "", lapsed].filter(Boolean);
   let settled = false;
   return {
     blocks,
     status,
     routines: routines?.text ?? "",
     handedUnsent: held.held.some(isUnsent),
-    untrusted: tasks.fromMail || held.held.some(isUnsent), // (words a look wrote and did not send may come from a mail it read: acting on them is judged like acting on the mail)
     onDelegate: () => {
       if (routines?.due) start(routines.due.routine.name); // (any expert: the general one, or a heavy skill's)
     },
