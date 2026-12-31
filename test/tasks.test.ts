@@ -390,10 +390,10 @@ test("tasks: /tasks in the owner's chat and a friend's own chat, phone-sized, gr
   assert.equal(
     tasksText(k, NOW, ZONE),
     [
-      "Tasks: 9 open, 1 overdue",
+      "Tasks: 9 open",
       "",
       "Today (2)",
-      "\u2022 Overdue thing \u00b7 Tue 20 Oct \u00b7 overdue",
+      "\u2022 Overdue thing \u00b7 today",
       "\u2022 Send invoice \u00b7 15:00",
       "",
       "This week (3): Water plants, Dentist, Contract back",

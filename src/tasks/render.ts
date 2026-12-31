@@ -5,12 +5,12 @@ import { addDays, dueLabel, localOf, parseLocal, showInstant, showLocal, todayIn
 
 const KIND_TAG = { task: "", i_owe: "I owe", owed_to_me: "waiting on" } as const;
 
-/** "Fri 24 Oct 14:30" for a due; on the day itself just the time ("14:30") or "today". */
+/** "Fri 24 Oct 14:30" for a due. `short`, for the person: on the day itself just the time ("14:30") or "today", and an earlier day is today too. */
 function dueText(it: Item, now: number, zone: string, short = false): string {
   const p = it.due ? parseLocal(it.due) : undefined;
   if (!p) return "";
   const today = todayIn(now, zone);
-  if (short && p.date === today) return p.time ?? "today";
+  if (short && p.date <= today) return (p.date === today && p.time) || "today";
   return showLocal(it.due!, today);
 }
 
@@ -59,17 +59,15 @@ export const BUCKETS: readonly Bucket[] = [FOCUS, "Today", "This week", "Later",
 
 function bucketOf(it: Item, now: number, zone: string): Bucket {
   const c = dueClass(it, now, zone);
-  if (c === "overdue" || c === "today") return "Today"; // (overdue rows come first inside it)
+  if (c === "overdue" || c === "today") return "Today"; // (nothing can be done in the past: a task from an earlier day is one of today's)
   if (c === "none") return "No date";
   return parseLocal(it.due)!.date <= addDays(todayIn(now, zone), WEEK) ? "This week" : "Later";
 }
 
-/** THE grouping of open items, shared by the task page and /tasks: Focus today (the pinned items, in the order given, i.e. time order; in no other group), Today (overdue first, then due today), This week (up to 7 days on), Later, No date. */
+/** THE grouping of open items, shared by the task page and /tasks: Focus today (the pinned items, in the order given, i.e. time order; in no other group), Today (due today or on an earlier day, the oldest first), This week (up to 7 days on), Later, No date. */
 export function groupOpen(open: readonly Item[], now: number, zone: string): Record<Bucket, Item[]> {
-  const late = (i: Item): boolean => dueClass(i, now, zone) === "overdue";
   const out: Record<Bucket, Item[]> = { [FOCUS]: [], Today: [], "This week": [], Later: [], "No date": [] };
   for (const i of open) out[isFocus(i) ? FOCUS : bucketOf(i, now, zone)].push(i);
-  out.Today = [...out.Today.filter(late), ...out.Today.filter((i) => !late(i))];
   return out;
 }
 
@@ -88,20 +86,19 @@ export function subGroups(bucket: Bucket, items: readonly Item[], now: number, z
   return out;
 }
 
-// A line of the phone list: "- Call Sam . Fri 24 Oct . Sam . overdue" (no number: people name an item by what it is; the number is the tools').
+// A line of the phone list: "- Call Sam . Fri 24 Oct . Sam" (no number: people name an item by what it is; the number is the tools').
 function bullet(it: Item, now: number, zone: string): string {
   const bits = [it.title];
   const due = dueText(it, now, zone, true);
   if (due) bits.push(due);
   if (it.person && it.kind !== "task") bits.push(`${KIND_TAG[it.kind]} ${it.person}`);
-  if (dueClass(it, now, zone) === "overdue") bits.push("overdue");
   if (it.urgent) bits.push("urgent");
   return `• ${bits.join(" · ")}${it.repeat ? " ↻" : ""}`;
 }
 
 const cut = (t: string): string => (t.length > PEEK_CHARS ? `${t.slice(0, PEEK_CHARS - 1).trimEnd()}…` : t);
 
-/** "/tasks": the same buckets as the task page. Today in full (overdue first, marked), the others one line each with a count and the first few titles. `link`: the task page's address, owner only. */
+/** "/tasks": the same buckets as the task page. Today in full, the others one line each with a count and the first few titles. `link`: the task page's address, owner only. */
 export function tasksText(key: string, now: number, zone: string, o: { link?: string } = {}): string {
   const open = listItems(key, { status: "open", limit: 200 }, now, zone);
   const c = counts(key, now, zone);
@@ -116,7 +113,7 @@ export function tasksText(key: string, now: number, zone: string, o: { link?: st
   };
   const rest = (["This week", "Later", "No date"] as const).flatMap(peek);
   return [
-    `Tasks: ${open.length} open${c.overdue ? `, ${c.overdue} overdue` : ""}`,
+    `Tasks: ${open.length} open`,
     ...([FOCUS, "Today"] as const).flatMap((b) => (g[b].length ? ["", `${b} (${g[b].length})`, ...g[b].slice(0, SECTION_MAX).map((i) => bullet(i, now, zone)), ...(g[b].length > SECTION_MAX ? [`… and ${g[b].length - SECTION_MAX} more`] : [])] : [])),
     ...(rest.length ? ["", ...rest] : []),
     ...(c.snoozed ? ["", `${c.snoozed} snoozed.`] : []),
