@@ -71,20 +71,20 @@ test("state: the JSON shape, due cards first (most overdue first), then the rest
   const DAY = 86_400_000;
   S.addCards(c, [{ front: "a", back: "A", topic: "Letters" }, { front: "b", back: "B", topic: "Letters" }, { front: "c", back: "C" }, { front: "d", back: "D" }], NOON - 20 * DAY);
   const [a, b, cc] = S.listCards(c);
-  S.reviewCard(c, a!.id, "", true, "chat", NOON - 10 * DAY, "UTC"); // box 1, due 9 days ago
-  S.reviewCard(c, b!.id, "", true, "chat", NOON - 3 * DAY, "UTC"); // box 1, due 2 days ago
-  S.reviewCard(c, cc!.id, "", true, "chat", NOON, "UTC"); // box 1, due tomorrow
+  S.reviewCard(c, a!.id, "", true, "chat", NOON - 10 * DAY, "UTC"); // due 8 days ago
+  S.reviewCard(c, b!.id, "", true, "chat", NOON - 3 * DAY, "UTC"); // due yesterday
+  S.reviewCard(c, cc!.id, "", true, "chat", NOON, "UTC"); // due in 2 days
   const s = await serve();
   try {
     const r = await fetch(`${s.base}/learn/${token}/state`);
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-type")!, /^application\/json/);
     const j = await r.json();
-    assert.deepEqual(Object.keys(j).sort(), ["cards", "intervals", "learner", "learners", "name", "pick", "stats", "today", "topics"]);
+    assert.deepEqual(Object.keys(j).sort(), ["cards", "learner", "learners", "name", "pick", "stats", "today", "topics"]);
     assert.deepEqual([j.learners, j.learner, j.pick], [[], null, false], "a private chat: no picker");
     assert.match(j.today, /^2026-05-1[23]$/);
     assert.deepEqual(j.cards.map((x: { front: string }) => x.front), ["a", "b", "d", "c"], "overdue first, then new, then not yet due");
-    assert.deepEqual(Object.keys(j.cards[0]).sort(), ["back", "box", "due", "front", "id", "isDue", "shared", "topic"]);
+    assert.deepEqual(Object.keys(j.cards[0]).sort(), ["back", "due", "front", "id", "isDue", "last", "memory", "shared", "topic"]);
     assert.deepEqual(j.cards.map((x: { isDue: boolean }) => x.isDue), [true, true, true, false]);
     assert.equal(j.cards[0].shared, true);
     assert.deepEqual(Object.keys(j.stats).sort(), ["dayStreak", "rightStreak", "today", "total", "wellKnown"]);
@@ -160,7 +160,7 @@ test("review: a group's person is named, a new name is created, an unknown one i
   }
 });
 
-test("review: updates box, due and stats, is recorded as web, and refuses another learner's card", async () => {
+test("review: updates the memory, due and stats, is recorded as web, and refuses another learner's card", async () => {
   const c = fresh();
   S.addCards(c, [{ front: "shared", back: "S" }, { front: "mine", back: "M", learner: "Robin" }, { front: "theirs", back: "T", learner: "Sam" }], NOON);
   const token = S.cardLink(c);
@@ -171,10 +171,10 @@ test("review: updates box, due and stats, is recorded as web, and refuses anothe
     const r = await post(url, JSON.stringify({ learner: "Robin", card: shared!.id, right: true }));
     assert.equal(r.status, 200);
     const j = await r.json();
-    assert.deepEqual([j.card.id, j.card.box, j.card.isDue, j.card.due], [shared!.id, 1, false, "2026-05-13"]);
+    assert.deepEqual([j.card.id, Math.round(j.card.memory.s), j.card.last, j.card.isDue, j.card.due], [shared!.id, 2, "2026-05-12", false, "2026-05-14"]);
     assert.deepEqual([j.stats.today, j.stats.rightStreak, j.stats.total], [1, 1, 2]);
     const wrong = await (await post(url, JSON.stringify({ learner: "Robin", card: shared!.id, right: false }))).json();
-    assert.equal(wrong.card.box, 1);
+    assert.ok(wrong.card.memory.s < 1);
     assert.equal(wrong.stats.rightStreak, 0);
     const rows = convDb(c).all<{ learner: string; source: string; correct: number }>("SELECT learner, source, correct FROM card_reviews ORDER BY id").map((r) => ({ ...r }));
     assert.deepEqual(rows, [{ learner: "Robin", source: "web", correct: 1 }, { learner: "Robin", source: "web", correct: 0 }]);
@@ -348,12 +348,12 @@ test("review: an answer given while Ted was away counts for its own day, once, a
     const url = `${s.base}/learn/${S.cardLink(c)}/review`;
     const send = async (card: number, right: boolean, at: number) => (await post(url, JSON.stringify({ learner: null, card, right, at }))).json();
     let j = await send(q!.id, true, NOON - DAY);
-    assert.deepEqual([j.card.box, j.card.due, j.stats.today, j.stats.dayStreak], [1, "2026-05-12", 0, 1], "yesterday's answer: due from yesterday, not one of today's");
+    assert.deepEqual([j.card.last, j.card.due, j.stats.today, j.stats.dayStreak], ["2026-05-11", "2026-05-13", 0, 1], "yesterday's answer: due from yesterday, not one of today's");
     j = await send(q!.id, true, NOON - DAY);
-    assert.deepEqual([j.card.box, convDb(c).num("SELECT COUNT(*) FROM card_reviews")], [1, 1], "sent again (the reply was lost): recorded once");
+    assert.deepEqual([j.card.due, convDb(c).num("SELECT COUNT(*) FROM card_reviews")], ["2026-05-13", 1], "sent again (the reply was lost): recorded once");
     S.reviewCard(c, r!.id, "", true, "chat", NOON - DAY, "UTC");
     j = await send(r!.id, false, NOON - 2 * DAY);
-    assert.deepEqual([j.card.box, j.card.due, j.stats.rightStreak], [1, "2026-05-12", 2], "answered in chat since: the late one is logged, the newer one stands");
+    assert.deepEqual([j.card.last, j.card.due, j.stats.rightStreak], ["2026-05-11", "2026-05-13", 2], "answered in chat since: the late one is logged, the newer one stands");
     await send(r!.id, true, NOON + DAY);
     assert.equal(convDb(c).num("SELECT MAX(at) FROM card_reviews"), NOON, "a clock that is ahead: now at the latest");
   } finally {

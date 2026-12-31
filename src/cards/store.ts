@@ -7,11 +7,11 @@ import type { Db } from "../core/db.ts";
 import { instanceDb } from "../core/instancedb.ts";
 import { clean, oneLine } from "../core/sanitize.ts";
 import { settings } from "../core/settings.ts";
-import { localOf, todayIn, addDays } from "../tasks/when.ts";
-import { dueAfter, nextBox, WELL_KNOWN_BOX } from "./leitner.ts";
+import { addDays, daysBetween, localOf, todayIn, wallToUtc } from "../tasks/when.ts";
+import { fsrs, type Memory } from "../core/fsrs.ts";
 
 // The learning cards of ONE conversation (docs/ARCHITECTURE.md "Learning cards"): a deck in its assistant.db, a card is any fact (front, back). The model files cards into topics it chooses
-// (one level: "Spanish", "Capitals"). Progress is per learner: a card with learner NULL is everyone's in the conversation, each with their own box; a card with a name is that person's.
+// (one level: "Spanish", "Capitals"). Progress is per learner: a card with learner NULL is everyone's in the conversation, each with their own progress; a card with a name is that person's.
 // A private chat has one implicit learner, '' (the empty name). The chat tool (modules/cards) and the practice page read and write the same rows, so a drill in chat and one on the page share progress.
 // Cards are archived, never deleted (the undo); the review log is append-only and kept two years (a retention rule). Days are LOCAL days of the conversation's zone, passed in by the caller.
 
@@ -36,16 +36,18 @@ export interface Card {
   created: number;
   archived?: number;
 }
-/** A card as one learner sees it: box 0 = new (never answered by them), `due` the local day it is due (undefined while new), `isDue` = due today or earlier, or new. */
+/** A card as one learner sees it: `level` how well they know it (0 = new, never answered by them; to 5), `memory` what that and the schedule come from, `last` the local day of their last answer, `due` the local day it is due (these three undefined while new), `isDue` = due today or earlier, or new. */
 export interface CardState extends Card {
-  box: number;
+  level: number;
+  memory?: Memory;
+  last?: string;
   due?: string;
   isDue: boolean;
 }
 export interface Stats {
   dayStreak: number; // consecutive local days, ending today or yesterday, with at least one review
   total: number; // cards this learner can see (not archived)
-  wellKnown: number; // of those, in box 4 or 5
+  wellKnown: number; // of those, at level 3 (good) or better
   rightStreak: number; // the most recent reviews in a row that were right
   today: number; // reviews today
 }
@@ -230,43 +232,62 @@ export function learnersOf(conv: ConvId): string[] {
 
 // ---- what a learner sees ----
 
-/** Every live card as `learner` sees it (own and shared), with their box and due day. `opts.archived`: archived ones too. */
+/** Every live card as `learner` sees it (own and shared), with how well they know it and its due day. `opts.archived`: archived ones too. */
 export function cardStates(conv: ConvId, learner: string | null | undefined, now: number, zone: string, opts: { archived?: boolean } = {}): CardState[] {
   const db = readDb(conv);
   if (!db) return [];
   const me = who(learner);
   const today = todayIn(now, zone);
-  const rows = db.all<Row & { box: number | null; pdue: string | null }>(
-    `SELECT c.*, p.box AS box, p.due AS pdue FROM cards c LEFT JOIN card_progress p ON p.card = c.id AND p.learner = ? WHERE (c.learner IS NULL OR c.learner = ?) ${opts.archived ? "" : "AND c.archived IS NULL"} ORDER BY c.id`,
+  const rows = db.all<Row & Partial<Progress>>(
+    `SELECT c.*, p.stability, p.difficulty, p.due, p.last FROM cards c LEFT JOIN card_progress p ON p.card = c.id AND p.learner = ? WHERE (c.learner IS NULL OR c.learner = ?) ${opts.archived ? "" : "AND c.archived IS NULL"} ORDER BY c.id`,
     me,
     me,
   );
-  return rows.map((r) => ({ ...toCard(r), box: r.box ?? 0, ...(r.pdue !== null ? { due: r.pdue } : {}), isDue: r.pdue === null || r.pdue <= today }));
+  return rows.map((r) => {
+    if (!r.due) return { ...toCard(r), level: 0, isDue: true };
+    const memory = { s: r.stability!, d: r.difficulty! };
+    return { ...toCard(r), level: level(memory), memory, last: localOf(r.last!, zone).date, due: r.due, isDue: r.due <= today };
+  });
 }
 
-/** The cards to drill now: those due today or before, the most overdue first (a lower box first on a tie), then the new ones, oldest first. `n`: at most this many; `topic`: only that one. */
+/** The cards to drill now: those due today or before, the most overdue first (the less known first on a tie), then the new ones, oldest first. `n`: at most this many; `topic`: only that one. */
 export function dueCards(conv: ConvId, learner: string | null | undefined, now: number, zone: string, n?: number, topic?: string): CardState[] {
   const t = topic === undefined ? undefined : cleanTopic(topic);
   return drillOrder(cardStates(conv, learner, now, zone).filter((c) => t === undefined || c.topic === t), n);
 }
 
-/** The same from cards already read (`cardStates`), so a caller that has them reads once. Cards of the same due day and box, and the new cards, come in a fresh random order each time, so the same ones do not always come first. */
+/** The same from cards already read (`cardStates`), so a caller that has them reads once. Cards of the same due day and level, and the new cards, come in a fresh random order each time, so the same ones do not always come first. */
 export function drillOrder(states: readonly CardState[], n?: number, random: () => number = Math.random): CardState[] {
   const all = states.filter((c) => c.isDue).map((c) => ({ c, r: random() }));
-  const old = all.filter((x) => x.c.due !== undefined).sort((a, b) => (a.c.due! < b.c.due! ? -1 : a.c.due! > b.c.due! ? 1 : a.c.box - b.c.box || a.r - b.r));
+  const old = all.filter((x) => x.c.due !== undefined).sort((a, b) => (a.c.due! < b.c.due! ? -1 : a.c.due! > b.c.due! ? 1 : a.c.level - b.c.level || a.r - b.r));
   const fresh = all.filter((x) => x.c.due === undefined).sort((a, b) => a.r - b.r);
   return [...old, ...fresh].slice(0, n ?? LIMITS.list).map((x) => x.c);
 }
 
 export interface Review {
-  box: number;
+  level: number;
   due: string;
 }
 
-/** Places a card in a learner's box without an answer (a move from another system): box 0 makes it new again; otherwise it is due `box`'s interval after `last` (the local day it was last practised, today when omitted). No review row, so the streaks are not touched. */
-export function setBox(conv: ConvId, card: number, learner: string | null | undefined, box: number, last: string | undefined, now: number, zone: string): Review | null {
+/** A learner's row of a card. */
+interface Progress {
+  stability: number;
+  difficulty: number;
+  due: string;
+  last: number;
+}
+const { answered, waitDays, level } = fsrs();
+
+function saveProgress(db: Db, card: number, me: string, m: Memory, day: string, last: number): Review {
+  const due = addDays(day, waitDays(m));
+  db.run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (card, learner) DO UPDATE SET stability = excluded.stability, difficulty = excluded.difficulty, due = excluded.due, last = excluded.last", card, me, m.s, m.d, due, last);
+  return { level: level(m), due };
+}
+
+/** Carries over a learner's progress from another system, without an answer: `days` is the wait the card had reached there (0 makes it new again), counted from `last` (the local day it was last practised, today when omitted). No review row, so the streaks are not touched. */
+export function placeCard(conv: ConvId, card: number, learner: string | null | undefined, days: number, last: string | undefined, now: number, zone: string): Review | null {
   const me = who(learner);
-  if (!Number.isInteger(box) || box < 0 || box > 5) throw new CardError("box is 0 (new) to 5.");
+  if (!Number.isInteger(days) || days < 0 || days > 36500) throw new CardError("days is a whole number, 0 (new) or more.");
   const today = todayIn(now, zone);
   if (last !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(last) || addDays(last, 0) !== last || last > today)) throw new CardError(`last must be a day like ${today}, not in the future.`);
   const db = writeDb(conv);
@@ -274,20 +295,19 @@ export function setBox(conv: ConvId, card: number, learner: string | null | unde
     const c = db.get<Row>("SELECT * FROM cards WHERE id = ?", card);
     if (!c || c.archived !== null) throw new CardError(`There is no live card #${card}.`);
     if (c.learner !== null && c.learner !== me) throw new CardError(`Card #${card} is ${c.learner}'s own card.`);
-    if (box === 0) {
+    if (days === 0) {
       db.run("DELETE FROM card_progress WHERE card = ? AND learner = ?", card, me);
       return null;
     }
-    const due = dueAfter(last ?? today, box);
-    db.run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, ?, ?, ?, ?) ON CONFLICT (card, learner) DO UPDATE SET box = excluded.box, due = excluded.due, last = excluded.last", card, me, box, due, now);
-    return { box, due };
+    const day = last ?? today;
+    return saveProgress(db, card, me, { s: days, d: answered(undefined, true, 0).d }, day, day === today ? now : wallToUtc(zone, day, "12:00"));
   });
 }
 
 /** Whether this very answer (one card, one learner, one moment) is in the log: the page sends an answer again when it never heard that it arrived. */
 export const hasReview = (conv: ConvId, card: number, learner: string | null | undefined, at: number): boolean => !!readDb(conv)?.get("SELECT 1 FROM card_reviews WHERE at = ? AND card = ? AND learner = ?", at, card, who(learner));
 
-/** Records one answer (the review log and the learner's box in one transaction) and says the new box and the local day the card is due again. `now` is when it was answered: the page may deliver it later. */
+/** Records one answer (the review log and the learner's progress in one transaction) and says how well the card is known now and the local day the card is due again. `now` is when it was answered: the page may deliver it later. */
 export function reviewCard(conv: ConvId, card: number, learner: string | null | undefined, correct: boolean, source: Source, now: number, zone: string): Review {
   const me = who(learner);
   const db = writeDb(conv);
@@ -295,16 +315,12 @@ export function reviewCard(conv: ConvId, card: number, learner: string | null | 
     const c = db.get<Row>("SELECT * FROM cards WHERE id = ?", card);
     if (!c || c.archived !== null) throw new CardError(`There is no live card #${card}.`);
     if (c.learner !== null && c.learner !== me) throw new CardError(`Card #${card} is ${c.learner}'s own card.`);
-    const was = db.get<{ box: number; due: string; last: number }>("SELECT box, due, last FROM card_progress WHERE card = ? AND learner = ?", card, me);
+    const was = db.get<Progress>("SELECT stability, difficulty, due, last FROM card_progress WHERE card = ? AND learner = ?", card, me);
     const today = todayIn(now, zone);
     db.run("INSERT INTO card_reviews (card, learner, at, correct, source) VALUES (?, ?, ?, ?, ?)", card, me, now, correct ? 1 : 0, source);
-    if (was && was.last > now) return { box: was.box, due: was.due }; // (delivered late, and the card was answered since: the newer answer stands)
-    // Practice ahead of time: a right answer before the card is due counts for the streaks and today, but keeps its box and day (the gap it was meant to bridge was not tested); a wrong one is real news and goes back to box 1.
-    if (correct && was && was.due > today) return { box: was.box, due: was.due };
-    const box = nextBox(was?.box ?? 0, correct);
-    const due = dueAfter(today, box);
-    db.run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, ?, ?, ?, ?) ON CONFLICT (card, learner) DO UPDATE SET box = excluded.box, due = excluded.due, last = excluded.last", card, me, box, due, now);
-    return { box, due };
+    const memory = was && { s: was.stability, d: was.difficulty };
+    if (was && was.last > now) return { level: level(memory), due: was.due }; // (delivered late, and the card was answered since: the newer answer stands)
+    return saveProgress(db, card, me, answered(memory, correct, was ? daysBetween(localOf(was.last, zone).date, today) : 0), today, now); // (practice ahead of time needs no rule: the sooner it is asked again, the less a right answer adds)
   });
 }
 
@@ -331,13 +347,13 @@ export function statsOf(conv: ConvId, learner: string | null | undefined, now: n
   return {
     dayStreak,
     total: states.length,
-    wellKnown: states.filter((c) => c.box >= WELL_KNOWN_BOX).length,
+    wellKnown: states.filter((c) => c.level >= 3).length,
     rightStreak,
     today: db.all<{ at: number }>("SELECT at FROM card_reviews WHERE learner = ? AND at >= ?", me, now - 2 * 86_400_000).filter((r) => localOf(r.at, zone).date === today).length, // (a local day is under 2 days of UTC)
   };
 }
 
-/** Everything the practice page shows one learner: the topics (with the counts of the cards they see), the cards with their box and due day, and the numbers. */
+/** Everything the practice page shows one learner: the topics (with the counts of the cards they see), the cards with how well they are known and their due day, and the numbers. */
 export function learnerState(conv: ConvId, learner: string | null | undefined, now: number, zone: string): { topics: TopicCount[]; cards: CardState[]; stats: Stats } {
   const cards = cardStates(conv, learner, now, zone);
   return { topics: topicsOf(cards), cards, stats: statsOf(conv, learner, now, zone, cards) };

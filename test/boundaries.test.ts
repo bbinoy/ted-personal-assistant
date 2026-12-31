@@ -43,7 +43,7 @@ export const ALLOWED: Record<string, readonly string[]> = {
   memory: ["tenants", "intake", "secrets", "core"],
   // the tasks of a conversation (store over its assistant.db, repeat rules, local-time arithmetic, the lists as text): a domain leaf, it needs the core only. The tool server (modules/tasks) and the /tasks command sit above it.
   tasks: ["core"],
-  // the learning cards of a conversation (the deck, Leitner boxes, the practice page's link over its assistant.db): a domain leaf over core and the tasks' local-day arithmetic. modules/cards and the practice page sit above it.
+  // the learning cards of a conversation (the deck, each learner's progress, the practice page's link over its assistant.db): a domain leaf over core and the tasks' local-day arithmetic. modules/cards and the practice page sit above it.
   cards: ["tasks", "core"],
   secrets: ["core"],
   // the bottom: settings, state, audit, the message log and the other leaves; imports nothing of the app.

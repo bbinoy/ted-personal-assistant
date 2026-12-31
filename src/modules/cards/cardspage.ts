@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { INTERVAL_DAYS } from "../../cards/leitner.ts";
 import { cardStates, CardError, drillOrder, hasReview, learnerState, pickableIn, resolveLink, reviewCard, statsOf, LIMITS, type CardState } from "../../cards/store.ts";
 import { liveConvDb } from "../../core/convdb.ts";
 import { isGroupConv, tenantIdOfConv, type ConvId } from "../../core/convpaths.ts";
 import { emitRecord } from "../../core/events.ts";
+import { fsrs } from "../../core/fsrs.ts";
 import { settings } from "../../core/settings.ts";
 import { clientIpOf, limitServer, SERVER_OPTIONS, Window } from "../../intake/intakeserver.ts";
 import { tenantById, zoneOf } from "../../tenants/tenants.ts";
@@ -15,7 +15,7 @@ import { todayIn } from "../../tasks/when.ts";
 // by the public tunnel. The link token in the path is the only credential: 128 random bits, found by its sha256 (store.ts resolveLink), and it opens ONE conversation's deck, nothing else. Code, no model.
 
 const BODY_MAX = 2048;
-const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8");
+const PAGE = readFileSync(new URL("./page.html", import.meta.url), "utf8").replace("{{fsrs}}", () => fsrs.toString()); // (the page schedules by the very same code while Ted is away; Node has stripped its types)
 const WORKER = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
 const sha = (s: string): string => `'sha256-${createHash("sha256").update(s).digest("base64")}'`;
 // The page's one inline style and one inline script are allowed by their hashes (computed once), nothing else is: no other script, no network but this origin.
@@ -80,7 +80,7 @@ function ordered(cards: readonly CardState[]) {
   const due = drillOrder(cards, LIMITS.cards);
   const ids = new Set(due.map((c) => c.id));
   const rest = cards.filter((c) => !ids.has(c.id)).sort((a, b) => (a.due! < b.due! ? -1 : a.due! > b.due! ? 1 : a.id - b.id));
-  return [...due, ...rest].map((c) => ({ id: c.id, front: c.front, back: c.back, topic: c.topic, shared: c.learner === null, box: c.box, isDue: c.isDue, due: c.due ?? null }));
+  return [...due, ...rest].map((c) => ({ id: c.id, front: c.front, back: c.back, topic: c.topic, shared: c.learner === null, memory: c.memory ?? null, last: c.last ?? null, isDue: c.isDue, due: c.due ?? null }));
 }
 
 export function cardsPageServer(o: CardsPageOptions = {}): Server {
@@ -104,9 +104,9 @@ export function cardsPageServer(o: CardsPageOptions = {}): Server {
     const learners = pickableIn(conv); // (a group: the names to pick from; a private chat: none, the one person is implicit)
     const learner = resolveLearner(pick, learners, asked, isNew);
     if (learner === undefined) return plain(req, res, 400);
-    if (pick && learner === null) return json(req, res, 200, { pick, learners, learner, name: null, today: todayIn(t, zone), topics: [], cards: [], stats: NO_STATS, intervals: INTERVAL_DAYS }); // (nobody chosen yet: the page asks, and shows no one's cards)
+    if (pick && learner === null) return json(req, res, 200, { pick, learners, learner, name: null, today: todayIn(t, zone), topics: [], cards: [], stats: NO_STATS }); // (nobody chosen yet: the page asks, and shows no one's cards)
     const s = learnerState(conv, learner, t, zone);
-    json(req, res, 200, { pick, learners, learner, name: nameOf(conv), today: todayIn(t, zone), topics: s.topics, cards: ordered(s.cards), stats: s.stats, intervals: INTERVAL_DAYS }); // (the intervals: the page moves a card itself while Ted is away)
+    json(req, res, 200, { pick, learners, learner, name: nameOf(conv), today: todayIn(t, zone), topics: s.topics, cards: ordered(s.cards), stats: s.stats });
   }
 
   function review(req: IncomingMessage, res: ServerResponse, conv: ConvId, raw: string): void {
