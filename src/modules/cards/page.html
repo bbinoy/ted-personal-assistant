@@ -262,8 +262,7 @@ let lost = 0; // answers that could not be counted (the card was archived meanwh
 const box = ({{outbox}})({
   base, key: KEY + 'answers',
   request: a => ['/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) }],
-  async sent(a, res) {
-    const r = await res.json();
+  sent(a, r) {
     if (!S.data || a.learner !== who() || waiting().length) return;
     const i = S.data.cards.findIndex(c => c.id === r.card.id);
     if (i >= 0) S.data.cards[i] = r.card;

@@ -141,14 +141,15 @@ export function linkedPageServer(p: LinkedPage, o: LinkedPageOptions = {}): Serv
     if (!unlocked || p.get(v) === false) return plain(404, "not found");
   }
 
-  /** A device's clock may be a minute ahead. One further ahead is not believed: what it did counts as done now, and still so when it is sent again. */
+  /** A device's clock may be a minute ahead. One further ahead is not believed: what it did counts as done now, and still so when it is sent again, also once the clock here has caught up with it. */
   function momentOf(link: string, at: number | undefined, now: number): number {
-    if (at === undefined || at <= now + 60_000) return at ?? now;
+    if (at === undefined) return now;
     const said = `${link} ${at}`;
-    const given = ahead.get(said) ?? now;
+    const given = ahead.get(said);
+    if (given !== undefined || at <= now + 60_000) return given ?? at;
     if (ahead.size >= 10_000) ahead.delete(ahead.keys().next().value!);
-    ahead.set(said, given);
-    return given;
+    ahead.set(said, now);
+    return now;
   }
 
   /** The PIN: chosen on the first visit, entered on every other device. The right one gives the device its cookie. */

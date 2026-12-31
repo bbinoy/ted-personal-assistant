@@ -29,7 +29,7 @@ const friend = () => addTenant({ aci: `00000000-0000-4000-8000-${String(++n).pad
 const priv = () => friendConvId(friend()); // a private chat: one person, the implicit learner
 const say = (c: string, who: string, text = "hello") => recordMessage("member", ++n + 1_000, `${who}: ${text}`, new Date(NOON), convPaths(c as never).messages); // a member's line in the group's log
 
-async function serve(o: { perIpPerMinute?: number; perTokenPerMinute?: number } = {}) {
+async function serve(o: { now?: () => number; perIpPerMinute?: number; perTokenPerMinute?: number } = {}) {
   const server = cardsPageServer({ now: () => NOON, ...o });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -368,6 +368,23 @@ test("review: an answer given while Ted was away counts for its own day, once, a
     const before = rows();
     await send(r!.id, true, NOON + DAY);
     assert.equal(rows(), before, "and sent again: recorded once");
+  } finally {
+    s.close();
+  }
+});
+
+test("review: a device's clock 90 seconds ahead, the reply lost, sent again 40 seconds later: recorded once, although its moment is believable by then", async () => {
+  const c = priv();
+  S.addCards(c, [{ front: "q", back: "A" }], NOON - 86_400_000);
+  let now = NOON;
+  const s = await serve({ now: () => now });
+  try {
+    const url = `${s.base}/learn/${S.cardLink(c)}/review`;
+    for (const later of [0, 40_000, 120_000]) {
+      now = NOON + later;
+      assert.equal((await post(url, JSON.stringify({ learner: null, card: S.listCards(c)[0]!.id, right: true, at: NOON + 90_000 }))).status, 200);
+    }
+    assert.deepEqual([convDb(c).num("SELECT COUNT(*) FROM card_reviews"), convDb(c).num("SELECT MAX(at) FROM card_reviews")], [1, NOON]);
   } finally {
     s.close();
   }
