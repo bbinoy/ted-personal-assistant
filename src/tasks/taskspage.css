@@ -40,7 +40,6 @@ li.urgent .tick svg{box-shadow:inset 0 0 0 2px var(--amber)}
 .m{display:flex;flex-wrap:wrap;gap:1px 10px;margin-top:1px;font-size:13px;color:var(--sheet-soft)}
 .m:empty{display:none}
 .d{font-weight:600;font-variant-numeric:tabular-nums}
-.late .d{color:var(--warn)}
 .tag{cursor:pointer}
 .tag[data-p="r:urgent"]{color:var(--amber);font-weight:600}
 .fin{gap:12px!important;padding:6px 0 6px 10px!important;color:var(--sheet-soft)}

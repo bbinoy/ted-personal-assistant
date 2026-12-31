@@ -113,7 +113,7 @@ export function createTasksServer(run: TasksRun) {
       };
       const items = listItems(run.key, f, t, zone);
       const c = counts(run.key, t, zone);
-      const head = `Today is ${showLocal(todayIn(t, zone), todayIn(t, zone))} (${todayIn(t, zone)}), time zone ${zone}. ${items.length} item${items.length === 1 ? "" : "s"} shown (${c.open} open, ${c.overdue} overdue).`;
+      const head = `Today is ${showLocal(todayIn(t, zone), todayIn(t, zone))} (${todayIn(t, zone)}), time zone ${zone}. ${items.length} item${items.length === 1 ? "" : "s"} shown (${c.open} open).`;
       return reply(fence("tasks", [head, tagsLine(run.key), ...items.map((it) => itemLine(it, t, zone))].filter(Boolean).join("\n"), 12_000));
     },
   );

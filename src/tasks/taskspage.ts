@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { OUTBOX } from "../core/pageapp.ts";
 import { esc, icon, pageStart, PUP_ART, PUP_JS } from "../core/ui.ts";
-import { counts, dueClass, isFocus, listItems, type Item } from "./store.ts";
+import { isFocus, listItems, type Item } from "./store.ts";
 import { parseQuick } from "./quickdate.ts";
 import { dueLabel, localOf, todayIn } from "./when.ts";
 import { BUCKETS, FOCUS, groupOpen, subGroups, type Bucket } from "./render.ts";
@@ -18,14 +18,14 @@ export type Dir = "earlier" | "later";
 
 /**
  * Where a date button takes a task due on `due` (a date, or a date with a time; undefined when none) when today is `today`, as a date; undefined when the button does nothing. Today is the minimum:
- * no date or a past date: today (either button); today: later is tomorrow, earlier does nothing; a future date: one day later or earlier.
+ * no date: today (either button); today or a past date, which is today's too: later is tomorrow, earlier does nothing; a future date: one day later or earlier.
  * Pure and self-contained, like parseQuick: the page's script is built from this function's own source, so a move made while the computer is off shows the date the server will give it.
  */
 export function stepDate(due: string | undefined, dir: Dir, today: string): string | undefined {
   const date = due?.slice(0, 10);
   const plus = (d: string, n: number): string => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-  if (!date || date < today) return today;
-  if (dir === "later") return plus(date, 1);
+  if (!date) return today;
+  if (dir === "later") return plus(date < today ? today : date, 1);
   return date > today ? plus(date, -1) : undefined;
 }
 
@@ -62,22 +62,22 @@ function pillBar(items: readonly Item[]): string {
   return `<div class="pillbar" role="group" aria-label="Filter tasks"><div class="pills"><button type="button" class="pill chip all" aria-pressed="true">all</button>${btns(all.filter((x) => !x.pill.id.startsWith("p:")))}</div>${people.length ? `<div class="pills people">${btns(people)}</div>` : ""}</div>`;
 }
 
-/** An open row. `dated`: the heading above it already names its day, so only its time is said. */
+/** An open row. A task from an earlier day is one of today's, and says so. `dated`: the heading above it already names its day, so only its time is said. */
 function row(it: Item, now: number, zone: string, base: string, token?: string, dated = false): string {
   const today = todayIn(now, zone);
   const own = pillsOf(it);
   const id = esc(it.title);
-  const late = dueClass(it, now, zone) === "overdue";
-  const due = !it.due ? "" : dated && it.due.slice(0, 10) >= today ? it.due.slice(11) : dueLabel(it.due, today);
+  const on = it.due && it.due.slice(0, 10) < today ? today : it.due; // (its time was that day's)
+  const due = !on ? "" : dated ? on.slice(11) : dueLabel(on, today);
   const form = (cls: string, action: string, buttons: string): string => `<form class="${cls}" method="post" action="${base}/${it.id}/${action}"><input type="hidden" name="token" value="${esc(token ?? "")}">${buttons}</form>`;
   // A date button says the day it leads to; "earlier" stays in its place when it does nothing, so the buttons do not move under the thumb.
   const step = (dir: Dir, first: string, last: string): string => {
-    const to = dir === "earlier" && !((it.due ?? "").slice(0, 10) > today) ? undefined : stepDate(it.due, dir, today); // (with no date or a past one both ways lead to today: one button is enough)
+    const to = dir === "earlier" && !((it.due ?? "").slice(0, 10) > today) ? undefined : stepDate(it.due, dir, today); // (with no date both ways lead to today: one button is enough)
     return `<button name="dir" value="${dir}" title="Move ${dir}" aria-label="Move ${dir}: ${id}"${to ? "" : " disabled"}>${first}<span class="l">${to ? dueLabel(to, today) : "Earlier"}</span>${last}</button>`;
   };
   const pinned = isFocus(it);
   const actions = `${form("step", "move", step("earlier", icon("back"), "") + step("later", "", icon("chev")))}${form("pin", "focus", `<button name="on" value="${pinned ? 0 : 1}" title="${pinned ? "Unpin from focus today" : "Pin to focus today"}" aria-label="${pinned ? "Unpin from" : "Pin to"} focus today: ${id}" aria-pressed="${pinned}">${icon("pin")}<span class="l">Focus</span></button>`)}<button type="button" class="ren" title="Rename" aria-label="Rename: ${id}">${icon("pen")}</button>`;
-  return `<li class="${[late ? "late" : "", it.urgent ? "urgent" : ""].filter(Boolean).join(" ")}"${token === undefined ? "" : ` data-id="${it.id}" data-due="${esc(it.due ?? "")}"`}${pillData(own)}>${token === undefined ? "" : form("tick", "done", `<button title="Mark done" aria-label="Mark done: ${id}">${icon("check")}</button>`)}<div class="b"><span class="t">${id}</span><div class="m">${due ? `<span class="d">${esc(due)}</span>` : ""}${tagsOf(own)}</div></div>${token === undefined ? "" : `<button type="button" class="more" aria-expanded="false" aria-label="Actions: ${id}">${icon("dots")}</button><div class="steps">${actions}</div>`}</li>`;
+  return `<li class="${it.urgent ? "urgent" : ""}"${token === undefined ? "" : ` data-id="${it.id}" data-due="${esc(it.due ?? "")}"`}${pillData(own)}>${token === undefined ? "" : form("tick", "done", `<button title="Mark done" aria-label="Mark done: ${id}">${icon("check")}</button>`)}<div class="b"><span class="t">${id}</span><div class="m">${due ? `<span class="d">${esc(due)}</span>` : ""}${tagsOf(own)}</div></div>${token === undefined ? "" : `<button type="button" class="more" aria-expanded="false" aria-label="Actions: ${id}">${icon("dots")}</button><div class="steps">${actions}</div>`}</li>`;
 }
 
 /** A done row: a mark, the words and the day it was done. */
@@ -124,8 +124,8 @@ const vis=rows.filter((li)=>!li.hidden);shown+=vis.length;if(d.matches(".focus,[
 d.hidden=!vis.length;$(".n",d).textContent=vis.length;$(".peek",d).textContent=vis.slice(0,3).map(text).join(", ");
 let on=false;[...ul.children].reverse().forEach((li)=>{if(li.classList.contains("sub")){li.hidden=!on;on=false}else if(!li.hidden)on=true});
 let lead=true;[...ul.children].forEach((li)=>{if(!li.hidden){li.classList.toggle("lead",lead);lead=li.classList.contains("sub")}})});
-const open=$$("li[data-id]:not(.gone)"),late=open.filter((li)=>li.classList.contains("late")).length;
-SUM.textContent=open.length+" open"+(late?" · "+late+" overdue":"");
+const open=$$("li[data-id]:not(.gone)");
+SUM.textContent=open.length+" open";
 note.textContent=sel.size?(shown?"":"Nothing matches these filters."):!open.length?"Nothing open.":today?"":"Today is clear.";note.hidden=!note.textContent;
 pup.dataset.glad=+(!sel.size&&!today);PUP.schedule();
 P.forEach((b)=>b.setAttribute("aria-pressed",sel.has(b.dataset.p)));if(A)A.setAttribute("aria-pressed",!sel.size)};
@@ -144,7 +144,7 @@ if(what==="edit")$(".t",li).textContent=a.f.title;
 else if(what==="focus"){const b=$(".pin button",li);b.setAttribute("aria-pressed",a.f.on==="1");b.value=a.f.on==="1"?"0":"1";more(li,false)}
 else if(what==="move"){const was=li.dataset.due,to=stepDate(was,a.f.dir,now());if(!to)return;const due=li.dataset.due=to+was.slice(10);
 let d=$(".d",li);if(!d){d=document.createElement("span");d.className="d";$(".m",li).prepend(d)}
-d.textContent=dueLabel(due,now());li.classList.remove("late");
+d.textContent=dueLabel(due,now());
 ["earlier","later"].forEach((x)=>{const b=$('[value="'+x+'"]',li),n=(x==="later"||to>now())&&stepDate(due,x,now());b.disabled=!n;$(".l",b).textContent=n?dueLabel(n,now()):"Earlier"})}
 else{more(li,false);li.classList.add("gone");setTimeout(apply,450)}};
 try{if(S.getItem(B+"#lost")){S.removeItem(B+"#lost");N.textContent=" · a change could not be made"}}catch(e){}
@@ -207,11 +207,10 @@ const CSS = readFileSync(new URL("./taskspage.css", import.meta.url), "utf8");
 export function tasksPage(key: string, now: number, zone: string, token?: string, nonce?: string, base = ""): string {
   const open = listItems(key, { limit: 200 }, now, zone);
   const done = listItems(key, { status: "done", limit: 200 }, now, zone).filter((i) => (i.doneAt ?? 0) >= now - WEEK * DAY);
-  const c = counts(key, now, zone);
   const g = groupOpen(open, now, zone);
   const plus = nonce && token ? `<button type="button" class="icon-btn" id="plus" title="Find or add a task (Cmd+K)" aria-label="Find or add a task">${icon("plus")}</button>` : "";
   const note = !open.length ? "Nothing open." : g.Today.length || g[FOCUS].length ? "" : "Today is clear.";
-  return `${pageHead("Tasks", CSS, base, `<p class="h" data-at="${now}"><span id="sum">${open.length} open${c.overdue ? ` · ${c.overdue} overdue` : ""}</span></p>`, `${navLink(`${base}/done`, "What was done")}${plus}`, nonce ? '<span id="pup"></span>' : "")}
+  return `${pageHead("Tasks", CSS, base, `<p class="h" data-at="${now}"><span id="sum">${open.length} open</span></p>`, `${navLink(`${base}/done`, "What was done")}${plus}`, nonce ? '<span id="pup"></span>' : "")}
 ${nonce ? pillBar([...open, ...done]) : ""}<p id="note"${note ? "" : " hidden"}>${note}</p>
 ${BUCKETS.map((b) => bucket(b, g[b], now, zone, base, token)).join("")}
 ${section("Done in the last 7 days", done.length, done.map((i) => doneRow(i, now, zone)).join(""), false, " past")}</main>${nonce && token ? `<div id="toast" class="sheet" role="status" hidden><span></span><button type="button">Undo</button></div><div id="cmdk" data-token="${esc(token)}" role="dialog" aria-modal="true" aria-label="Find or add a task" hidden><div class="sheet"><input class="field" type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" maxlength="200" autocomplete="off" enterkeyhint="go"><ul></ul></div></div>` : ""}${nonce ? `${PUP_ART}<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;

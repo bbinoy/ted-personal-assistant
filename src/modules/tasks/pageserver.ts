@@ -37,7 +37,7 @@ function tickOff(s: Scope, id: number): boolean {
   return true;
 }
 
-/** Moves a task by `stepDate`'s rule. Its time stays, its reminder moves by the same days (not into the past, where it would fire at once), and a date after today takes the pin off. */
+/** Moves a task by `stepDate`'s rule. Its time stays, its reminder moves by the same days (a late task moves from today; not into the past, where it would fire at once), and a date after today takes the pin off. */
 function moveTask(s: Scope, id: number, dir: Dir): boolean {
   if (!isOpen(s.key, id, s.now!)) return false;
   const it = getItem(s.key, id)!;
@@ -46,7 +46,7 @@ function moveTask(s: Scope, id: number, dir: Dir): boolean {
   if (!date) return true;
   const old = it.due ? parseLocal(it.due) : undefined;
   const at = it.remindAt !== undefined && old ? localOf(it.remindAt, s.zone) : undefined; // (a dateless task's reminder has no due to move with)
-  const remindAt = at && wallToUtc(s.zone, addDays(at.date, daysBetween(old!.date, date)), at.time);
+  const remindAt = at && wallToUtc(s.zone, addDays(at.date, daysBetween(old!.date < today ? today : old!.date, date)), at.time);
   editItem({ ...s, why: { text: "moved on the task page" } }, id, { due: old?.time ? `${date}T${old.time}` : date, ...(remindAt !== undefined && remindAt > Date.now() ? { remindAt } : {}), ...(date > today ? { focus: false } : {}) });
   return true;
 }

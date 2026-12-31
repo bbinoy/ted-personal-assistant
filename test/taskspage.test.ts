@@ -38,8 +38,9 @@ test("tasks fall into the owner's day buckets, in the owner's zone", () => {
   assert.ok(at.every((i) => i >= 0), html);
   assert.ok(!html.includes("<summary>Overdue"));
   assert.deepEqual([...at].sort((a, b) => a - b), at);
-  assert.ok(index(html, "Pay rent") > at[0]! && index(html, "Pay rent") < index(html, "Call Sam") && index(html, "Call Sam") < at[1]!); // overdue first
-  assert.match(html, /5 open · 1 overdue</);
+  assert.ok(index(html, "Call Sam") > at[0]! && index(html, "Call Sam") < index(html, "Pay rent") && index(html, "Pay rent") < at[1]!); // today's own first, then earlier days
+  assert.match(html, /5 open</);
+  assert.doesNotMatch(html, /overdue<|days ago<|Yesterday</); // (a task from an earlier day is simply one of today's)
   assert.match(html, /<span class="tag c\d" data-p="k:owed_to_me">waiting on<\/span><span class="tag c\d" data-p="p:Sam">Sam<\/span>/);
 });
 
@@ -49,12 +50,11 @@ test("only Today is open; the other sections are collapsed", () => {
   for (const h of ["This week", "Later", "No date"]) assert.ok(html.includes(`data-k="${h}">${head(`${h} 1`)}`), h);
 });
 
-test("overdue and urgent rows carry their classes", () => {
+test("an urgent row carries its class, one from an earlier day none", () => {
   const id = add(OWNER_KEY, "Fix boiler", { due: "2026-10-23", urgent: true }).item.id;
   const html = tasksPage(OWNER_KEY, NOW, ZONE);
-  assert.match(html, /<li class="late"[^>]*>(?:(?!<\/li>).)*Pay rent/s);
+  assert.match(html, /<li class=""[^>]*>(?:(?!<\/li>).)*Pay rent/s);
   assert.match(html, /<li class="urgent"[^>]*>(?:(?!<\/li>).)*Fix boiler/s);
-  assert.ok(!/<li class="late"[^>]*>(?:(?!<\/li>).)*Call Sam/s.test(html));
   S.dropItem(scope(OWNER_KEY), id);
 });
 
@@ -328,9 +328,9 @@ test("the date rule: today is the minimum, a past date never jumps past today", 
   const rows: [string | undefined, "earlier" | "later", string, string | undefined][] = [
     [undefined, "earlier", "2026-10-22", "2026-10-22"],
     [undefined, "later", "2026-10-22", "2026-10-22"],
-    ["2026-10-10", "earlier", "2026-10-22", "2026-10-22"],
-    ["2026-10-10T09:00", "later", "2026-10-22", "2026-10-22"],
-    ["2026-10-21", "later", "2026-10-22", "2026-10-22"],
+    ["2026-10-10", "earlier", "2026-10-22", undefined], // (a past date is today's)
+    ["2026-10-10T09:00", "later", "2026-10-22", "2026-10-23"],
+    ["2026-10-21", "later", "2026-10-22", "2026-10-23"],
     ["2026-10-22", "later", "2026-10-22", "2026-10-23"],
     ["2026-10-22T09:00", "earlier", "2026-10-22", undefined],
     ["2026-10-24", "later", "2026-10-22", "2026-10-25"],
@@ -374,7 +374,7 @@ test("a move changes only the date, keeps the time, and today is the earliest", 
     r = await moveBody(port, dateless, token, "later");
     assert.equal(dueOf(dateless), t); // (no date: today, with no time)
     r = await moveBody(port, late, token, "later");
-    assert.equal(dueOf(late), t);
+    assert.equal(dueOf(late), addDays(t, 1)); // (one of today's: one tap is tomorrow)
     r = await moveBody(port, todayId, token, "earlier"); // (does nothing)
     assert.equal(dueOf(todayId), t);
     for (let i = 1; i <= 3; i++) await moveBody(port, todayId, token, "later");
@@ -417,8 +417,9 @@ test("a move shifts the reminder by the same days, drops today's focus mark when
     assert.equal(it.due, addDays(t, 6));
     assert.deepEqual(localOf(it.remindAt!, zone), { date: addDays(t, 6), time: "08:15" });
     assert.equal(it.focusOn, undefined); // (the new date is after today)
-    await moveBody(port, overdue, token, "earlier"); // (4 days late to today: the reminder moves 4 days with it)
-    assert.deepEqual(localOf(S.getItem(OWNER_KEY, overdue)!.remindAt!, zone), { date: addDays(t, 5), time: "09:00" });
+    await moveBody(port, overdue, token, "later"); // (from an earlier day, so from today to tomorrow: the reminder moves that one day)
+    assert.equal(dueOf(overdue), addDays(t, 1));
+    assert.deepEqual(localOf(S.getItem(OWNER_KEY, overdue)!.remindAt!, zone), { date: addDays(t, 2), time: "09:00" });
     await moveBody(port, soon, token, "earlier"); // (a day back would put the reminder in the past, where it would fire at once: it stays)
     assert.equal(dueOf(soon), addDays(t, 1));
     assert.deepEqual(localOf(S.getItem(OWNER_KEY, soon)!.remindAt!, zone), { date: t, time: "00:01" });
@@ -434,10 +435,10 @@ test("a move shifts the reminder by the same days, drops today's focus mark when
 });
 
 test("a focus mark stays when the task moves to today", async () => {
-  const id = addNow("Keep focus", { due: addDays(today(), -2) });
+  const id = addNow("Keep focus", { due: addDays(today(), 1) });
   S.editItem(sc(), id, { focus: true });
   await withServer(async (port, token) => {
-    await moveBody(port, id, token, "later");
+    await moveBody(port, id, token, "earlier");
     assert.equal(S.getItem(OWNER_KEY, id)!.focusOn, today());
   });
 });
@@ -485,7 +486,7 @@ test("a date is said in words near today, and a date button says the day it lead
   S.addItem(scope(key), { kind: "task", title: "Soon one", due: addDays(day, 2) });
   const html = tasksPage(key, NOW, ZONE, "tok", "N");
   const buttons = (title: string) => [...rowOf(html, title).matchAll(/<button name="dir"[^>]*?( disabled)?>(?:<svg.*?<\/svg>)?<span class="l">([^<]*)/g)].map((m) => (m[1] ? "off" : m[2]));
-  assert.deepEqual(buttons("Late one"), ["off", "Today"]);
+  assert.deepEqual(buttons("Late one"), ["off", "Tomorrow"]);
   assert.deepEqual(buttons("Dateless one"), ["off", "Today"]);
   assert.deepEqual(buttons("Soon one"), ["Tomorrow", dueLabel(addDays(day, 3), day)]);
 });
