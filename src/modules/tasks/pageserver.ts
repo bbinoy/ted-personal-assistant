@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { group, owner, tenant } from "../../conversation/conversationmodel.ts";
+import { donePage, undoDone } from "../../conversation/donepage.ts";
 import { groupIdOfConv, sponsorOf } from "../../conversation/groupstore.ts";
 import { liveConvDb } from "../../core/convdb.ts";
 import { OWNER_CONV, tenantIdOfConv, type ConvId } from "../../core/convpaths.ts";
@@ -17,7 +18,7 @@ import { addItem, completeItem, editItem, effectiveStatus, getItem, hasEvent, is
 import { lockPage, stepDate, tasksPage, type Dir } from "../../tasks/taskspage.ts";
 import { addDays, daysBetween, localOf, parseLocal, todayIn, wallToUtc } from "../../tasks/when.ts";
 
-// The task page's server: every conversation's list (the owner's, a friend's, a group's) under its own secret link, INTAKE_BASE_URL/tasks/<token>, on 127.0.0.1 behind the public tunnel, like the cards
+// The task page's server: every conversation's list and what was done there (the owner's, a friend's, a group's) under its own secret link, INTAKE_BASE_URL/tasks/<token>, on 127.0.0.1 behind the public tunnel, like the cards
 // page. The link alone shows nothing: whoever opens it first chooses a PIN, and each device enters it before it sees a task, again after 30 days (core/pagelinks.ts). Code, no model.
 // There is no address without a token, so nothing on this port is worth reaching by accident. A link opens ONE conversation's list; the owner's never shows a friend's or a group's (CLAUDE.md §5).
 
@@ -153,14 +154,8 @@ function focusTask(s: Scope, id: number, on: boolean): boolean {
 
 // ---- the server ----
 
-/** The second page, what was done on its own (conversation/donepage.ts): `read` renders it for the CSRF token, the nonce and the link's path; `undo` reverses the journal line made at that time, true when it did. */
-export interface DonePage {
-  read: (token: string, nonce: string, base: string) => string;
-  undo: (at: number) => Promise<boolean>;
-}
-
 export interface TasksPageOptions {
-  done?: DonePage; // offered where /today is: a conversation with the `admin` capability, the owner's
+  restore?: (id: string) => Promise<number>; // puts an archived mail back (the mail provider's); it acts on the mailbox of the instance's own login
   now?: () => number; // the clock of the page, its locks and its rate limits
   perIpPerMinute?: number;
   perTokenPerMinute?: number;
@@ -203,14 +198,14 @@ export function tasksPageServer(o: TasksPageOptions = {}): Server {
     const base = `/tasks/${link}`;
     const rest = m[2] === "/" ? "" : (m[2] ?? "");
     const token = csrf(link);
-    const done = who.caps.has("admin") ? o.done : undefined;
+    const restore = who.caps.has("login") ? o.restore : undefined; // (never for a friend's own mailbox: their archived mail says to ask)
     const locked = (status: number, problem?: string): void => send(status, "text/html", lockPage(base, pinState(who.conv, "tasks"), problem));
     const cookie = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]*)`).exec(req.headers.cookie ?? "")?.[1];
     const unlocked = passOk(who.conv, "tasks", cookie, t);
 
     if (req.method === "POST") {
       const task = /^\/(\d{1,9})\/(done|move|focus|edit)$/.exec(rest);
-      const undo = done ? /^\/done\/(\d{1,16})\/undo$/.exec(rest) : null;
+      const undo = /^\/done\/(\d{1,16})\/undo$/.exec(rest);
       if (!task && !undo && rest !== "/add" && rest !== "/pin") return plain(405, "method not allowed", { allow: "GET, HEAD" });
       if (!ownOrigin(req.headers.origin ?? "")) return plain(403, "forbidden"); // (another website's POST carries its own Origin; none at all is refused too)
       if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(req.headers["content-type"] ?? "")) return plain(415, "unsupported media type");
@@ -263,7 +258,7 @@ export function tasksPageServer(o: TasksPageOptions = {}): Server {
           const on = body.get("on");
           if (on !== "1" && on !== "0") return plain(400, "bad request");
           if (!focusTask(scope, id, on === "1")) return plain(404, "not found");
-        } else if (!(task ? tickOff(scope, id) : await done!.undo(Number(undo![1])))) return plain(404, "not found");
+        } else if (!(task ? tickOff(scope, id) : await undoDone(who.conv, scope, Number(undo![1]), restore))) return plain(404, "not found");
       } catch (e) {
         console.error(`tasks page: ${(e as Error).message}`);
         if (e instanceof TaskError) return plain(409, "that cannot be done"); // (refused for good: the page drops it and says so)
@@ -282,11 +277,11 @@ export function tasksPageServer(o: TasksPageOptions = {}): Server {
       res.writeHead(200, { ...HEADERS, "content-type": "image/png" });
       return void res.end(req.method === "HEAD" ? undefined : icon);
     }
-    if (rest !== "" && rest !== "/token" && !(done && rest === "/done")) return plain(404, "not found");
+    if (rest !== "" && rest !== "/token" && rest !== "/done") return plain(404, "not found");
     if (!unlocked) return rest === "/token" ? plain(401, "locked") : locked(401);
     if (rest === "/token") return plain(200, token); // (as readable as the page that carries it: no other origin can read an answer)
     const nonce = randomBytes(16).toString("base64"); // per response
-    send(200, "text/html", rest === "/done" ? done!.read(token, nonce, base) : tasksPage(who.key, t, who.zone, token, nonce, base, !!done), { "content-security-policy": csp(nonce) });
+    send(200, "text/html", rest === "/done" ? donePage(who, t, !!restore, token, nonce, base) : tasksPage(who.key, t, who.zone, token, nonce, base), { "content-security-policy": csp(nonce) });
   }
 
   return limitServer(createServer(SERVER_OPTIONS, (req, res) => {
@@ -313,8 +308,8 @@ function readForm(req: IncomingMessage): Promise<URLSearchParams | undefined> {
 }
 
 /** Start it on 127.0.0.1 and nowhere else; a port in use is logged and the agent carries on. */
-export function startTasksPage(port: number, done?: DonePage): Server {
-  const s = tasksPageServer({ done });
+export function startTasksPage(port: number, restore?: TasksPageOptions["restore"]): Server {
+  const s = tasksPageServer({ restore });
   s.on("error", (e) => console.error(`tasks page: ${e.message}`));
   s.listen(port, "127.0.0.1");
   return s;

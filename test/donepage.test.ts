@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
 
-// The page of what the assistant did (src/conversation/donepage.ts, served by modules/tasks/pageserver.ts): days in the owner's zone, the owner's journal only, undo where code can do it, the same CSRF checks as the task page.
+// The page of what the assistant did (src/conversation/donepage.ts, served by modules/tasks/pageserver.ts): days in the owner's zone, one conversation's journal only, undo where code can do it, the same CSRF checks as the task page.
 process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "donepage-test-"));
 
 const S = await import("../src/tasks/store.ts");
-const { donePage, ownerDonePage } = await import("../src/conversation/donepage.ts");
+const { donePage } = await import("../src/conversation/donepage.ts");
 const { journalText } = await import("../src/core/sinks/journalsink.ts");
 const { recordMessage } = await import("../src/core/messages.ts");
 const { convPaths, OWNER_CONV } = await import("../src/core/convpaths.ts");
@@ -19,6 +19,7 @@ const { base: BASE, cookie: COOKIE } = await unlocked("owner");
 
 const ZONE = "Pacific/Auckland"; // NZDT (UTC+13) in October 2026
 const NOW = Date.parse("2026-10-23T03:00:00Z"); // 16:00 on the 23rd there
+const OWNER = { conv: OWNER_CONV, key: OWNER_KEY, zone: ZONE };
 const file = convPaths(OWNER_CONV).messages;
 const friendFile = convPaths("friend-bob").messages;
 let n = 0;
@@ -36,7 +37,7 @@ line(file, "2026-10-22T10:00:00Z", "triage", { what: "Kept a mail from Sam", why
 line(friendFile, "2026-10-22T11:30:00Z", "mail", { what: "FRIEND SECRET", why }); // (another conversation's log is never read)
 
 test("entries are grouped by day in the owner's zone, newest first, older days collapsed", () => {
-  const html = donePage(file, NOW, ZONE, true);
+  const html = donePage(OWNER, NOW, true);
   const at = ["Today", "Yesterday", "Tue, 20 Oct 2026"].map((h) => html.indexOf(`<summary>${h}`));
   assert.ok(at.every((i) => i >= 0), html);
   assert.deepEqual([...at].sort((a, b) => a - b), at);
@@ -50,18 +51,18 @@ test("entries are grouped by day in the owner's zone, newest first, older days c
   assert.ok(!html.includes("Kept a mail from Sam")); // (the per-mail triage log is not an action)
   assert.ok(!html.includes("FRIEND SECRET"));
   assert.ok(html.includes("&#60;b&#62;lunch")); // (escaped)
-  assert.ok(donePage(file, NOW, ZONE, true, undefined, undefined, BASE).includes(`<a class="nav" href="${BASE}">`));
+  assert.ok(donePage(OWNER, NOW, true, undefined, undefined, BASE).includes(`<a class="nav" href="${BASE}">`));
 });
 
 test("an entry with an undo the code cannot do says to ask, with no button", () => {
-  const html = donePage(file, NOW, ZONE, true, "tok");
+  const html = donePage(OWNER, NOW, true, "tok");
   assert.ok(html.includes("ask me to undo"));
   assert.ok(!html.includes('class="undo"'));
 });
 
 test("no token and no nonce: no buttons and no script; a script gets the nonce", () => {
-  assert.ok(!donePage(file, NOW, ZONE, true).includes("<script"));
-  assert.match(donePage(file, NOW, ZONE, true, "tok", "N0NCE"), /<script nonce="N0NCE">/);
+  assert.ok(!donePage(OWNER, NOW, true).includes("<script"));
+  assert.match(donePage(OWNER, NOW, true, "tok", "N0NCE"), /<script nonce="N0NCE">/);
 });
 
 // ---- undo ----
@@ -76,7 +77,7 @@ const post = (port: number, path: string, o: { host?: string; origin?: string | 
   });
 
 async function withServer(restore: ((id: string) => Promise<number>) | undefined, fn: (port: number, token: string) => Promise<void>): Promise<void> {
-  const { port, close } = await listening({ done: ownerDonePage(restore) });
+  const { port, close } = await listening({ restore });
   try {
     await fn(port, /name="token" value="([0-9a-f]+)"/.exec(await page(port))?.[1] ?? "");
   } finally {
@@ -85,7 +86,7 @@ async function withServer(restore: ((id: string) => Promise<number>) | undefined
 }
 const get = (port: number, path: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${port}${BASE}${path}`, { headers: { cookie: COOKIE }, ...init });
 const page = async (port: number) => (await get(port, "/done")).text();
-const journal = () => donePage(file, Date.now(), ZONE, true);
+const journal = () => donePage(OWNER, Date.now(), true);
 const recent = (): number => Date.now() - 60_000 + n++;
 
 test("an archived mail is put back through the restore function, journaled, and then has no button", async () => {
@@ -159,13 +160,4 @@ test("an undo needs the token, the page's own origin; an unknown or code-less en
     const r = await get(port, "/done");
     assert.match(r.headers.get("content-security-policy")!, /script-src 'nonce-/);
   });
-});
-
-test("without the second page /done is not served", async () => {
-  const { port, close } = await listening();
-  try {
-    assert.equal((await get(port, "/done")).status, 404);
-  } finally {
-    close();
-  }
 });

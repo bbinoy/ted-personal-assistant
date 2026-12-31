@@ -6,7 +6,7 @@ import type { TasksPageOptions } from "../src/modules/tasks/pageserver.ts";
 const { tasksPageServer } = await import("../src/modules/tasks/pageserver.ts");
 const { pageLink, pinState, setPin, unlockPass } = await import("../src/core/pagelinks.ts");
 
-export const PIN = "483920";
+export const PIN = "4839";
 
 /** The path of a conversation's page and the cookie of a device that has entered its PIN. */
 export async function unlocked(conv: string): Promise<{ base: string; cookie: string }> {

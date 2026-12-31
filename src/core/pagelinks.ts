@@ -57,12 +57,13 @@ export function pinState(conv: ConvId, page: Page): "unset" | "set" | "dead" {
   return !r?.pin ? "unset" : r.tries >= PIN_TRIES ? "dead" : "set";
 }
 
-/** Why a PIN cannot be chosen, in words for the page, or undefined when it can. The first ones a guesser tries (123456, 111111, 121212) are refused: they are what 10 tries would find. */
+/** Why a PIN cannot be chosen, in words for the page, or undefined when it can. The first ones a guesser tries (1234, 1111, 1212, a year) are refused: they are what 10 tries would find. */
 export function pinProblem(pin: string): string | undefined {
-  if (!/^\d{6,12}$/.test(pin)) return "Use 6 to 12 digits.";
+  if (!/^\d{4,6}$/.test(pin)) return "Use 4 to 6 digits.";
   const step = pin.charCodeAt(1) - pin.charCodeAt(0);
   const run = Math.abs(step) <= 1 && [...pin].every((_, i) => i === 0 || pin.charCodeAt(i) - pin.charCodeAt(i - 1) === step);
-  return run || new Set(pin).size < 4 ? "That one is too easy to guess. Use at least four different digits, not in a row." : undefined;
+  const plain = new Set(pin).size < (pin.length === 4 ? 3 : 4) || /^(19|20)\d\d$/.test(pin);
+  return run || plain ? "That one is too easy to guess. Use no year, no digits in a row and few repeats." : undefined;
 }
 
 /** Sets the first PIN. False when somebody was faster: a PIN is only ever set once per link. */

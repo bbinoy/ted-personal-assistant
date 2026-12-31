@@ -54,7 +54,7 @@ test("the first visit chooses the PIN, and nothing of the list is shown before; 
     }
     assert.deepEqual([(await ask(`${base}/token`)).status, (await ask(`${base}/${g.id}/done`, { form: { token: "x" } })).status], [401, 401]);
     assert.equal((await ask(`${base}/pin`, { form: { pin: PIN, again: "111222" } })).status, 400);
-    for (const weak of ["1234", "123456", "987654", "111111", "121212", "112233", "abcdef", "1".repeat(20)]) assert.equal((await ask(`${base}/pin`, { form: both(weak) })).status, 400, weak);
+    for (const weak of ["482", "4839201", "1234", "9876", "1111", "1212", "1987", "2004", "123456", "121212", "112233", "abcd"]) assert.equal((await ask(`${base}/pin`, { form: both(weak) })).status, 400, weak);
     assert.equal((await ask(`${base}/pin`, { form: both(PIN), origin: "https://evil.example" })).status, 403);
     assert.equal((await ask(`${base}/pin`, { form: both(PIN), origin: null })).status, 403);
     assert.equal(L.pinState(g.conv, "tasks"), "unset");
@@ -155,7 +155,7 @@ test("search engines are told no on every answer, and a link leaves in no Refere
   });
 });
 
-test("a friend and a group see and change their own list only, in the history as themselves, and have no page of what was done", async () => {
+test("a friend and a group see and change their own list only, in the history as themselves", async () => {
   const rec = T.addTenant({ aci: "44444444-4444-4555-8666-777777777777", name: "Robin" })!;
   const hers = { key: `tenant:${rec.id}`, conv: friendConvId(rec.id), id: add(`tenant:${rec.id}`, "Water the ferns") };
   const g = newGroup();
@@ -166,8 +166,6 @@ test("a friend and a group see and change their own list only, in the history as
       const { cookie } = await ask(`${base}/pin`, { form: both(PIN) });
       const html = (await ask(base, { cookie })).body;
       assert.ok(html.includes(S.getItem(c.key, c.id)!.title) && !html.includes("Owner errand"));
-      assert.ok(!html.includes(`${base}/done"`));
-      assert.equal((await ask(`${base}/done`, { cookie })).status, 404);
       const token = /name="token" value="([0-9a-f]+)"/.exec(html)![1]!;
       assert.equal((await ask(`${base}/${c.id}/done`, { cookie, form: { token } })).status, 303);
       assert.equal(S.getItem(c.key, c.id)!.status, "done");
@@ -182,7 +180,43 @@ test("a friend and a group see and change their own list only, in the history as
     T.setStatus(rec.id, "suspended");
     assert.equal((await ask(base)).status, 404, "a suspended friend's page is gone");
     assert.equal((await ask(linkOf(newGroup(rec.id).conv))).status, 404, "and the groups she sponsors");
-  }, { done: { read: () => "journal", undo: async () => true } });
+  });
+});
+
+test("everybody has their own page of what was done: own journal, own undo, and never the owner's mailbox", async () => {
+  const { recordMessage } = await import("../src/core/messages.ts");
+  const { journalText } = await import("../src/core/sinks/journalsink.ts");
+  const { convPaths } = await import("../src/core/convpaths.ts");
+  const rec = T.addTenant({ aci: "55555555-4444-4555-8666-777777777777", name: "Kim" })!;
+  const g = newGroup();
+  const all = [{ key: "owner", conv: "owner", by: "owner" }, { key: `tenant:${rec.id}`, conv: friendConvId(rec.id), by: "friend" }, { key: g.key, conv: g.conv, by: "a member" }].map((c, i) => {
+    const id = add(c.key, `Added in ${i}`);
+    const at = Date.now() - 60_000 + i * 10;
+    const line = (ts: number, cat: string, what: string, undo: string) => recordMessage("journal", ts, journalText({ what, why: { text: "a look" }, undo }), new Date(ts), convPaths(c.conv).messages, { cat });
+    line(at, "task", `Added task #${id} 'Added in ${i}'`, `say 'drop task #${id}'`);
+    line(at + 1, "archive", `Archived “Newsletter ${i}”`, `npm run restore mail${i}, or say 'restore that'`);
+    return { ...c, id, at };
+  });
+  const restored: string[] = [];
+  await served(async (ask) => {
+    for (const [i, c] of all.entries()) {
+      const base = linkOf(c.conv);
+      assert.deepEqual([(await ask(`${base}/done`)).status, (await ask(`${base}/done/${c.at}/undo`, { form: { token: "x" } })).status], [401, 401], "not without the PIN");
+      const { cookie } = await ask(`${base}/pin`, { form: both(PIN) });
+      assert.ok((await ask(base, { cookie })).body.includes(`href="${base}/done"`));
+      const html = (await ask(`${base}/done`, { cookie })).body;
+      for (const j of all.keys()) assert.equal(html.includes(`Newsletter ${j}`), i === j, `${c.by} sees journal ${j}`);
+      const token = /name="token" value="([0-9a-f]+)"/.exec(html)![1]!;
+      const undo = async (at: number) => (await ask(`${base}/done/${at}/undo`, { cookie, form: { token } })).status;
+      assert.equal(await undo(all[(i + 1) % 3]!.at), 404, "another conversation's entry is not there");
+      assert.equal(await undo(c.at), 303);
+      assert.equal(S.getItem(c.key, c.id)!.status, "dropped");
+      assert.equal(convDb(c.conv).get<{ by: string }>("SELECT by FROM task_events ORDER BY id DESC LIMIT 1")!.by, c.by);
+      assert.equal(html.includes(`/done/${c.at + 1}/undo`), i === 0);
+      assert.equal(await undo(c.at + 1), i === 0 ? 303 : 404);
+    }
+  }, { restore: async (id) => (restored.push(id), 0) });
+  assert.deepEqual(restored, ["mail0"]);
 });
 
 test("a link opens its own page only; a group nobody sponsors and a forgotten conversation have none", async () => {
