@@ -208,12 +208,12 @@ test("everybody has their own page of what was done: own journal, own undo, and 
       for (const j of all.keys()) assert.equal(html.includes(`Newsletter ${j}`), i === j, `${c.by} sees journal ${j}`);
       const token = /name="token" value="([0-9a-f]+)"/.exec(html)![1]!;
       const undo = async (at: number) => (await ask(`${base}/done/${at}/undo`, { cookie, form: { token } })).status;
-      assert.equal(await undo(all[(i + 1) % 3]!.at), 404, "another conversation's entry is not there");
+      assert.equal(await undo(all[(i + 1) % 3]!.at), 410, "another conversation's entry is not there");
       assert.equal(await undo(c.at), 303);
       assert.equal(S.getItem(c.key, c.id)!.status, "dropped");
       assert.equal(convDb(c.conv).get<{ by: string }>("SELECT by FROM task_events ORDER BY id DESC LIMIT 1")!.by, c.by);
       assert.equal(html.includes(`/done/${c.at + 1}/undo`), i === 0);
-      assert.equal(await undo(c.at + 1), i === 0 ? 303 : 404);
+      assert.equal(await undo(c.at + 1), i === 0 ? 303 : 410);
     }
   }, { restore: async (id) => (restored.push(id), 0) });
   assert.deepEqual(restored, ["mail0"]);

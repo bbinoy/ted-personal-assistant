@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { icon, PUP_ART, PUP_JS, UI_CSS } from "../core/ui.ts";
+import { OUTBOX } from "../core/pageapp.ts";
+import { esc, icon, pageStart, PUP_ART, PUP_JS } from "../core/ui.ts";
 import { counts, dueClass, isFocus, listItems, type Item } from "./store.ts";
 import { parseQuick } from "./quickdate.ts";
 import { dueLabel, localOf, todayIn } from "./when.ts";
@@ -9,7 +10,6 @@ import { BUCKETS, FOCUS, groupOpen, subGroups, type Bucket } from "./render.ts";
 // modules/tasks/pageserver.ts serves it under the conversation's own secret link, behind its PIN; `base` is that link's path, and every address in the page starts with it.
 // The look is core/ui.css, shared with the learning cards, plus taskspage.css.
 
-export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const KIND = { task: "task", i_owe: "I owe", owed_to_me: "waiting on" } as const;
 const WEEK = 7; // the "done" window, in days
 const DAY = 86_400_000;
@@ -98,18 +98,17 @@ const bucket = (b: Bucket, items: readonly Item[], now: number, zone: string, ba
 
 /**
  * The one inline script (allowed by the response's CSP nonce, nothing else may run). Every action (a tick, a date button, a pin, a rename by its button or a double click, an add from the Cmd+K / Ctrl+K palette or its + button) goes one way, `act`:
- * into a queue in localStorage with the moment it was made, painted on the page at once, then sent oldest first. It leaves the queue only when the server has it, so what is done while the computer is off or asleep is sent when
- * the page next reaches it: on the next action, on opening or returning to the page, on "online" and on the page's own reload every minute (not while sending or editing, or just after a date button, so a reshuffle does not jump).
- * What it keeps in the browser is named by the link (B), so two conversations' pages on one device do not mix. The token is asked for before sending: the one in a kept page is from before a restart (a refusal there means the page is locked or its link replaced: it reloads, and the queue waits for the PIN). parseQuick, stepDate and dueLabel are inlined from their own source, so the page shows what the server will do. A pin, an add and anything sent late reload the page.
- * A tick waits UNDO_MS in the queue before it is sent, so "Undo" just takes it out again; any other action, or leaving the page, sends it at once (by a beacon when leaving: it stays queued too, and the server never does one twice).
+ * into the outbox (core/pageoutbox.js: kept in localStorage with the moment it was made, sent oldest first, gone only when the server has it), and is painted on the page at once. The page reloads itself every minute (not while
+ * sending or editing, or just after a date button, so a reshuffle does not jump), and after a pin, an add and anything sent late. What it keeps in the browser is named by the link (B), so two conversations' pages on one
+ * device do not mix. parseQuick, stepDate and dueLabel are inlined from their own source, so the page shows what the server will do.
+ * A tick is held in the outbox for UNDO_MS, so "Undo" just takes it out again.
  * The pill buttons filter the rows client-side (a row shows when it has every selected pill; the selection is kept in localStorage). A reload keeps which sections are open and where it was scrolled (sessionStorage).
- * It registers the service worker (SW below), so an installed app still opens the last copy when the computer is off; a copy older than the reloads says so in the header line. Without script the forms post and the server redirects back.
+ * An installed app still opens the last copy when the computer is off (core/pageworker.js); a copy older than the reloads says so in the header line. Without script the forms post and the server redirects back.
  */
 const UNDO_MS = 6000;
 const SCRIPT = String.raw`(()=>{
 ${PUP_JS}document.documentElement.classList.add("js");
 const B=document.body.dataset.base;
-try{navigator.serviceWorker.register(B+"/sw.js",{scope:B})}catch(e){}
 const $=(q,e=document)=>e.querySelector(q),$$=(q,e=document)=>[...e.querySelectorAll(q)];
 const H=$(".h"),N=document.createElement("span"),note=$("#note"),SUM=$("#sum"),T=$("#toast"),C=$("#cmdk"),pup=PUP.el(),spot=$("#pup");H.append(N);spot.append(pup);
 if(Date.now()-H.dataset.at>150000)H.append(" · offline copy of "+new Date(+H.dataset.at).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}));
@@ -136,9 +135,7 @@ const dueLabel=${dueLabel};
 const now=()=>{const d=new Date;return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const hint=(t)=>{const p=parseQuick(t,now());return p.due?p.title+" · "+dueLabel(p.due,now()):t};
 const more=(li,on)=>{$$("li.open").forEach((x)=>{if(x!==li)more(x,false)});li.classList.toggle("open",on);$(".more",li).setAttribute("aria-expanded",on)};
-let mem=[],q=0,busy=false,again=false,held=0,timer;
-const queue=()=>{try{return JSON.parse(localStorage.getItem(B+"#queue")||"[]")}catch(e){return mem}};
-const keep=(v)=>{mem=v;try{localStorage.setItem(B+"#queue",JSON.stringify(v))}catch(e){}};
+let q=0,again=false;
 const paint=(a)=>{const[id,what]=a.path.split("/");
 if(id==="add"){let d=$("#wait");if(!d){d=document.createElement("details");d.id="wait";d.className="sec";d.dataset.k="Waiting to be added";d.open=true;d.innerHTML='<summary>Waiting to be added <span class="n"></span><span class="peek"></span></summary><ul class="sheet list"></ul>';note.before(d)}
 const li=document.createElement("li"),t=document.createElement("span");li.className="fin";t.className="t";t.textContent=hint(a.f.title);li.append(t);$("ul",d).append(li);apply();return}
@@ -151,19 +148,16 @@ d.textContent=dueLabel(due,now());li.classList.remove("late");
 ["earlier","later"].forEach((x)=>{const b=$('[value="'+x+'"]',li),n=(x==="later"||to>now())&&stepDate(due,x,now());b.disabled=!n;$(".l",b).textContent=n?dueLabel(n,now()):"Earlier"})}
 else{more(li,false);li.classList.add("gone");setTimeout(apply,450)}};
 try{if(S.getItem(B+"#lost")){S.removeItem(B+"#lost");N.textContent=" · a change could not be made"}}catch(e){}
-const send=async()=>{if(busy||!queue().length||queue()[0].at===held)return;busy=true;
-const hit=(p,o)=>fetch(B+"/"+p,{cache:"no-store",redirect:"manual",signal:AbortSignal.timeout?AbortSignal.timeout(8000):undefined,...o});
-try{const r=await hit("token");if(r.status===401||r.status===404)return location.reload();if(!r.ok)throw 0;const token=await r.text();
-for(let a;(a=queue()[0])&&a.at!==held;){const r=await hit(a.path,{method:"POST",body:new URLSearchParams({...a.f,at:a.at,token})});
-if(!r.ok&&r.type!=="opaqueredirect"){if(![400,404,409,413].includes(r.status))throw 0;if(r.status!==404)try{again=true;S.setItem(B+"#lost","1")}catch(e){}}
-keep(queue().filter((x)=>x.at!==a.at))}
-busy=false;N.textContent="";
-if(again&&!held&&!$(".t input")&&(!C||C.hidden)){save();location.reload()}else fetch(B).catch(()=>{});
-}catch(x){busy=false;again=true;const n=queue().filter((a)=>a.at!==held).length;N.textContent=n?" · "+n+(n===1?" change":" changes")+" waiting to sync":""}};
-const free=()=>{clearTimeout(timer);held=0;pup.classList.remove("near");if(T)T.hidden=true};
-const act=(path,f)=>{free();const l=queue(),a={path,f,at:Math.max(Date.now(),...l.map((x)=>x.at+1))};keep([...l,a]);if(/add$|focus$/.test(path))again=true;if(/move$/.test(path))q=Date.now();
-paint(a);const li=/done$/.test(path)&&$('li[data-id="'+path.split("/")[0]+'"]');
-if(li&&T){held=a.at;$("span",T).textContent="Done: "+text(li);$("button",T).onclick=()=>{keep(queue().filter((x)=>x.at!==a.at));free();li.classList.remove("gone");apply();send()};T.hidden=false;pup.classList.toggle("near",spot.getBoundingClientRect().top<0);PUP.react("cheer");timer=setTimeout(()=>{free();send()},${UNDO_MS})}
+const box=(${OUTBOX})({base:B,key:B+"#queue",token:C?C.dataset.token:"",
+request:(a,token)=>["/"+a.path,{method:"POST",body:new URLSearchParams({...a.f,at:a.at,token})}],
+refused:(a,status)=>{if(status!==410)try{again=true;S.setItem(B+"#lost","1")}catch(e){}},
+freed:()=>{pup.classList.remove("near");if(T)T.hidden=true},
+state:(away)=>{if(away)again=true;const n=box.list().filter((a)=>a.at!==box.held()).length;N.textContent=away&&n?" · "+n+(n===1?" change":" changes")+" waiting to sync":"";
+if(away||box.held())return;if(again&&!$(".t input")&&(!C||C.hidden)){save();location.reload()}else fetch(B).catch(()=>{})}});
+const send=()=>{if(box.list().length&&box.list()[0].at!==box.held())box.flush()};
+const act=(path,f)=>{const li=T&&/done$/.test(path)&&$('li[data-id="'+path.split("/")[0]+'"]'),a=box.add({path,f},li?${UNDO_MS}:0);if(/add$|focus$/.test(path))again=true;if(/move$/.test(path))q=Date.now();
+paint(a);
+if(li){$("span",T).textContent="Done: "+text(li);$("button",T).onclick=()=>{box.drop(a.at);box.free();li.classList.remove("gone");apply();send()};T.hidden=false;pup.classList.toggle("near",spot.getBoundingClientRect().top<0);PUP.react("cheer")}
 send()};
 apply();
 try{const v=JSON.parse(S.getItem(K)||"null");S.removeItem(K);if(v){secs().forEach((d)=>{if(d.dataset.k in v.o)d.open=v.o[d.dataset.k]});const li=v.r&&$('li[data-id="'+v.r+'"]');if(li)more(li,true);scrollTo(0,v.y)}}catch(e){}
@@ -197,18 +191,12 @@ document.addEventListener("dblclick",(e)=>{const t=e.target.closest("li[data-id]
 const mouse=matchMedia("(hover:hover) and (pointer:fine)");
 document.addEventListener("click",(e)=>{const li=e.target.closest("li[data-id]");if(!li)return;
 if(e.target.closest(".ren")){more(li,false);edit(li)}else if(e.target.closest(".more")||(!mouse.matches&&!e.target.closest("button,input"))){more(li,!li.classList.contains("open"));if(li.matches(".open"))li.scrollIntoView({block:"nearest",behavior:"smooth"})}});
-setInterval(()=>{if(busy||held||$(".t input")||(C&&!C.hidden)||Date.now()-q<20000)return;save();location.reload()},60000);
+setInterval(()=>{if(box.busy()||box.held()||$(".t input")||(C&&!C.hidden)||Date.now()-q<20000)return;save();location.reload()},60000);
 document.addEventListener("submit",(e)=>{const f=e.target,b=e.submitter;e.preventDefault();
 if(!f.closest(".gone"))act(new URL(f.action).pathname.slice(B.length+1),b&&b.name?{[b.name]:b.value}:{})});
-if(queue().length){again=true;queue().forEach(paint);send()}
-addEventListener("online",send);document.addEventListener("visibilitychange",()=>{
-if(document.hidden&&held){const a=queue().find((x)=>x.at===held);if(a)navigator.sendBeacon(B+"/"+a.path,new URLSearchParams({...a.f,at:a.at,token:C.dataset.token}));free()}
-send()});
+if(box.list().length){again=true;box.list().forEach(paint);send()}
 })();`;
 
-/** The start of every page of this link: the shared look (core/ui.css) and the page's own `css`. Search engines are told not to list it (the server says so in a header too). `live`: without script it refreshes itself. */
-const pageStart = (title: string, css: string, base: string, live: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">${live ? '<noscript><meta http-equiv="refresh" content="60"></noscript>' : ""}<meta name="robots" content="noindex, nofollow, noarchive"><title>${title}</title><link rel="icon" href="${esc(base)}/favicon.svg" type="image/svg+xml"><link rel="manifest" href="${esc(base)}/manifest.webmanifest"><link rel="apple-touch-icon" href="${esc(base)}/icon-192.png"><meta name="theme-color" content="#0f6c6c" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#062224" media="(prefers-color-scheme: dark)"><style>
-${UI_CSS}${css}</style></head><body data-base="${esc(base)}"><main id="app">`;
 /** The start of the two pages behind the PIN, with a header: the `title`, the line under it and what stands at its right and left. */
 export const pageHead = (title: string, css: string, base: string, line: string, right: string, left = ""): string => `${pageStart(title, css, base, true)}<header class="top">${left}<div class="hello"><h1>${title}</h1>${line}</div>${right}</header>`;
 /** The link in each page's header to the other one. */
@@ -227,20 +215,4 @@ export function tasksPage(key: string, now: number, zone: string, token?: string
 ${nonce ? pillBar([...open, ...done]) : ""}<p id="note"${note ? "" : " hidden"}>${note}</p>
 ${BUCKETS.map((b) => bucket(b, g[b], now, zone, base, token)).join("")}
 ${section("Done in the last 7 days", done.length, done.map((i) => doneRow(i, now, zone)).join(""), false, " past")}</main>${nonce && token ? `<div id="toast" class="sheet" role="status" hidden><span></span><button type="button">Undo</button></div><div id="cmdk" data-token="${esc(token)}" role="dialog" aria-modal="true" aria-label="Find or add a task" hidden><div class="sheet"><input class="field" type="text" placeholder="Find a task or add one" aria-label="Find a task or add one" maxlength="200" autocomplete="off" enterkeyhint="go"><ul></ul></div></div>` : ""}${nonce ? `${PUP_ART}<script nonce="${nonce}">${SCRIPT}</script>` : ""}</body></html>`;
-}
-
-// What only the PIN page has.
-const LOCK_CSS = `#app{max-width:400px;padding-top:calc(var(--st) + 14vh)}h1{font-size:28px;margin-bottom:8px}p{margin:0 0 18px;color:var(--on)}label{display:block;margin-bottom:14px;font-size:14px;font-weight:600}.field{margin-top:6px;font-size:22px;letter-spacing:.25em}.btn{margin-top:6px}.err{padding:12px 16px;border-radius:14px;background:var(--sheet);color:var(--warn);font-weight:600}.n{margin-top:20px;font-size:14px}`;
-
-/** The page that asks for the PIN: chosen by whoever opens the link first ("unset"), asked for after that ("set"); "dead" after too many wrong ones; "gone": the link opens nothing (any more). It holds nothing of the conversation's and has no script. */
-export function lockPage(base: string, state: "unset" | "set" | "dead" | "gone", problem?: string): string {
-  const field = (name: string, label: string, auto: string): string => `<label>${label}<input class="field" name="${name}" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" required autocomplete="${auto}"${name === "pin" ? " autofocus" : ""}></label>`;
-  const form = (fields: string, button: string): string => `${problem ? `<p class="err" role="alert">${esc(problem)}</p>` : ""}<form method="post" action="${esc(base)}/pin">${fields}<button class="btn primary wide">${button}</button></form>`;
-  const body = {
-    unset: `<h1>Choose a PIN</h1><p>This page needs a PIN of 4 to 6 digits. It is asked for on every new device, and again after 30 days. In a group, everyone uses the same one.</p>${form(field("pin", "PIN", "new-password") + field("again", "PIN again", "new-password"), "Set PIN")}<p class="n">Do not send the PIN in the chat this link was posted in. If you forget it, ask there for a new link.</p>`,
-    set: `<h1>Enter the PIN</h1>${form(field("pin", "PIN", "current-password"), "Unlock")}<p class="n">Never set one, or forgot it? Ask in the chat for a new link: the old one stops working and you choose a new PIN.</p>`,
-    dead: "<h1>Locked</h1><p>There were too many wrong PINs, so this link takes no more. Ask in the chat for a new link and choose a new PIN there.</p>",
-    gone: "<h1>This link does not work</h1><p>It may have been replaced. Ask in the chat for the task page.</p>",
-  }[state];
-  return `${pageStart("Tasks", LOCK_CSS, base, false)}${body}</main></body></html>`;
 }

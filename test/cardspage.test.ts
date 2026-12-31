@@ -15,11 +15,18 @@ const { groupConvId, friendConvId, convPaths } = await import("../src/core/convp
 const { recordMessage } = await import("../src/core/messages.ts");
 const { addTenant } = await import("../src/tenants/tenants.ts");
 const { convDb } = await import("../src/core/convdb.ts");
+const { setSponsor } = await import("../src/conversation/groupstore.ts");
+const { OWNER_CONV } = await import("../src/core/convpaths.ts");
 
 const NOON = Date.parse("2026-05-12T10:00:00Z");
 let n = 0;
-const fresh = () => groupConvId(`cardspage-${++n}`);
-const priv = () => friendConvId(`cardspage${++n}`); // a private chat: one person, the implicit learner
+const fresh = (sponsor = "owner") => {
+  const key = `cardspage-${++n}`;
+  setSponsor(key, sponsor, "Class");
+  return groupConvId(key);
+};
+const friend = () => addTenant({ aci: `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`, name: `Friend ${n}` })!.id;
+const priv = () => friendConvId(friend()); // a private chat: one person, the implicit learner
 const say = (c: string, who: string, text = "hello") => recordMessage("member", ++n + 1_000, `${who}: ${text}`, new Date(NOON), convPaths(c as never).messages); // a member's line in the group's log
 
 async function serve(o: { perIpPerMinute?: number; perTokenPerMinute?: number } = {}) {
@@ -28,7 +35,7 @@ async function serve(o: { perIpPerMinute?: number; perTokenPerMinute?: number } 
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { base, close: () => server.close() };
 }
-const post = (url: string, body: string, headers: Record<string, string> = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+const post = (url: string, body: string, headers: Record<string, string> = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", origin: "https://ted.example.org", ...headers }, body });
 
 test("page: the HTML for a valid link, with the security headers, and nothing for anything else", async () => {
   const c = fresh();
@@ -43,7 +50,8 @@ test("page: the HTML for a valid link, with the security headers, and nothing fo
       assert.match(r.headers.get("content-type")!, /^text\/html/);
       assert.match(await r.text(), /<main id="app"/);
       assert.equal(r.headers.get("cache-control"), "no-store");
-      assert.equal(r.headers.get("referrer-policy"), "no-referrer");
+      assert.equal(r.headers.get("referrer-policy"), "same-origin");
+      assert.equal(r.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
       assert.equal(r.headers.get("x-content-type-options"), "nosniff");
       assert.equal(r.headers.get("x-frame-options"), "DENY");
       assert.equal(r.headers.get("set-cookie"), null);
@@ -55,10 +63,10 @@ test("page: the HTML for a valid link, with the security headers, and nothing fo
     }
     assert.equal((await fetch(`${s.base}/learn/${revoked}`)).status, 404, "the old link of a renewed conversation is revoked");
     assert.equal((await fetch(`${s.base}/learn/${other}`)).status, 200, "another conversation's link is its own");
-    for (const p of ["/learn/AAAAAAAAAAAAAAAAAAAAAA", "/learn/short", "/learn/", "/learn", "/", "/healthz", "/tasks", `/learn/${token}/other`, `/learn/${token}/../x`, "/learn/%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00"]) {
+    for (const p of ["/learn/AAAAAAAAAAAAAAAAAAAAAA", "/learn/short", "/learn/", "/learn", "/", "/tasks", `/learn/${token}/other`, `/learn/${token}/../x`, "/learn/%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00%00"]) {
       const r = await fetch(s.base + p);
       assert.equal(r.status, 404, p);
-      assert.equal(await r.text(), "", "no detail");
+      assert.match(await r.text(), /^not found$|This link does not work/, "no detail");
     }
   } finally {
     s.close();
@@ -105,7 +113,7 @@ test("state: a private chat has no picker; a group asks who, from its members an
     let j = await (await get(t1)).json();
     assert.deepEqual([j.pick, j.learners, j.learner, j.cards.map((x: { front: string }) => x.front)], [false, [], null, ["y"]], "one person: the implicit learner, no personal cards of a name");
     assert.equal((await get(t1, "?learner=Sam")).status, 400, "a name in a private chat is refused");
-    assert.equal(j.name, null, "a private chat with no friend on record: no name to greet");
+    assert.equal((await (await get(S.cardLink(OWNER_CONV))).json()).name, null, "the owner, with no name set: no name to greet");
     const c3 = friendConvId(addTenant({ aci: "00000000-0000-4000-8000-0000000000c3", name: " Mara  Silva " })!.id);
     assert.equal((await (await get(S.cardLink(c3))).json()).name, "Mara", "a friend's chat: her first name, for the greeting");
 
@@ -185,7 +193,7 @@ test("review: updates the memory, due and stats, is recorded as web, and refuses
       assert.equal((await post(url, bad)).status, 400, bad);
     }
     assert.equal((await post(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/review`, JSON.stringify({ learner: null, card: 1, right: true }))).status, 404);
-    assert.equal((await fetch(url)).status, 405);
+    assert.equal((await fetch(url)).status, 404);
   } finally {
     s.close();
   }
@@ -220,12 +228,12 @@ test("review: a wrong content type, a foreign Origin and a big body are refused;
     assert.equal((await post(url, ok, { origin: "https://evil.example.com" })).status, 403);
     assert.equal((await post(url, ok, { origin: "null" })).status, 403);
     assert.equal((await post(url, ok, { origin: "http://127.0.0.1.evil.example.com" })).status, 403);
-    const big = await post(url, JSON.stringify({ learner: null, card: id, right: true, pad: "x".repeat(4000) }));
+    const big = await post(url, JSON.stringify({ learner: null, card: id, right: true, pad: "x".repeat(5000) }));
     assert.equal(big.status, 413);
     assert.equal(convDb(c).num("SELECT COUNT(*) FROM card_reviews"), 0, "nothing was recorded");
     assert.equal((await post(url, ok, { origin: "https://ted.example.org" })).status, 200);
     assert.equal((await post(url, ok, { origin: s.base })).status, 200);
-    assert.equal((await post(url, ok)).status, 200, "no Origin (not a browser page): the token is the credential");
+    assert.equal((await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: ok })).status, 403, "no Origin: no page of ours");
   } finally {
     s.close();
   }
@@ -322,11 +330,11 @@ test("app: each link has its own manifest and icons, so the installed app opens 
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-type")!, /^application\/manifest\+json/);
     assert.match(r.headers.get("content-security-policy")!, /manifest-src 'self'/);
-    const m = (await r.json()) as { start_url: string; scope: string; display: string; icons: { src: string; sizes: string; purpose?: string }[] };
-    assert.deepEqual([m.start_url, m.scope, m.display], ["./", "./", "standalone"], "relative to the manifest: the link's own deck");
+    const m = (await r.json()) as { id: string; start_url: string; scope: string; display: string; icons: { src: string; sizes: string; purpose?: string }[] };
+    assert.deepEqual([m.id, m.start_url, m.scope, m.display], [...Array(3).fill(`/learn/${token}`), "standalone"], "the link's own deck, an app of its own");
     assert.deepEqual(m.icons.map((i) => [i.sizes, i.purpose ?? "any"]), [["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"]]);
     for (const i of m.icons) {
-      const png = await fetch(`${s.base}/learn/${token}/${i.src}`);
+      const png = await fetch(s.base + i.src);
       assert.equal(png.status, 200, i.src);
       assert.equal(png.headers.get("content-type"), "image/png");
       assert.deepEqual([...new Uint8Array(await png.arrayBuffer()).slice(1, 4)], [0x50, 0x4e, 0x47], "a PNG");
@@ -356,6 +364,10 @@ test("review: an answer given while Ted was away counts for its own day, once, a
     assert.deepEqual([j.card.last, j.card.due, j.stats.rightStreak], ["2026-05-11", "2026-05-13", 2], "answered in chat since: the late one is logged, the newer one stands");
     await send(r!.id, true, NOON + DAY);
     assert.equal(convDb(c).num("SELECT MAX(at) FROM card_reviews"), NOON, "a clock that is ahead: now at the latest");
+    const rows = () => convDb(c).num("SELECT COUNT(*) FROM card_reviews");
+    const before = rows();
+    await send(r!.id, true, NOON + DAY);
+    assert.equal(rows(), before, "and sent again: recorded once");
   } finally {
     s.close();
   }
@@ -369,11 +381,36 @@ test("away: the page's worker is the link's own, and a database under repair is 
   try {
     const w = await fetch(`${s.base}/learn/${token}/sw.js`);
     assert.deepEqual([w.status, w.headers.get("content-type"), w.headers.get("service-worker-allowed")], [200, "text/javascript; charset=utf-8", `/learn/${token}`]);
-    assert.match(w.headers.get("content-security-policy")!, /worker-src 'self'/);
+    assert.equal(w.headers.get("content-security-policy"), "default-src 'none'; connect-src 'self'");
     assert.equal((await fetch(`${s.base}/learn/AAAAAAAAAAAAAAAAAAAAAA/sw.js`)).status, 404);
     writeFileSync(`${convPaths(c).db}.damaged`, JSON.stringify({ at: new Date(NOON).toISOString(), keptAs: "x" }));
     assert.equal((await fetch(`${s.base}/learn/${token}/state`)).status, 503);
     assert.equal((await post(`${s.base}/learn/${token}/review`, JSON.stringify({ learner: null, card: 1, right: true }))).status, 503);
+  } finally {
+    s.close();
+  }
+});
+
+test("access: a suspended friend's link, and one of a group nobody sponsors, opens nothing; back in, the same link works", async () => {
+  const { setStatus } = await import("../src/tenants/tenants.ts");
+  const id = friend();
+  const [hers, group, orphan] = [friendConvId(id), fresh(id), groupConvId("cardspage-nobody")];
+  for (const c of [hers, group, orphan]) S.addCards(c, [{ front: "Secret front", back: "A" }], NOON);
+  const s = await serve();
+  try {
+    const all = async (c: string) => {
+      const link = `${s.base}/learn/${S.cardLink(c as never)}`;
+      const r = await fetch(link);
+      return [r.status, (await fetch(`${link}/state`)).status, (await post(`${link}/review`, JSON.stringify({ learner: null, card: 1, right: true }))).status, /Ask in the chat for the cards page/.test(await r.text())];
+    };
+    const gone = [404, 404, 404, true];
+    assert.deepEqual(await all(hers), [200, 200, 200, false]);
+    assert.deepEqual(await all(orphan), gone);
+    setStatus(id, "suspended");
+    assert.deepEqual([await all(hers), await all(group)], [gone, gone]);
+    assert.equal(convDb(hers).num("SELECT COUNT(*) FROM card_reviews"), 1);
+    setStatus(id, "active");
+    assert.deepEqual((await all(hers)).slice(0, 2), [200, 200]);
   } finally {
     s.close();
   }

@@ -10,14 +10,14 @@ process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "ui-test-"));
 const { ICONS, PUP_ART, PUP_JS, UI_CSS, icon } = await import("../src/core/ui.ts");
 const { tasksPage } = await import("../src/tasks/taskspage.ts");
 const { donePage } = await import("../src/conversation/donepage.ts");
-const { lockPage } = await import("../src/tasks/taskspage.ts");
+const { lockPage } = await import("../src/core/pageapp.ts");
 const { OWNER_CONV } = await import("../src/core/convpaths.ts");
 const { OWNER_KEY } = await import("../src/core/ownerkey.ts");
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
 test("ui: the task page, its PIN form and what was done carry the shared stylesheet; the cards page asks for it and the icons", () => {
   assert.ok(tasksPage("ui-key", Date.now(), "UTC").includes(UI_CSS));
-  assert.ok(lockPage("/tasks/x", "unset").includes(UI_CSS));
+  assert.ok(lockPage({ name: "Tasks", ask: "the task page" }, "/tasks/x", "unset").includes(UI_CSS));
   assert.ok(donePage({ conv: OWNER_CONV, key: OWNER_KEY, zone: "UTC" }, Date.now(), false).includes(UI_CSS));
   assert.match(read("modules/cards/page.html"), /<style>\n\{\{ui\}\}[\s\S]*const ICONS = \{\{icons\}\};/);
 });

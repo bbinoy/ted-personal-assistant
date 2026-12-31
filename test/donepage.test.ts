@@ -98,7 +98,7 @@ test("an archived mail is put back through the restore function, journaled, and 
     assert.equal(await post(port, `/done/${ts}/undo`, { token }), 303);
     assert.deepEqual(calls, ["abc123"]);
     assert.ok(!(await page(port)).includes(`action="${BASE}/done/${ts}/undo"`));
-    assert.equal(await post(port, `/done/${ts}/undo`, { token }), 404); // (already put back)
+    assert.equal(await post(port, `/done/${ts}/undo`, { token }), 410); // (already put back)
   });
   assert.ok(journal().includes("Restored mail to the inbox (id abc123)"));
   assert.ok(journal().includes("undone on the page"));
@@ -133,12 +133,12 @@ test("a completed task is reopened, a task it added is dropped; both are journal
     assert.equal(S.getItem(OWNER_KEY, b)?.status, "dropped");
     const after = await page(port);
     assert.ok(!after.includes(`/done/${t1}/undo`) && !after.includes(`/done/${t2}/undo`)); // (the state no longer allows either)
-    assert.equal(await post(port, `/done/${t1}/undo`, { token }), 404);
+    assert.equal(await post(port, `/done/${t1}/undo`, { token }), 410);
   });
   assert.ok((journal().match(/undone on the page/g) ?? []).length >= 2);
 });
 
-test("an undo needs the token, the page's own origin; an unknown or code-less entry is 404", async () => {
+test("an undo needs the token, the page's own origin; an unknown or code-less entry is 410", async () => {
   const id = S.addItem(scope(), { kind: "task", title: "Water plants" }).item.id;
   const ts = recent();
   line(file, ts, "task", { what: `Added task #${id} 'Water plants'`, why, undo: `say 'drop task #${id}'` });
@@ -154,8 +154,8 @@ test("an undo needs the token, the page's own origin; an unknown or code-less en
     ];
     assert.deepEqual(bad, [403, 403, 403, 403, 403]);
     assert.equal(S.getItem(OWNER_KEY, id)?.status, "open");
-    assert.equal(await post(port, `/done/${mail}/undo`, { token }), 404); // (a sent mail: no code undo)
-    assert.equal(await post(port, `/done/1/undo`, { token }), 404);
+    assert.equal(await post(port, `/done/${mail}/undo`, { token }), 410); // (a sent mail: no code undo)
+    assert.equal(await post(port, `/done/1/undo`, { token }), 410);
     assert.equal((await get(port, "/done", { method: "POST", body: "x" })).status, 405);
     const r = await get(port, "/done");
     assert.match(r.headers.get("content-security-policy")!, /script-src 'nonce-/);

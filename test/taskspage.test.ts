@@ -104,7 +104,7 @@ test("app: each link installs as its own app, and its service worker keeps the l
   assert.ok(html.includes(`<link rel="manifest" href="${BASE}/manifest.webmanifest">`));
   assert.ok(html.includes(`data-at="${NOW}"`));
   assert.ok(html.includes(`<body data-base="${BASE}">`));
-  assert.ok(html.includes('navigator.serviceWorker.register(B+"/sw.js",{scope:B})'));
+  assert.ok(html.includes("navigator.serviceWorker.register(o.base + '/sw.js', { scope: o.base })"));
   const { port, close } = await listening();
   try {
     assert.match((await get(port)).headers.get("content-security-policy")!, /manifest-src 'self'/);
@@ -125,7 +125,7 @@ test("app: each link installs as its own app, and its service worker keeps the l
     assert.equal(sw.headers.get("content-security-policy"), "default-src 'none'; connect-src 'self'");
     const src = await sw.text();
     new Function(src); // (parses)
-    assert.match(src, /r\.method!=="GET"/); // (a POST is never answered from the cache)
+    assert.match(src, /r\.method !== 'GET'/); // (a POST is never answered from the cache)
   } finally {
     close();
   }
@@ -153,7 +153,7 @@ test("the service worker answers from the network, keeps the copy, falls back to
     on.fetch!({ request: { method, url: `https://ted.example.org${path}` }, respondWith: (p: Promise<Response>) => (answer = p), waitUntil: () => {} });
     return answer && (await answer).text();
   };
-  assert.equal(await ask(BASE), "fresh");
+  assert.equal(await ask(`${BASE}/`), "fresh"); // (an app installed with a slash at the end shares the copy)
   assert.ok(store.has(BASE));
   for (status of [0, 503, 429]) assert.equal(await ask(BASE), "fresh"); // (away: the kept copy)
   assert.equal(await ask(`${BASE}/1/done`, "POST"), undefined); // (not handled: goes to the network)
@@ -201,7 +201,7 @@ test("a tick with the token and the page's own origin completes the task and goe
     assert.equal(r.status, 303);
     assert.equal(r.location, BASE);
     assert.equal(statusOf(OWNER_KEY, id), "done");
-    assert.equal((await post(port, `/${id}/done`, { token, host: `localhost:${port}` })).status, 404); // (already done: not open any more)
+    assert.equal((await post(port, `/${id}/done`, { token, host: `localhost:${port}` })).status, 410); // (already done: not open any more)
   });
 });
 
@@ -231,7 +231,7 @@ test("another conversation's task is refused, and a GET changes nothing", async 
   const mine = add(OWNER_KEY, "Own errand").item.id;
   assert.ok(other > mine);
   await withServer(async (port, token) => {
-    assert.equal((await post(port, `/${other}/done`, { token })).status, 404);
+    assert.equal((await post(port, `/${other}/done`, { token })).status, 410);
     assert.equal(statusOf("a-friends-or-group-key", other), "open");
     assert.equal((await post(port, "/abc/done", { token })).status, 405);
     assert.equal((await post(port, "", { token })).status, 405);
@@ -394,10 +394,10 @@ test("a move needs the token and the page's origin, and only touches the owner's
     for (const r of [await post(port, url, { token: null, body: "dir=later" }), await post(port, url, { body: `token=${zeros}&dir=later` }), await post(port, url, { origin: "http://evil.example", body: `token=${token}&dir=later` }), await post(port, url, { origin: null, body: `token=${token}&dir=later` })])
       assert.deepEqual([r.status, r.body], [403, "forbidden"]);
     assert.equal(dueOf(id), addDays(today(), 2));
-    assert.equal((await moveBody(port, 999_999, token, "later")).status, 404);
-    assert.equal((await moveBody(port, done, token, "later")).status, 404);
+    assert.equal((await moveBody(port, 999_999, token, "later")).status, 410);
+    assert.equal((await moveBody(port, done, token, "later")).status, 410);
     assert.equal(dueOf(done), addDays(today(), 2));
-    assert.equal((await moveBody(port, other, token, "later")).status, 404);
+    assert.equal((await moveBody(port, other, token, "later")).status, 410);
     assert.equal(S.getItem("another-key", other)!.due, addDays(today(), 2));
   });
 });
@@ -542,7 +542,7 @@ test("a pin needs the token and the page's origin, and only touches the owner's 
     for (const r of [await post(port, url, { token: null, body: "on=1" }), await post(port, url, { body: `token=${"0".repeat(token.length)}&on=1` }), await post(port, url, { origin: "http://evil.example", body: `token=${token}&on=1` }), await post(port, url, { origin: null, body: `token=${token}&on=1` })])
       assert.deepEqual([r.status, r.body], [403, "forbidden"]);
     assert.equal(S.getItem(OWNER_KEY, id)!.focusOn, undefined);
-    for (const x of [999_999, done, other]) assert.equal((await focusBody(port, x, token, "1")).status, 404);
+    for (const x of [999_999, done, other]) assert.equal((await focusBody(port, x, token, "1")).status, 410);
     assert.equal(S.getItem(OWNER_KEY, done)!.focusOn, undefined);
     assert.equal(S.getItem("another-key", other)!.focusOn, undefined);
   });
@@ -644,7 +644,7 @@ test("a double click edits an open task's title in place: only open rows carry a
   await withServer(async (port, token) => {
     assert.equal((await post(port, `/${id}/edit`, { body: `token=${"0".repeat(token.length)}&title=Nope` })).status, 403);
     assert.equal((await post(port, `/${id}/edit`, { body: `token=${token}&title=%20` })).status, 400);
-    assert.equal((await post(port, `/999999/edit`, { body: `token=${token}&title=Nope` })).status, 404);
+    assert.equal((await post(port, `/999999/edit`, { body: `token=${token}&title=Nope` })).status, 410);
     assert.equal((await post(port, `/${id}/edit`, { body: `token=${token}&title=Fix+bike` })).status, 303);
     assert.equal(S.getItem(OWNER_KEY, id)?.title, "Fix bike");
   });
@@ -688,6 +688,18 @@ test("an action sent again because its answer was lost is not done twice", async
     assert.equal((await post(port, "/add", form(token, { at: at + 2, title: "Twice added" }))).status, 303);
     assert.equal(S.listItems(OWNER_KEY, { limit: 200 }, Date.now(), systemZone()).filter((i) => i.title === "Twice added").length, 0);
   });
+});
+
+test("sent twice (a beacon, then the queue) from a device whose clock is far ahead: still done once", async () => {
+  const daily = addNow("Ahead vitamins", { due: today(), repeat: "every day" });
+  await withServer(async (port, token) => {
+    const at = Date.now() + 600_000;
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await post(port, `/${daily}/done`, form(token, { at }))).status, 303);
+      await new Promise((ok) => setTimeout(ok, 5));
+    }
+  });
+  assert.equal(dueOf(daily), addDays(today(), 1));
 });
 
 test("a repeating task ticked late, but done since in the chat, does not skip a date", async () => {
