@@ -1,0 +1,121 @@
+/* The one design system of Ted's web pages: the learning cards, the task list and "What was done" (core/ui.ts puts it into each page's one inline style).
+   A page adds only what no other page has. The ground is deep teal; things to act on sit on it as paper: .sheet (surfaces, dark at night) or --cream (cards, always paper).
+   Text on the ground uses --on*, text on a sheet --sheet-*. */
+:root{
+  --bg1:#12746a; --bg2:#0f6c6c; --bg3:#0b4f58;
+  --glow1:rgba(126,224,207,.12); --glow2:rgba(245,196,94,.20);
+  --cream:#fff8ec; --cream2:#f5e8d0; --cream3:#eadbc0;
+  --ink:#173331; --ink-soft:#5a706c; --line:rgba(23,51,49,.12);
+  --on:#ffffff; --on-soft:rgba(255,255,255,.85); --on-faint:rgba(255,255,255,.6);
+  --glass:rgba(255,255,255,.13); --glass-2:rgba(255,255,255,.2); --glass-line:rgba(255,255,255,.22);
+  --teal:#0f8b80; --teal-d:#0b5e58; --mint:#2fc4ae; --mint-d:#12907f;
+  --coral:#f27a62; --coral-d:#dc5a43; --gold:#f5c45e;
+  --shadow:0 14px 34px -14px rgba(2,38,38,.55), 0 3px 8px rgba(2,38,38,.18);
+  --shadow-s:0 6px 16px -8px rgba(2,38,38,.5);
+  --sheet:var(--cream); --sheet-ink:var(--ink); --sheet-soft:var(--ink-soft); --sheet-line:var(--line); --sheet-hover:rgba(15,139,128,.09); --accent:#0b7168; --warn:#b53c26; --amber:#8a5a00;
+  --r:22px;
+  --st:env(safe-area-inset-top,0px); --sr:env(safe-area-inset-right,0px);
+  --sb:env(safe-area-inset-bottom,0px); --sl:env(safe-area-inset-left,0px);
+  --round: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg1:#0e3f40; --bg2:#082a2c; --bg3:#041719;
+    --glow1:rgba(47,196,174,.20); --glow2:rgba(242,122,98,.10);
+    --cream:#efe5d1; --cream2:#ddd0b6; --cream3:#cbbd9f;
+    --ink:#1a2b29; --ink-soft:#56655f;
+    --glass:rgba(255,255,255,.07); --glass-2:rgba(255,255,255,.13); --glass-line:rgba(255,255,255,.13);
+    --sheet:#103234; --sheet-ink:#f1eadb; --sheet-soft:#a3b8b3; --sheet-line:rgba(255,255,255,.1); --sheet-hover:rgba(47,196,174,.1); --accent:var(--mint); --warn:#ff9c87; --amber:#f5c45e;
+    --shadow:0 16px 38px -14px rgba(0,0,0,.8), 0 3px 8px rgba(0,0,0,.4);
+    --shadow-s:0 6px 16px -8px rgba(0,0,0,.7);
+  }
+}
+*{box-sizing:border-box}
+html{background:var(--bg3);overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+@supports (overflow-x:clip){html{overflow-x:clip}}
+body{margin:0;min-height:100vh;min-height:100dvh;color:var(--on);
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-size:16px;line-height:1.4;-webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(90% 55% at 0% 0%,var(--glow1) 0%,transparent 62%),
+  radial-gradient(80% 55% at 100% 100%,var(--glow2) 0%,transparent 60%),
+  linear-gradient(165deg,var(--bg1) 0%,var(--bg2) 52%,var(--bg3) 100%)}
+button{font:inherit;color:inherit;-webkit-user-select:none;user-select:none}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+h1,h2,h3{font-family:var(--round);margin:0;letter-spacing:-.015em;text-wrap:balance}
+#app{max-width:640px;margin:0 auto;
+  padding:calc(var(--st) + 18px) calc(var(--sr) + 18px) calc(var(--sb) + 28px) calc(var(--sl) + 18px)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+[hidden]{display:none!important}
+
+/* ---------- header: a title, one quiet line under it, actions at the right ---------- */
+.top{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.top .hello{flex:1;min-width:0}
+.top h1{font-size:clamp(21px,6.2vw,26px);line-height:1.15;text-wrap:balance}
+.top p{margin:3px 0 0;color:var(--on);font-size:14px}
+@media (min-width:700px){#app{padding-top:calc(var(--st) + 40px)}.top h1{font-size:34px}}
+
+/* ---------- buttons ---------- */
+.btn{min-height:52px;border:0;border-radius:16px;padding:0 22px;display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  font-weight:700;font-size:17px;cursor:pointer;transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,opacity .2s}
+.btn:active{transform:scale(.97);transition-duration:.08s}
+.btn svg{width:20px;height:20px;flex:none}
+.btn.primary{background:linear-gradient(180deg,#fffaf1,var(--cream2));color:var(--teal-d);box-shadow:var(--shadow)}
+.btn.glass{background:var(--glass);color:var(--on);box-shadow:inset 0 0 0 1px var(--glass-line)}
+.btn.wide{width:100%}
+.btn.big{min-height:64px;font-size:20px;border-radius:20px}
+.icon-btn{width:44px;height:44px;flex:none;border:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;
+  background:var(--glass);color:var(--on);box-shadow:inset 0 0 0 1px var(--glass-line);transition:transform .12s}
+.icon-btn:active{transform:scale(.92)}
+.icon-btn svg{width:20px;height:20px}
+.link{background:none;border:0;color:var(--on-soft);min-height:44px;padding:0 6px;cursor:pointer;font-size:14px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--on-faint)}
+a.link{display:inline-flex;align-items:center}
+
+/* ---------- glass: quiet surfaces on the ground ---------- */
+.panel{background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line);border-radius:26px;padding:16px;margin-bottom:26px}
+.empty{background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line);border-radius:26px;padding:28px 20px;text-align:center}
+.seg{display:inline-flex;background:rgba(0,0,0,.14);border-radius:999px;padding:3px;box-shadow:inset 0 0 0 1px var(--glass-line)}
+.seg button{min-height:44px;min-width:72px;padding:0 14px;border:0;border-radius:999px;background:none;color:var(--on-soft);font-weight:600;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
+.seg button[aria-pressed="true"]{background:var(--cream);color:var(--teal-d);box-shadow:var(--shadow-s)}
+/* a filter: a .seg button on its own */
+.chip{flex:none;min-height:36px;padding:0 12px;border:0;border-radius:999px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line);color:var(--on);font-weight:600;font-size:13px;white-space:nowrap;cursor:pointer;transition:background .2s,color .2s}
+.chip[aria-pressed="true"]{background:var(--cream);color:var(--teal-d);box-shadow:var(--shadow-s)}
+
+/* ---------- paper ---------- */
+/* (what is drawn for paper takes the sheet's own ink on it, so it reads at night too) */
+.sheet{--ink:var(--sheet-ink);--ink-soft:var(--sheet-soft);--line:var(--sheet-line);background:var(--sheet);color:var(--sheet-ink);border-radius:var(--r);box-shadow:var(--shadow)}
+.field{width:100%;min-height:52px;border:0;border-radius:16px;padding:0 18px;font:inherit;font-size:18px;background:var(--sheet);color:var(--sheet-ink);box-shadow:var(--shadow-s)}
+.field:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+/* a list on a .sheet: rows with hairlines, a small heading (h3, or a row .sub) over a group */
+.list{padding:6px 16px}
+.list,.list ul{list-style:none;margin:0}
+.list ul{padding:0}
+.list h3,.list .sub{display:block;font:700 12.5px/1.3 var(--round);letter-spacing:.05em;text-transform:uppercase;text-align:left;color:var(--sheet-soft);margin:0;padding:14px 0 4px}
+.list li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--sheet-line)}
+.list li:first-child,.list .sub+li{border-top:0}
+.list .w{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.list .soon{font-size:13px;color:var(--sheet-soft)}
+.list .mark{flex:none}
+.mark{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff;font-size:14px;font-weight:900}
+.mark.r{background:var(--teal)}.mark.w{background:var(--coral)}
+
+/* ---------- sections that open and close (details) ---------- */
+.sec{margin-bottom:6px}
+.sec[open]{margin-bottom:18px}
+.sec summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 4px;border-radius:12px;cursor:pointer;list-style:none;font:700 17px/1.2 var(--round)}
+.sec summary::-webkit-details-marker{display:none}
+.sec summary::before{content:"";flex:none;width:7px;height:7px;margin:0 5px 0 3px;border:solid var(--on-soft);border-width:2px 2px 0 0;transform:rotate(45deg);transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.sec[open]>summary::before{transform:rotate(135deg)}
+.sec summary .n{color:var(--on-soft);font-weight:600;font-size:14px;font-variant-numeric:tabular-nums}
+.sec .peek{flex:1;margin-left:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--on-soft);font:400 13.5px/1.3 system-ui,sans-serif}
+.sec[open] .peek{visibility:hidden}
+
+/* ---------- small print ---------- */
+.kbd{display:none}
+@media (hover:hover) and (pointer:fine){.kbd{display:block}}
+
+@view-transition{navigation:auto}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}

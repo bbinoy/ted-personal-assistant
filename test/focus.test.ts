@@ -76,11 +76,10 @@ test("the page and /tasks show the same focus list first", () => {
   const text = tasksText(k, NOW, ZONE);
   assert.match(text, /^Tasks: 3 open\n\n🎯 Focus today \(2\)\n• Call Sam · 15:00\n• Book flights · Fri 30 Oct\n\nToday \(1\)\n• Water plants/);
   const html = tasksPage(k, NOW, ZONE);
-  const at = ["🎯 Focus today (2)", "Today (1)"].map((h) => html.indexOf(h));
+  const at = ["🎯 Focus today", "Today"].map((h) => html.indexOf(`data-k="${h}"`));
   assert.ok(at[0]! > 0 && at[0]! < at[1]!);
-  assert.match(html, /<details open class="focus"><summary>🎯 Focus today \(2\)<\/summary>/);
+  assert.match(html, /<details class="sec focus" data-k="🎯 Focus today" open><summary><svg.*?<\/svg>Focus today <span class="n">2<\/span>/);
   assert.ok(html.indexOf("Call Sam") < html.indexOf("Book flights") && html.indexOf("Book flights") < at[1]!);
-  assert.match(html, /details\.focus\{background:#2e7d6b1f/); // (the accent; the page colours read on light and dark)
 });
 
 test("the tool sets and clears focus, and list_tasks shows it", async () => {

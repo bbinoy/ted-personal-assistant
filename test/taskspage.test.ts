@@ -25,24 +25,24 @@ add(OWNER_KEY, "Renew passport", { due: "2026-12-01" });
 add(OWNER_KEY, "Tidy <script>alert(1)</script>");
 add("a-friends-or-group-key", "Secret friend task");
 
+const head = (h: string) => `<summary>${h.replace(/ (\d+)$/, ' <span class="n">$1</span>')}`; // a section's heading, "Today 2"
 const index = (html: string, s: string) => html.indexOf(s);
 
 test("tasks fall into the owner's day buckets, in the owner's zone", () => {
   const html = tasksPage(OWNER_KEY, NOW, ZONE);
-  const at = ["Today (2)", "This week (1)", "Later (1)", "No date (1)"].map((h) => index(html, h));
+  const at = ["Today 2", "This week 1", "Later 1", "No date 1"].map((h) => index(html, head(h)));
   assert.ok(at.every((i) => i >= 0), html);
-  assert.ok(!html.includes("Overdue ("));
+  assert.ok(!html.includes("<summary>Overdue"));
   assert.deepEqual([...at].sort((a, b) => a - b), at);
   assert.ok(index(html, "Pay rent") > at[0]! && index(html, "Pay rent") < index(html, "Call Sam") && index(html, "Call Sam") < at[1]!); // overdue first
-  assert.match(html, /5 open, 1 overdue · updated 00:00/);
+  assert.match(html, /5 open · 1 overdue</);
   assert.match(html, /<span class="tag c\d" data-p="k:owed_to_me">waiting on<\/span><span class="tag c\d" data-p="p:Sam">Sam<\/span>/);
 });
 
 test("only Today is open; the other sections are collapsed", () => {
   const html = tasksPage(OWNER_KEY, NOW, ZONE);
-  const before = (h: string) => html.slice(index(html, h) - 30,index(html, h));
-  assert.ok(before("Today (2)").includes("<details open>"));
-  for (const h of ["This week (1)", "Later (1)", "No date (1)"]) assert.ok(before(h).includes("<details>"), h);
+  assert.ok(html.includes(`data-k="Today" open>${head("Today 2")}`));
+  for (const h of ["This week", "Later", "No date"]) assert.ok(html.includes(`data-k="${h}">${head(`${h} 1`)}`), h);
 });
 
 test("overdue and urgent rows carry their classes", () => {
@@ -326,7 +326,7 @@ test("the script posts the tick from the page (same token, same origin) and keep
   assert.match(html, /act\(new URL\(f\.action\)\.pathname/); // (every form goes through the queue)
   assert.match(html, /sessionStorage/);
   assert.doesNotThrow(() => new Function(/<script nonce="N0NCE">(.*)<\/script>/s.exec(html)![1]!)); // (it at least parses)
-  assert.match(html, /d\.open=v\.o\[k\(d\)\]/);
+  assert.match(html, /d\.open=v\.o\[d\.dataset\.k\]/);
 });
 
 test("This week is split by day in time order; Later by Monday-started week; the empty heading goes with its last task (script parses)", () => {
@@ -345,7 +345,7 @@ test("This week is split by day in time order; Later by Monday-started week; the
   assert.ok(index(html, "Later Sun") > at[2]! && index(html, "Later Sun") < at[3]!);
   assert.ok(index(html, "Later next") > at[3]!);
   assert.ok(!html.includes('<li class="sub"></li>'));
-  assert.match(html, /querySelectorAll\("li\.sub"\)/);
+  assert.match(html, /classList\.contains\("sub"\)\)\{li\.hidden=!on/);
   assert.doesNotThrow(() => new Function(/<script nonce="N">(.*)<\/script>/s.exec(html)![1]!));
 });
 
@@ -361,7 +361,7 @@ test("sub-headings follow the owner's local day, not UTC's", () => {
 // The date buttons: POST /tasks/<id>/move.
 const { stepDate } = await import("../src/tasks/taskspage.ts");
 const { systemZone } = await import("../src/core/timezone.ts");
-const { addDays, localOf, wallToUtc, todayIn } = await import("../src/tasks/when.ts");
+const { addDays, dueLabel, localOf, wallToUtc, todayIn } = await import("../src/tasks/when.ts");
 const { ledgerEntries } = await import("../src/core/messages.ts");
 const { convIdOfKey, convPaths } = await import("../src/core/convpaths.ts");
 const { peekConvDb } = await import("../src/core/convdb.ts");
@@ -516,6 +516,22 @@ test("the buttons are on open rows with the title in their label, off done rows,
   assert.doesNotThrow(() => new Function(/<script nonce="N">(.*)<\/script>/s.exec(html)![1]!));
 });
 
+test("a date is said in words near today, and a date button says the day it leads to; with no date or a past one there is one way, to today", () => {
+  const t = "2026-05-12";
+  const said = ["2026-05-08", "2026-05-11", "2026-05-12T09:30", "2026-05-13", "2026-05-15T18:00", "2027-01-04", "2027-05-10"].map((d) => dueLabel(d, t));
+  assert.deepEqual(said, ["4 days ago", "Yesterday", "Today 09:30", "Tomorrow", "Fri 15 May 18:00", "Mon 4 Jan", "Mon 10 May 2027"]);
+  const key = "labels-key";
+  const day = todayIn(NOW, ZONE);
+  S.addItem(scope(key), { kind: "task", title: "Late one", due: addDays(day, -3) });
+  S.addItem(scope(key), { kind: "task", title: "Dateless one" });
+  S.addItem(scope(key), { kind: "task", title: "Soon one", due: addDays(day, 2) });
+  const html = tasksPage(key, NOW, ZONE, "tok", "N");
+  const buttons = (title: string) => [...rowOf(html, title).matchAll(/<button name="dir"[^>]*?( disabled)?>(?:<svg.*?<\/svg>)?<span class="l">([^<]*)/g)].map((m) => (m[1] ? "off" : m[2]));
+  assert.deepEqual(buttons("Late one"), ["off", "Today"]);
+  assert.deepEqual(buttons("Dateless one"), ["off", "Today"]);
+  assert.deepEqual(buttons("Soon one"), ["Tomorrow", dueLabel(addDays(day, 3), day)]);
+});
+
 // The pin button: POST /tasks/<id>/focus.
 const focusBody = async (port: number, id: number, token: string, on: string) => {
   const r = await fetch(`http://127.0.0.1:${port}/tasks/${id}/focus`, { method: "POST", redirect: "manual", headers: { origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded" }, body: `token=${token}&on=${on}` });
@@ -540,7 +556,7 @@ test("a pin puts the task in Focus today and an unpin takes it out, with the dat
       assert.equal(dueOf(id), was);
     }
     const html = await (await fetch(`http://127.0.0.1:${port}/tasks`)).text();
-    const focus = /<details open class="focus">.*?<\/details>/s.exec(html)![0];
+    const focus = /<details class="sec focus"[^>]* open>.*?<\/details>/s.exec(html)![0];
     for (const t of ["Pin next week", "Pin overdue", "Pin dateless"]) {
       assert.ok(focus.includes(t), t);
       assert.match(rowOf(html, t), /aria-pressed="true"/);
@@ -586,10 +602,10 @@ test("there is no limit on pins", () => {
 
 test("the command palette is served with the script, and its add goes through a guarded POST", async () => {
   const html = tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok", "N");
-  assert.match(html, /<div id="cmdk" data-token="tok" hidden>/);
+  assert.match(html, /<div id="cmdk" data-token="tok"[^>]* hidden>/);
   assert.match(html, /e\.metaKey\|\|e\.ctrlKey/);
-  assert.match(html, /"Enter to add: "\+hint\(t\)/);
-  assert.match(html, /<button type="button" id="plus"/);
+  assert.match(html, /"Add: "\+hint\(t\)/);
+  assert.match(html, /<button type="button" class="icon-btn" id="plus"/);
   assert.match(html, /if\(C\.hidden\)openC\(\);else close\(\)/);
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="cmdk"`));
   assert.ok(!tasksPage(OWNER_KEY, Date.now(), systemZone(), "tok").includes(`id="plus"`));
@@ -649,7 +665,7 @@ test("the pill bar lists the tags and the fields the rows show, with counts; eve
   assert.doesNotMatch(rowOf("Plain one"), /data-pills/);
   assert.match(html, /<span class="tag (c\d)" data-p="t:work">work<\/span><span class="tag c\d" data-p="t:london">london<\/span>/); // (the row shows them as small pills)
   const colour = (re: RegExp) => re.exec(html)?.[1];
-  assert.equal(colour(/class="pill (c\d)" data-p="t:work"/), colour(/class="tag (c\d)" data-p="t:work"/), "a tag has the same colour in the bar and on the row");
+  assert.equal(colour(/class="pill chip (c\d)" data-p="t:work"/), colour(/class="tag (c\d)" data-p="t:work"/), "a tag has the same colour in the bar and on the row");
   assert.ok(!tasksPage(k, NOW, ZONE, "tok").includes('class="pills"')); // (no nonce, no script: no bar)
   assert.ok(!tasksPage(OWNER_KEY, NOW, ZONE, "tok", "nonce1").includes('data-p="t:'));
   assert.match(html, /localStorage/);
