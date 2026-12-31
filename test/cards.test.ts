@@ -4,12 +4,11 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Learning cards (src/cards, src/modules/cards): the Leitner maths, what a learner sees, per-learner progress, the stats, archive, the page link, the one tool and the retention rule.
+// Learning cards (src/cards, src/modules/cards): what a learner sees, per-learner progress, the stats, archive, the page link, the one tool and the retention rule.
 process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "cards-test-"));
 process.env.INTAKE_BASE_URL = "https://ted.example.org/";
 
 const S = await import("../src/cards/store.ts");
-const L = await import("../src/cards/leitner.ts");
 const { createCardsServer } = await import("../src/modules/cards/cardtools.ts");
 const { groupConvId, convIdOfKey, layout, dataRoot, convPaths } = await import("../src/core/convpaths.ts");
 const { convDb, convDbAt, removeConvDir } = await import("../src/core/convdb.ts");
@@ -22,12 +21,6 @@ const NOON = Date.parse("2026-05-12T10:00:00Z"); // Tue 12 May, 12:00 in Berlin
 let n = 0;
 const fresh = () => groupConvId(`cards-conv-${++n}`);
 const keyed = () => `cards-key-${++n}`;
-
-test("leitner: right moves up one box and stops at 5, wrong goes back to 1, the interval grows 1, 3, 7, 14, 30 days", () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5].map((b) => L.nextBox(b, true)), [1, 2, 3, 4, 5, 5]);
-  assert.deepEqual([1, 3, 5].map((b) => L.nextBox(b, false)), [1, 1, 1]);
-  assert.deepEqual([1, 2, 3, 4, 5].map((b) => L.dueAfter("2026-05-12", b)), ["2026-05-13", "2026-05-15", "2026-05-19", "2026-05-26", "2026-06-11"]);
-});
 
 test("cards: add files cards into topics, skips a card that is already there, and lists the topics in use", () => {
   const c = fresh();
@@ -62,59 +55,62 @@ test("cards: edit changes fields in a batch, archives and brings back, renames a
   assert.deepEqual(S.topicsIn(c), [{ topic: "Spanish", n: 3 }]);
 });
 
-test("review: a new card starts at box 0; right goes up, wrong goes back; the due day is the conversation's local day plus the interval", () => {
+test("review: a new card is at level 0; right goes up, wrong goes back; the due day is the conversation's local day plus the wait", () => {
   const c = fresh();
   const [a] = S.addCards(c, [{ front: "hola", back: "hello" }], NOON).added;
-  assert.equal(S.cardStates(c, "", NOON, ZONE)[0]!.box, 0);
-  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "chat", NOON, ZONE), { box: 1, due: "2026-05-13" });
-  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + DAY, ZONE), { box: 2, due: "2026-05-16" });
-  assert.deepEqual(S.reviewCard(c, a!.id, "", false, "chat", NOON + DAY, ZONE), { box: 1, due: "2026-05-14" });
+  assert.equal(S.cardStates(c, "", NOON, ZONE)[0]!.level, 0);
+  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "chat", NOON, ZONE), { level: 1, due: "2026-05-14" });
+  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + 2 * DAY, ZONE), { level: 2, due: "2026-05-25" });
+  assert.deepEqual(S.reviewCard(c, a!.id, "", false, "chat", NOON + 13 * DAY, ZONE), { level: 1, due: "2026-05-27" });
   assert.equal(convDb(c).num("SELECT COUNT(*) FROM card_reviews"), 3);
   assert.deepEqual(convDb(c).all("SELECT source FROM card_reviews ORDER BY id").map((r) => (r as { source: string }).source), ["chat", "web", "chat"]);
 });
 
-test("review: practice ahead of time: a right answer before the card is due keeps its box and day but counts in the stats; a wrong one goes back to box 1", () => {
+test("review: practice ahead of time counts in the stats and adds little; a wrong answer brings the card back soon", () => {
   const c = fresh();
   const [a] = S.addCards(c, [{ front: "gato", back: "cat" }], NOON).added;
+  const s = () => S.cardStates(c, "", NOON, ZONE)[0]!.memory!.s;
   S.reviewCard(c, a!.id, "", true, "chat", NOON, ZONE);
-  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + DAY, ZONE), { box: 2, due: "2026-05-16" }, "due on the 13th: answered then, it moves up");
-  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + 2 * DAY, ZONE), { box: 2, due: "2026-05-16" }, "early and right: unchanged");
-  assert.equal(S.statsOf(c, "", NOON + 2 * DAY, ZONE).today, 1, "it still counts for today");
+  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + 2 * DAY, ZONE), { level: 2, due: "2026-05-25" }, "answered on its day: 11 days");
+  const was = s();
+  assert.deepEqual(S.reviewCard(c, a!.id, "", true, "web", NOON + 2 * DAY, ZONE), { level: 2, due: "2026-05-25" }, "again the same day: unchanged");
+  assert.equal(s(), was);
+  assert.equal(S.statsOf(c, "", NOON + 2 * DAY, ZONE).today, 2, "it still counts for today");
   assert.equal(S.statsOf(c, "", NOON + 2 * DAY, ZONE).rightStreak, 3);
-  assert.deepEqual(S.reviewCard(c, a!.id, "", false, "web", NOON + 2 * DAY, ZONE), { box: 1, due: "2026-05-15" }, "early and wrong: back to box 1");
+  assert.deepEqual(S.reviewCard(c, a!.id, "", false, "web", NOON + 3 * DAY, ZONE), { level: 1, due: "2026-05-16" }, "early and wrong: back soon");
 });
 
 test("review: the day is the local day: 23:30 in Berlin is already tomorrow in UTC terms, and 00:30 local is still the same UTC day", () => {
   const c = fresh();
   const [a] = S.addCards(c, [{ front: "hola", back: "hello" }]).added;
   const late = Date.parse("2026-05-12T21:30:00Z"); // 23:30 on 12 May in Berlin
-  assert.equal(S.reviewCard(c, a!.id, "", true, "chat", late, ZONE).due, "2026-05-13");
+  assert.equal(S.reviewCard(c, a!.id, "", true, "chat", late, ZONE).due, "2026-05-14");
   const after = Date.parse("2026-05-12T22:30:00Z"); // 00:30 on 13 May in Berlin
   assert.equal(S.reviewCard(c, a!.id, "", false, "chat", after, ZONE).due, "2026-05-14", "13 May local plus one day");
   assert.equal(S.reviewCard(c, a!.id, "", false, "chat", after, "UTC").due, "2026-05-13", "the same instant is 12 May in UTC");
   assert.throws(() => S.reviewCard(c, 404, "", true, "chat", NOON, ZONE), /no live card/);
 });
 
-test("due: overdue first (the most overdue, then the lower box), then new cards; not-yet-due and archived cards are left out", () => {
+test("due: overdue first (the most overdue, then the less known), then new cards; not-yet-due and archived cards are left out", () => {
   const c = fresh();
   const cards = S.addCards(c, ["a", "b", "c", "d", "e", "f"].map((front, i) => ({ front, back: front.toUpperCase() })), NOON).added;
-  const set = (id: number, box: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, '', ?, ?, 1)", id, box, due);
-  set(cards[0]!.id, 3, "2026-05-10"); // a: 2 days overdue
-  set(cards[1]!.id, 2, "2026-05-11"); // b: 1 day overdue, box 2
-  set(cards[2]!.id, 1, "2026-05-11"); // c: 1 day overdue, box 1
-  set(cards[3]!.id, 5, "2026-05-13"); // d: not due yet
+  const set = (id: number, stability: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, '', ?, 5, ?, 1)", id, stability, due);
+  set(cards[0]!.id, 30, "2026-05-10"); // a: 2 days overdue
+  set(cards[1]!.id, 10, "2026-05-11"); // b: 1 day overdue, learning
+  set(cards[2]!.id, 1, "2026-05-11"); // c: 1 day overdue, shaky
+  set(cards[3]!.id, 200, "2026-05-13"); // d: not due yet
   S.editCards(c, [{ id: cards[5]!.id, archived: true }]); // f
   assert.deepEqual(S.dueCards(c, "", NOON, ZONE).map((x) => x.front), ["a", "c", "b", "e"]);
   assert.deepEqual(S.dueCards(c, "", NOON, ZONE, 2).map((x) => x.front), ["a", "c"]);
   assert.deepEqual(S.dueCards(c, "", NOON + 2 * DAY, ZONE).map((x) => x.front), ["a", "c", "b", "d", "e"], "two days later d is due too");
 });
 
-test("due: cards of the same due day and box, and new cards, are shuffled each time; the buckets keep their order", () => {
+test("due: cards of the same due day and level, and new cards, are shuffled each time; the buckets keep their order", () => {
   const c = fresh();
   const cards = S.addCards(c, ["p", "q", "r", "s", "t", "u", "v"].map((front) => ({ front, back: front })), NOON).added;
-  const set = (id: number, box: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, box, due, last) VALUES (?, '', ?, ?, 1)", id, box, due);
-  for (const i of [0, 1, 2]) set(cards[i]!.id, 1, "2026-05-11"); // p q r: one bucket
-  set(cards[3]!.id, 2, "2026-05-11"); // s: same day, a higher box
+  const set = (id: number, stability: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, '', ?, 5, ?, 1)", id, stability, due);
+  for (const i of [0, 1, 2]) set(cards[i]!.id, 1 + i, "2026-05-11"); // p q r: one bucket
+  set(cards[3]!.id, 10, "2026-05-11"); // s: same day, better known
   set(cards[4]!.id, 1, "2026-05-10"); // t: the most overdue (u, v are new)
   const states = S.cardStates(c, "", NOON, ZONE);
   const seq = (...xs: number[]) => () => xs.shift() ?? 0;
@@ -125,7 +121,7 @@ test("due: cards of the same due day and box, and new cards, are shuffled each t
   assert.ok(firsts.size > 1, "with the real random, the first of p q r changes");
 });
 
-test("learners: a personal card is seen and answered by its person only, a shared card by everyone with their own box", () => {
+test("learners: a personal card is seen and answered by its person only, a shared card by everyone with their own progress", () => {
   const c = fresh();
   const [shared, sams, robins] = S.addCards(c, [{ front: "hola", back: "hello" }, { front: "gracias", back: "thanks", learner: "Sam" }, { front: "adios", back: "goodbye", learner: "Robin" }], NOON).added;
   assert.deepEqual(S.dueCards(c, "Sam", NOON, ZONE).map((x) => x.front).sort(), ["gracias", "hola"], "(new cards come shuffled)");
@@ -133,10 +129,10 @@ test("learners: a personal card is seen and answered by its person only, a share
   assert.deepEqual(S.dueCards(c, "", NOON, ZONE).map((x) => x.front), ["hola"], "an unnamed learner sees the shared ones only");
   assert.throws(() => S.reviewCard(c, sams!.id, "Robin", true, "chat", NOON, ZONE), /Sam's own card/);
   S.reviewCard(c, shared!.id, "Sam", true, "chat", NOON, ZONE);
-  S.reviewCard(c, shared!.id, "Sam", true, "chat", NOON + DAY, ZONE); // (due the next day)
+  S.reviewCard(c, shared!.id, "Sam", true, "chat", NOON + 2 * DAY, ZONE); // (due that day)
   S.reviewCard(c, shared!.id, "Robin", false, "web", NOON, ZONE);
-  const box = (who: string) => S.cardStates(c, who, NOON, ZONE).find((x) => x.id === shared!.id)!.box;
-  assert.deepEqual([box("Sam"), box("Robin"), box("")], [2, 1, 0]);
+  const level = (who: string) => S.cardStates(c, who, NOON, ZONE).find((x) => x.id === shared!.id)!.level;
+  assert.deepEqual([level("Sam"), level("Robin"), level("")], [2, 1, 0]);
   assert.deepEqual(S.learnersOf(c), ["Robin", "Sam"]);
   assert.deepEqual(S.listCards(c, { learner: "Sam" }).map((x) => x.id), [shared!.id, sams!.id]);
   assert.deepEqual(S.topicsIn(c, "Robin"), [{ topic: "", n: 2 }]);
@@ -153,14 +149,14 @@ test("stats: the day streak counts local days ending today or yesterday, a gap e
   S.reviewCard(c, b!.id, "", false, "web", at("2026-05-11"), ZONE);
   S.reviewCard(c, b!.id, "", true, "chat", at("2026-05-11"), ZONE);
   assert.deepEqual(S.statsOf(c, "", NOON, ZONE), { dayStreak: 2, total: 2, wellKnown: 0, rightStreak: 1, today: 0 }, "yesterday counts while today is still open");
-  S.reviewCard(c, a!.id, "", true, "web", NOON, ZONE); // (early: due on the 13th)
-  S.reviewCard(c, b!.id, "", true, "chat", NOON, ZONE); // (due today: box 2, due the 15th)
+  S.reviewCard(c, a!.id, "", true, "web", NOON, ZONE);
+  S.reviewCard(c, b!.id, "", true, "chat", NOON, ZONE);
   assert.deepEqual(S.statsOf(c, "", NOON, ZONE), { dayStreak: 3, total: 2, wellKnown: 0, rightStreak: 3, today: 2 });
   assert.equal(S.statsOf(c, "Sam", NOON, ZONE).dayStreak, 0, "streaks are per learner");
   assert.equal(S.statsOf(c, "", NOON + 2 * DAY, ZONE).dayStreak, 0, "two days of silence end it");
-  S.reviewCard(c, b!.id, "", true, "chat", at("2026-05-15"), ZONE); // box 3, due the 22nd
-  S.reviewCard(c, b!.id, "", true, "chat", at("2026-05-22"), ZONE); // box 4
-  assert.equal(S.statsOf(c, "", NOON, ZONE).wellKnown, 1, "box 4 and up is well known");
+  S.reviewCard(c, b!.id, "", true, "chat", at("2026-05-15"), ZONE);
+  S.reviewCard(c, b!.id, "", true, "chat", at("2026-06-01"), ZONE);
+  assert.equal(S.statsOf(c, "", NOON, ZONE).wellKnown, 1, "level 3 (good) and up is well known");
 });
 
 test("stats: the day of a review is the conversation's local day", () => {
@@ -175,7 +171,7 @@ test("learnerState: what the page shows one learner", () => {
   const c = fresh();
   S.addCards(c, [{ front: "hola", back: "hello", topic: "Spanish" }, { front: "gracias", back: "thanks", topic: "Spanish", learner: "Sam" }], NOON);
   const st = S.learnerState(c, "Robin", NOON, ZONE);
-  assert.deepEqual([st.topics, st.cards.map((x) => [x.front, x.box, x.isDue]), st.stats.total], [[{ topic: "Spanish", n: 1 }], [["hola", 0, true]], 1]);
+  assert.deepEqual([st.topics, st.cards.map((x) => [x.front, x.level, x.isDue]), st.stats.total], [[{ topic: "Spanish", n: 1 }], [["hola", 0, true]], 1]);
 });
 
 test("link: one token per conversation, the same one again, renew revokes the old one, and the page finds the conversation by the token's hash", () => {
@@ -215,19 +211,19 @@ test("the cards tool: add and list show the topics in use, a drill is due then r
   assert.match(r.text, /^<cards>\nTopics in use: Capitals \(1\)\.\n1 card shown\.\n#1 \(Capitals\): capital of Peru => Lima\n<\/cards>$/);
   r = await call({ action: "due", learner: "Sam" });
   assert.match(r.text, /Today is 2026-05-12 \(Europe\/Berlin\)\. 2 cards to drill now/);
-  assert.match(r.text, /#1 \[box 0, new\] \(Capitals\): capital of Peru => Lima/);
+  assert.match(r.text, /#1 \[new\] \(Capitals\): capital of Peru => Lima/);
   r = await call({ action: "due", learner: "Sam", topic: "Spanish" });
   assert.match(r.text, /1 card to drill now/, "due keeps to the topic asked for");
   assert.doesNotMatch(r.text, /Capitals/);
   r = await call({ action: "review", learner: "Sam", reviews: [{ id: 1, right: true }, { id: 2, right: false }] });
-  assert.equal(r.text, "#1 right: box 1, due 2026-05-13\n#2 wrong: box 1, due 2026-05-13");
+  assert.equal(r.text, "#1 right: shaky, due 2026-05-14\n#2 wrong: shaky, due 2026-05-13");
   assert.equal(S.dueCards(conv, "Sam", NOON, ZONE).length, 0);
-  r = await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 4, last: "2026-05-01" }, { id: 2, box: 0 }] });
-  assert.match(r.text, /^#1 box 4, due 2026-05-15\n#2 new\n0 cards changed\./, "carried over: due 14 days after the day last practised; box 0 is new again");
+  r = await call({ action: "edit", learner: "Sam", progress: [{ id: 1, days: 14, last: "2026-05-01" }, { id: 2, days: 0 }] });
+  assert.match(r.text, /^#1 learning, due 2026-05-15\n#2 new\n0 cards changed\./, "carried over: due 14 days after the day last practised; 0 days is new again");
   assert.equal(S.statsOf(conv, "Sam", NOON, ZONE).today, 2, "placing a card is not an answer");
-  r = await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 2, last: "2026-06-01" }] });
+  r = await call({ action: "edit", learner: "Sam", progress: [{ id: 1, days: 3, last: "2026-06-01" }] });
   assert.equal(r.error, true, "a last day in the future is refused");
-  await call({ action: "edit", learner: "Sam", progress: [{ id: 1, box: 1 }] });
+  await call({ action: "edit", learner: "Sam", progress: [{ id: 1, days: 1 }] });
   r = await call({ action: "edit", rename_topic: { from: "Spanish", to: "Languages" }, edits: [{ id: 1, archive: true }] });
   assert.match(r.text, /^1 card changed, 1 moved to "Languages"\. Topics in use: Languages \(1\)\.$/);
   r = await call({ action: "review", learner: "Robin", reviews: [{ id: 2, right: true }] });

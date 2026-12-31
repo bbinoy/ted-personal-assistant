@@ -22,17 +22,17 @@ One deck per conversation, kept by the `cards` tool (never in notes or tasks). A
 
 Someone says "quiz me", "practise my German", or a routine asks for a drill:
 
-1. Call `due` with `learner` (in a group, the person being drilled, by their name as in the chat; in a private chat leave it out) and `topic` if they named one. It returns the cards up next, most overdue first, then new ones, each with its id. If it returns none and they still want to practise, drill cards from `list`: a right answer before a card is due keeps its box, a wrong one sends it back to box 1.
+1. Call `due` with `learner` (in a group, the person being drilled, by their name as in the chat; in a private chat leave it out) and `topic` if they named one. It returns the cards up next, most overdue first, then new ones, each with its id. If it returns none and they still want to practise, drill cards from `list`: practising early never hurts.
 2. Ask one card per message. Words go both ways, now one side, now the other; for other facts ask the side that makes a real question.
 3. When they answer, mark it by meaning, not exact words (a right idea with a typo is right), and call `review` with that card's id and `right: true` or `false`, for that same `learner`. One call per answer, or several answers in one call. After a wrong one, give the answer kindly and briefly.
 4. "I don't know" or "skip" is a wrong answer; a hint that they are stuck gets a nudge, never the answer. An unanswered card records nothing, and a pause is fine: pick up where you were when they write again.
 5. Go on to the next card from the same `due` list; call `due` again only when it runs out or they want more. Finish with one line on how it went; no lecture.
 
-The review tells you the new box and due day; there is no need to repeat it. A drill in chat and the practice page share the same progress.
+The review tells you how well they know the card now (shaky, learning, good, strong, mastered) and the day it comes back, sooner after a wrong answer, later each time they are right; there is no need to repeat it. A drill in chat and the practice page share the same progress.
 
 ## Carrying over progress
 
-Only when moving cards in from progress kept elsewhere (an old note, another app): `edit` with `learner` and `progress` (id, box 1 to 5, and the day last practised if known) puts each card in its box without an answer. Never use it to mark answers or to skip the work of a drill.
+Only when moving cards in from progress kept elsewhere (an old note, another app): `edit` with `learner` and `progress` (id, days, and the day last practised if known) places each card without an answer: days is the wait it had reached there, about how long they would remember it. Never use it to mark answers or to skip the work of a drill.
 
 ## The practice page
 
