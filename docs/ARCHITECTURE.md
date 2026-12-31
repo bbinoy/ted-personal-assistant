@@ -226,6 +226,7 @@ A look is a conversation's only proactive path (`src/heartbeat/look.ts`, started
 | reminders due | `waitingReminders`, `reminderFacts` (and the trigger line, `reminderWhy`) | claimed by the tick; settled when a look ended well: told if it said something (or held it), only marked if it stayed silent; a failed or called-off look leaves them for the next |
 | meetings claimed for prep | `waitingMeetings`, `meetingFacts` (and the trigger line, `meetingWhy`) | `PREP_MINUTES` before the start; told when the run said something |
 | routines, skill or note: status (due, running, delivered with the time, skipped, next); notes whose `when:` cannot be read | `routineStatus`, `scheduledIn` | every run, as information; only the look acts: `routineFacts` puts the due one in its instruction (a skill: it delegates to the expert; a note: it does it or delegates) |
+| a product update (`updates/<date>-<name>.md`, with an optional picture) | `nextUpdate`, `updateFact` (`src/heartbeat/updates.ts`) | a look only, and only one with no other claimed fact or due routine; to chats that have the feature and began before its date, outside quiet hours and `/quiet`, one a day, for 30 days; a `told` mark once the look sent something, so a look that failed or sent nothing leaves it for the next |
 | welcome (`welcomeStart` marks a fresh data folder in `kv`) | `takeWelcome` | the owner's first run, once ever |
 
 - **At most once.** What a run takes is pending in memory while it runs, so a chat turn and a look never get the same reminder, meeting, held post, change or routine. `done` settles it when the run ends: a look as before (held posts when it posted or stayed silent; reminders when it sent something, or held and the item is not urgent, and left claimed for the next look when it only wrote words; a prep only when it posted, a skill routine only when its expert came back, a routine note when the look posted, sent or acted). A chat turn counts as having told when its reply carries words; a `[[silent]]` or reaction-only turn, or a failed one, settles nothing and leaves the facts for the next run (the fallback line for a reminder still comes after 30 minutes).
@@ -430,6 +431,7 @@ src/heartbeat/preptick.ts  claims meetings for prep: skip and night rules
 src/heartbeat/remindtick.ts  claims due reminders; the fallback line
 src/heartbeat/report.ts  `npm run heartbeat-report`
 src/heartbeat/retentionrules.ts  retention rules over files
+src/heartbeat/updates.ts  product updates (`updates/*.md`): which one a chat hears of next, told once
 src/heartbeat/wake.ts  the `wake` job: reminders, claims, compaction, looks
 src/heartbeat/wiring.ts  AppContext and wire(): module-level hooks
 ```

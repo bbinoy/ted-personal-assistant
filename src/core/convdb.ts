@@ -23,7 +23,7 @@ import { writeFileAtomic } from "./state.ts";
 //   cards / card_progress / card_reviews / card_link   the learning cards (src/cards/store.ts): the deck, how well each learner knows a card (FSRS, core/fsrs.ts), the review log (2 years, a retention rule) and the practice page's link token. User data: cards are archived, never deleted.
 //   lapsed_approvals questions that were declined or nobody answered in time, until the next run is told (7 days at most, a retention rule)
 //   pending_actions  a call waiting for a person's yes after its turn ended, and the single-use grant a yes leaves (src/approvals/pendingstore.ts; pruned after 7 days)
-//   told             what was told once, or at most once a day / in a while, about this conversation: `group-reminder:<member>` = a group member told that a reminder said in the group is the group's (core/told.ts, src/tasks/grouptasks.ts).
+//   told             what was told once, or at most once a day / in a while, about this conversation: `group-reminder:<member>` = a group member told that a reminder said in the group is the group's (core/told.ts, src/tasks/grouptasks.ts); `update:<name>` = a product update (heartbeat/updates.ts).
 //
 // NOT rebuildable. Losing the tasks or the session pointer is bad (not financial), and losing mail_decisions makes the whole inbox look new once (its decisions are gone), so a damaged file is never quietly replaced by an empty
 // one like a cache would be. What happens instead (the policy, tested): the file is SET ASIDE (assistant.db.corrupt-<time>, its -wal and -shm with it), a marker (assistant.db.damaged) is written,
