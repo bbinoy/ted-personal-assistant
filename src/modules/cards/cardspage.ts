@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { cardStates, CardError, drillOrder, hasReview, learnerState, pickableIn, resolveLink, reviewCard, statsOf, LIMITS, type CardState } from "../../cards/store.ts";
+import { cardStates, CardError, hasReview, learnerState, pickableIn, resolveLink, reviewCard, statsOf, LIMITS, type CardState } from "../../cards/store.ts";
 import { liveConvDb } from "../../core/convdb.ts";
 import { isGroupConv, tenantIdOfConv, type ConvId } from "../../core/convpaths.ts";
 import { emitRecord } from "../../core/events.ts";
@@ -75,12 +75,9 @@ function nameOf(conv: ConvId): string | null {
 
 const NO_STATS = { dayStreak: 0, total: 0, wellKnown: 0, rightStreak: 0, today: 0 };
 
-/** Due cards first (most overdue first, new ones after the dated ones), then the rest by their due day. */
+/** By due day, new ones last: the order of a topic's cards on the page. What is practised, and in which order, the page draws itself. */
 function ordered(cards: readonly CardState[]) {
-  const due = drillOrder(cards, LIMITS.cards);
-  const ids = new Set(due.map((c) => c.id));
-  const rest = cards.filter((c) => !ids.has(c.id)).sort((a, b) => (a.due! < b.due! ? -1 : a.due! > b.due! ? 1 : a.id - b.id));
-  return [...due, ...rest].map((c) => ({ id: c.id, front: c.front, back: c.back, topic: c.topic, shared: c.learner === null, memory: c.memory ?? null, last: c.last ?? null, isDue: c.isDue, due: c.due ?? null }));
+  return cards.toSorted((a, b) => ((a.due ?? "~") < (b.due ?? "~") ? -1 : (a.due ?? "~") > (b.due ?? "~") ? 1 : a.id - b.id)).map((c) => ({ id: c.id, front: c.front, back: c.back, topic: c.topic, shared: c.learner === null, memory: c.memory ?? null, last: c.last ?? null, isDue: c.isDue, due: c.due ?? null }));
 }
 
 export function cardsPageServer(o: CardsPageOptions = {}): Server {

@@ -91,34 +91,21 @@ test("review: the day is the local day: 23:30 in Berlin is already tomorrow in U
   assert.throws(() => S.reviewCard(c, 404, "", true, "chat", NOON, ZONE), /no live card/);
 });
 
-test("due: overdue first (the most overdue, then the less known), then new cards; not-yet-due and archived cards are left out", () => {
+test("due: every due card, then the new ones, each shuffled across the topics; not-yet-due and archived cards are left out", () => {
   const c = fresh();
-  const cards = S.addCards(c, ["a", "b", "c", "d", "e", "f"].map((front, i) => ({ front, back: front.toUpperCase() })), NOON).added;
+  const cards = S.addCards(c, ["a", "b", "c", "d", "e", "f", "g"].map((front, i) => ({ front, back: front, topic: i % 2 ? "Odd" : "Even" })), NOON).added;
   const set = (id: number, stability: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, '', ?, 5, ?, 1)", id, stability, due);
-  set(cards[0]!.id, 30, "2026-05-10"); // a: 2 days overdue
-  set(cards[1]!.id, 10, "2026-05-11"); // b: 1 day overdue, learning
-  set(cards[2]!.id, 1, "2026-05-11"); // c: 1 day overdue, shaky
+  set(cards[0]!.id, 30, "2026-05-01");
+  set(cards[1]!.id, 10, "2026-05-11");
+  set(cards[2]!.id, 1, "2026-05-12");
   set(cards[3]!.id, 200, "2026-05-13"); // d: not due yet
-  S.editCards(c, [{ id: cards[5]!.id, archived: true }]); // f
-  assert.deepEqual(S.dueCards(c, "", NOON, ZONE).map((x) => x.front), ["a", "c", "b", "e"]);
-  assert.deepEqual(S.dueCards(c, "", NOON, ZONE, 2).map((x) => x.front), ["a", "c"]);
-  assert.deepEqual(S.dueCards(c, "", NOON + 2 * DAY, ZONE).map((x) => x.front), ["a", "c", "b", "d", "e"], "two days later d is due too");
-});
-
-test("due: cards of the same due day and level, and new cards, are shuffled each time; the buckets keep their order", () => {
-  const c = fresh();
-  const cards = S.addCards(c, ["p", "q", "r", "s", "t", "u", "v"].map((front) => ({ front, back: front })), NOON).added;
-  const set = (id: number, stability: number, due: string) => convDb(c).run("INSERT INTO card_progress (card, learner, stability, difficulty, due, last) VALUES (?, '', ?, 5, ?, 1)", id, stability, due);
-  for (const i of [0, 1, 2]) set(cards[i]!.id, 1 + i, "2026-05-11"); // p q r: one bucket
-  set(cards[3]!.id, 10, "2026-05-11"); // s: same day, better known
-  set(cards[4]!.id, 1, "2026-05-10"); // t: the most overdue (u, v are new)
-  const states = S.cardStates(c, "", NOON, ZONE);
-  const seq = (...xs: number[]) => () => xs.shift() ?? 0;
-  const order = (r: () => number) => S.drillOrder(states, undefined, r).map((x) => x.front).join("");
-  assert.equal(order(seq(0.1, 0.2, 0.3, 0, 0, 0.1, 0.2)), "tpqrsuv");
-  assert.equal(order(seq(0.3, 0.2, 0.1, 0, 0, 0.2, 0.1)), "trqpsvu", "ties reversed, the buckets in place");
-  const firsts = new Set(Array.from({ length: 40 }, () => S.drillOrder(states)[1]!.front));
-  assert.ok(firsts.size > 1, "with the real random, the first of p q r changes");
+  S.editCards(c, [{ id: cards[6]!.id, archived: true }]); // g; e and f are new
+  const draws = Array.from({ length: 60 }, () => S.dueCards(c, "", NOON, ZONE).map((x) => x.front).join(""));
+  for (const d of draws) assert.match(d, /^(?=.*a)(?=.*b)(?=.*c)[abc]{3}(ef|fe)$/);
+  assert.deepEqual([...new Set(draws.map((d) => d[0]))].sort(), ["a", "b", "c"], "any due card can come first, however overdue the others are");
+  assert.equal(new Set(draws.map((d) => d.slice(3))).size, 2, "the new ones are shuffled too");
+  assert.equal(S.dueCards(c, "", NOON, ZONE, 2).length, 2);
+  assert.match(S.dueCards(c, "", NOON + 2 * DAY, ZONE).map((x) => x.front).join(""), /^[abcd]{4}(ef|fe)$/, "two days later d is due too");
 });
 
 test("learners: a personal card is seen and answered by its person only, a shared card by everyone with their own progress", () => {

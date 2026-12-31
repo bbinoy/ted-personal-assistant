@@ -65,7 +65,7 @@ test("page: the HTML for a valid link, with the security headers, and nothing fo
   }
 });
 
-test("state: the JSON shape, due cards first (most overdue first), then the rest", async () => {
+test("state: the JSON shape, by due day, new ones last", async () => {
   const c = priv();
   const token = S.cardLink(c);
   const DAY = 86_400_000;
@@ -83,9 +83,9 @@ test("state: the JSON shape, due cards first (most overdue first), then the rest
     assert.deepEqual(Object.keys(j).sort(), ["cards", "learner", "learners", "name", "pick", "stats", "today", "topics"]);
     assert.deepEqual([j.learners, j.learner, j.pick], [[], null, false], "a private chat: no picker");
     assert.match(j.today, /^2026-05-1[23]$/);
-    assert.deepEqual(j.cards.map((x: { front: string }) => x.front), ["a", "b", "d", "c"], "overdue first, then new, then not yet due");
+    assert.deepEqual(j.cards.map((x: { front: string }) => x.front), ["a", "b", "c", "d"], "by due day, new ones last");
     assert.deepEqual(Object.keys(j.cards[0]).sort(), ["back", "due", "front", "id", "isDue", "last", "memory", "shared", "topic"]);
-    assert.deepEqual(j.cards.map((x: { isDue: boolean }) => x.isDue), [true, true, true, false]);
+    assert.deepEqual(j.cards.map((x: { isDue: boolean }) => x.isDue), [true, true, false, true]);
     assert.equal(j.cards[0].shared, true);
     assert.deepEqual(Object.keys(j.stats).sort(), ["dayStreak", "rightStreak", "today", "total", "wellKnown"]);
     assert.equal(j.stats.total, 4);
