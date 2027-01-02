@@ -60,6 +60,3 @@ export const lastLookAt = (): string | undefined => instanceDb().get<{ at: strin
 
 /** Retention: looks older than `days`. Returns how many went. */
 export const pruneLooks = (days: number, now = Date.now()): number => instanceDb().run("DELETE FROM looks WHERE at_ms < ?", now - Math.max(1, days) * 86_400_000).changes;
-
-/** The kind's newest `n` looks, newest first (the failing-looks fact). */
-export const recentLooks = (kind: string, n: number): HeartbeatRow[] => instanceDb().all<LookRow>(`SELECT ${COLUMNS} FROM looks WHERE kind = ? ORDER BY id DESC LIMIT ?`, kind, n).map(toRow);

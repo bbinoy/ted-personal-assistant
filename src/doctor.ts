@@ -23,6 +23,7 @@ import { macKeychain, type Keychain } from "./secrets/keychain.ts";
 import { baseUrlProblem, connectionState } from "./intake/intakelinks.ts";
 import { clientRegistered } from "./intake/notionoauth.ts";
 import { connectionSummary } from "./tenants/connections.ts";
+import { FIXES, type Cause } from "./tenants/errors.ts";
 import { capabilitiesOfRecord } from "./policy/capabilities.ts";
 import { PURPOSES } from "./intake/intakepurposes.ts";
 import { INTAKE_ROLE } from "./secrets/openbaoadmin.ts";
@@ -257,7 +258,7 @@ export function sleepCheck(line: Line, pmset: (args: string[]) => string | undef
 const FAILED_LOOKS_WARN = 3; // this many failed or timed-out looks in the window is a warning
 const FAILED_LOOKS_HOURS = 6;
 
-// The heartbeat's own record says the looks are failing: counts from the looks table only, no words. This is where a group's or a friend's failing looks are reported (never in a chat).
+// The heartbeat's own record says the looks are failing: counts from the looks table only, no words. This is where failing looks are reported, the owner's own too (never in a chat), each cause with its one step (errors.ts FIXES).
 export function failedLooksCheck(line: Line, rows: readonly HeartbeatRow[], now: Date = new Date()): void {
   const since = now.getTime() - FAILED_LOOKS_HOURS * 3600_000;
   const recent = rows.filter((r) => Date.parse(r.at) >= since);
@@ -266,7 +267,8 @@ export function failedLooksCheck(line: Line, rows: readonly HeartbeatRow[], now:
   const what = `looks failing in the last ${FAILED_LOOKS_HOURS} hours`;
   if (failed.length < FAILED_LOOKS_WARN) return line(true, what, `${failed.length} of ${recent.length} look(s) failed`);
   const kinds = (["owner", "group", "tenant"] as const).map((k) => [k, failed.filter((r) => r.kind === k).length] as const).filter(([, n]) => n > 0).map(([k, n]) => `${k === "tenant" ? "friends" : k === "group" ? "groups" : "yours"} ${n}`);
-  line("warn", what, `${failed.length} of ${recent.length} look(s) failed or timed out${timeouts ? ` (${timeouts} timed out)` : ""}: ${kinds.join(", ")}; likely causes: the Mac sleeping, no network, the usage limit, or a look's ceiling (HEARTBEAT_TIMEOUT_MINUTES) (npm run heartbeat-report; docs/SETUP.md "Keep it running")`);
+  const causes = [...new Set(failed.flatMap((r) => r.cause ?? []))].map((c) => `${c} ${failed.filter((r) => r.cause === c).length}${c in FIXES ? ` (${FIXES[c as Cause].fix})` : ""}`);
+  line("warn", what, `${failed.length} of ${recent.length} look(s) failed or timed out${timeouts ? ` (${timeouts} timed out)` : ""}: ${kinds.join(", ")}; ${causes.length ? `causes: ${causes.join(", ")}` : "likely causes: the Mac sleeping, no network, the usage limit, or a run's ceiling (RUN_MAX_MINUTES_CHAT)"} (npm run heartbeat-report; docs/SETUP.md "Keep it running")`);
 }
 
 // instance.db opens, is in WAL mode, has the schema this code knows, and passes SQLite's quick check; the row counts say whether the ledgers are there (never what is in them).

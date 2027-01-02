@@ -8,10 +8,6 @@ import { RunTimeout } from "../src/run/ceiling.ts";
 import { KEY_FACTS } from "../src/tenants/keynotice.ts";
 
 process.env.HARNESS_DATA_DIR = mkdtempSync(join(tmpdir(), "fixes-test-"));
-const { appendRow } = await import("../src/core/looks.ts");
-const { failingLooksFact } = await import("../src/heartbeat/facts.ts");
-const { instanceDb } = await import("../src/core/instancedb.ts");
-const resetLooks = () => void instanceDb().run("DELETE FROM looks");
 
 const CAUSES = Object.keys(FIXES) as Cause[];
 const SAMPLES: Record<Cause, unknown> = {
@@ -36,27 +32,11 @@ test("every cause maps to one fix, and each cause is recognised from its error",
     assert.match(FIXES[c].fix, /[.)]$/, `${c} is one finished sentence`);
     assert.doesNotMatch(FIXES[c].what + FIXES[c].fix, SECRETS, `${c} holds no secret or link`);
   }
+  assert.match(FIXES.timeout.fix, /RUN_MAX_MINUTES_CHAT/, "the one ceiling of every run");
   assert.match(FIXES.login.fix, /claude auth login/);
   assert.match(FIXES.connector.fix, /Settings > Connectors/);
   assert.match(FIXES.reconnect.fix, /reconnect Google/);
   assert.equal(causeOf(new Error("she has not connected Notion yet")), "reconnect");
-});
-
-test("the failing-looks fact carries the cause's what and fix, for the owner only; one failure or a good look after it gives none", () => {
-  const row = (outcome: "failed" | "silent", cause?: string, n = 0) => ({ at: new Date(2026, 9, 14, 12, n).toISOString(), kind: "owner" as const, night: false, message: false, nextCheckMinutes: 30, costUsd: 0, toolCalls: 0, archived: 0, delegations: 0, outcome, ...(cause ? { cause } : {}) });
-  const owner = { kind: "owner" } as never;
-  for (const c of CAUSES) {
-    resetLooks();
-    appendRow(row("failed", c, 1));
-    assert.equal(failingLooksFact(owner), "", "one failure is not a fact");
-    appendRow(row("failed", c, 2));
-    const fact = failingLooksFact(owner);
-    assert.ok(fact.includes(FIXES[c].what) && fact.includes(FIXES[c].fix), `${c}: ${fact}`);
-    assert.equal(failingLooksFact({ kind: "group" } as never), "");
-    appendRow(row("silent", undefined, 3));
-    assert.equal(failingLooksFact(owner), "", "a look that works ends it");
-  }
-  assert.match(FIXES.timeout.fix, /RUN_MAX_MINUTES_CHAT/, "the one ceiling of every run");
 });
 
 test("the owner's chat failure notices end with the step for their cause; friends and groups are sent to no terminal", () => {
@@ -78,16 +58,6 @@ test("the shared-key facts each end with the exact setting", () => {
   for (const t of told) assert.doesNotMatch(t, SECRETS);
 });
 
-test("authentication_failed on the login payer is the login cause; a sleeping look is skipped when counting failures; an unknown cause still counts", () => {
+test("authentication_failed on the login payer is the login cause", () => {
   assert.equal(causeOf(failure("authentication_failed", "error_during_execution")), "login");
-  resetLooks();
-  const at = (n: number) => new Date(2026, 9, 14, 12, n).toISOString();
-  const base = { kind: "owner" as const, night: false, message: false, nextCheckMinutes: 30, costUsd: 0, toolCalls: 0, archived: 0, delegations: 0 };
-  appendRow({ ...base, at: at(1), outcome: "failed", cause: "login" });
-  appendRow({ ...base, at: at(2), outcome: "failed", cause: "slept" });
-  assert.equal(failingLooksFact({ kind: "owner" } as never), "", "the sleep is neither a failure nor an end: one failure");
-  appendRow({ ...base, at: at(3), outcome: "failed", cause: "something-new" });
-  const fact = failingLooksFact({ kind: "owner" } as never);
-  assert.match(fact, /failed 2 times in a row/);
-  assert.match(fact, /unknown/);
 });

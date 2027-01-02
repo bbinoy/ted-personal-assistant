@@ -1,8 +1,6 @@
 import { ledgerEntries, withoutDeleted, type Sent } from "../core/messages.ts";
 import { forgetLapsed, lapsedIn, openCount, type Lapsed } from "../approvals/approvals.ts";
 import { convDb } from "../core/convdb.ts";
-import { OWNER } from "../core/settings.ts";
-import { zoneOf } from "../tenants/tenants.ts";
 import { told } from "../core/told.ts";
 import { emitRecord } from "../core/events.ts";
 import { auditSource } from "../core/runkind.ts";
@@ -25,15 +23,14 @@ import { inboxBlock } from "../tasks/maildecisions.ts";
 import { markOwed, markStarted, markTold, planRoutine, readRecord, routineFacts, routineStatus, settleRoutines } from "../tasks/routines.ts";
 import { isUnsent, takeHeld, type Held } from "./notices.ts";
 import { nextUpdate, updateFact, updateTold } from "./updates.ts";
-import { recentLooks } from "../core/looks.ts";
 import { loginExpiryFact } from "../core/loginwatch.ts";
-import { FIXES, type Cause } from "../tenants/errors.ts";
+import { FIXES } from "../tenants/errors.ts";
 import { afterLook, waitingReminders } from "./remindtick.ts";
 import { afterPrep, waitingMeetings } from "./preptick.ts";
 
 // THE FACTS CODE HANDS A RUN (CLAUDE.md §2: one agent, whatever started it). The heartbeat look and every chat turn (the owner's, a friend's, a group's) call `factsFor` and get the same
 // facts for their conversation: held posts, reminders due, meetings to prepare, the welcome, a due routine or routine note, and as information the own posts of the last days,
-// what was added to the list on its own and a long run of failing looks. Whichever run comes first says them; each is delivered AT MOST ONCE:
+// and what was added to the list on its own. Whichever run comes first says them; each is delivered AT MOST ONCE:
 //   * the claimed ones (held posts, reminders, meetings, routines) are PENDING while the run that took them is going (`busy`, in memory): another run of the conversation does not get
 //     them. `done` settles them when the run ends: the same rule as before for a look (reminders: sent or held and not urgent, else folded, or left claimed while the look's unsent words wait for the next look; prep: sent only; held posts and a skipped
 //     routine's mention: the look ended posted or silent), and for a chat turn "said" means the reply carried words (a [[silent]] or reaction-only turn tells nothing and leaves them for the next run).
@@ -86,19 +83,6 @@ function lapsedFact(convId: string, entries: readonly Lapsed[], now: number): st
   return `Questions that were declined or lapsed unanswered, nothing was done:\n${fence("lapsed_approvals", lines.join("\n"))}`;
 }
 
-// The owner's own looks that keep failing, as a fact (system status stays out of the chat: the run decides whether she must act). The looks table has no conversation, so this is the owner's kind only;
-// a group's or a friend's failures stay in the log and `npm run doctor`. "" unless the last two looks failed.
-export function failingLooksFact(conv: Conversation): string {
-  if (conv.kind !== "owner") return "";
-  const rows = recentLooks("owner", 10).filter((r) => r.cause !== "slept"); // (a look the Mac slept through is neither a failure nor the end of a streak)
-  const run = rows.findIndex((r) => r.outcome !== "failed" && r.outcome !== "timeout");
-  const failed = rows.slice(0, run < 0 ? rows.length : run);
-  if (failed.length < 2) return "";
-  const cause = failed[0]!.cause;
-  const what = cause && cause in FIXES ? `${FIXES[cause as Cause].what}. ${FIXES[cause as Cause].fix}` : "unknown";
-  return `Your own background looks failed ${failed.length} times in a row, the last at ${timeIn(new Date(failed[0]!.at), zoneOf(conv))}. Cause as code classifies the last one: ${what}. This is system status: say it only if it still matters to ${OWNER} and they have to do something, in one short line in your own words; otherwise say nothing about it.`;
-}
-
 // Everything held back (notices.ts takeHeld, newest first: quiet hours or /quiet) as a fact block written by code: what was written when and that it was not delivered, at most HELD_MAX,
 // each trimmed. The run says again only what is still true today, in today's words; "" when there is none.
 export function heldBlock(held: readonly Pick<Held, "text" | "at" | "why">[], now: Date, zone: string): string {
@@ -133,7 +117,7 @@ interface End {
 
 export interface Facts {
   blocks: string[]; // the claimed facts, delivered once (in the prompt, fenced where they quote anything)
-  status: string[]; // information that is not claimed: own posts, what was added to the list, failing looks (a chat session is told only when these change)
+  status: string[]; // information that is not claimed: own posts, what was added to the list (a chat session is told only when these change)
   routines: string; // a look: the routines section of its instruction (what to delegate or do now); a chat turn: "" (it only sees their status)
   handedUnsent: boolean; // the blocks hold words a look wrote and never sent (a look handed them passes none on)
   onDelegate(agent: string): void; // the run handed a task to its expert
@@ -192,7 +176,7 @@ export function factsFor(conv: Conversation, now: Date, attended: boolean): Fact
   const fresh = attended || held.held.length || welcome || handed.length || prepping.length || lapsed || routines?.due ? undefined : nextUpdate(conv, now);
   const update = fresh && grab("update") ? fresh : undefined;
   if (update) blocks.push(updateFact(conv, update));
-  const status = [heldFilesBlock(conv.key, zone), looker.mail ? inboxBlock(conv.convId, t) : "", looker.mail ? mailSlot()?.folders?.() ?? "" : "", ownPostsBlock(withoutDeleted(ledgerEntries(conv.logFile)), now, zone), tasks && fence("task_list_facts", tasks), routineStatus(conv.convId, ownRoutines.filter((r) => r.name !== routines?.due?.routine.name), now, zone), broken.length ? `Routine notes that will never run, fix their when: line (front matter, a repeat rule like "every weekday at 18:30"): ${broken.map(brokenText).join("; ")}.` : "", failingLooksFact(conv), looker.own ? loginExpiryFact(now, zone, FIXES.login.fix) : "", lapsed].filter(Boolean);
+  const status = [heldFilesBlock(conv.key, zone), looker.mail ? inboxBlock(conv.convId, t) : "", looker.mail ? mailSlot()?.folders?.() ?? "" : "", ownPostsBlock(withoutDeleted(ledgerEntries(conv.logFile)), now, zone), tasks && fence("task_list_facts", tasks), routineStatus(conv.convId, ownRoutines.filter((r) => r.name !== routines?.due?.routine.name), now, zone), broken.length ? `Routine notes that will never run, fix their when: line (front matter, a repeat rule like "every weekday at 18:30"): ${broken.map(brokenText).join("; ")}.` : "", looker.own ? loginExpiryFact(now, zone, FIXES.login.fix) : "", lapsed].filter(Boolean);
   let settled = false;
   return {
     blocks,

@@ -13,7 +13,7 @@ import { auditSource } from "../core/runkind.ts";
 
 // What the owner is TOLD when things go wrong or go quiet, and what code keeps back from her at night. Small, separate mechanisms, all pure planners over a little state:
 //   1. system matters (the damaged database (1b), the shared key, spend warnings) are a FACT for her next run (core/notify.ts), which says it in its own words; there is no fixed text to her.
-//   2. looks that fail: no message at all. They go to the log and the doctor, and the looks table keeps the cause: the conversation's next look is handed the recent failures as a FACT (facts.ts failingLooksFact).
+//   2. looks that fail: no message at all. They go to the log and the doctor, and the looks table keeps the cause for the doctor; no run is told of them, so none can pass it on (CLAUDE.md §4).
 //   3. quiet hours and /quiet, in code: an unprompted heartbeat post inside the quiet window (or while the conversation's own /quiet is on) is HELD (state, per conversation). Code never words it
 //      again: when quiet is over the conversation's next look is due at once and gets everything held as facts (takeHeld, look.ts), each handed over exactly once, and says again in today's words
 //      only what is still true. A conversation without a look drops what it held (dropUnreachable). The run passes `urgent: true` to send only when it is time-critical: that is exempt from it.
