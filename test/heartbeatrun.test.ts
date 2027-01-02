@@ -815,7 +815,7 @@ test("a look that was preempted twice runs to completion the third time, though 
   assert.deepEqual(seen.posted, []);
 });
 
-test("looks that fail again and again: nothing in the chat; the owner's next look gets the count and cause as a fact, and a look that works ends it silently", async () => {
+test("looks that fail again and again: nothing in the chat, and no look is told of them, so none can pass it on", async () => {
   let mode: "boom" | "ok" = "boom";
   reset(); // (the file's earlier tests left rows)
   const { w, conv, at, seen } = rig(() => (mode === "boom" ? { throws: true } : { message: "[[silent]]" }));
@@ -823,22 +823,16 @@ test("looks that fail again and again: nothing in the chat; the owner's next loo
     const t = min(DAY, i * 45);
     at(t);
     assert.equal(await w.look(conv, t), "failed");
-    assert.equal(/background looks failed/.test(seen.prompts.at(-1)!), i === 2, "from the second failure on, the look is told");
   }
   assert.deepEqual(seen.posted, [], "nothing in the chat");
   mode = "ok";
   const t = min(DAY, 180);
   at(t);
   assert.equal(await w.look(conv, t), "silent");
-  assert.match(seen.prompts.at(-1)!, /Your own background looks failed 3 times in a row/);
-  assert.match(seen.prompts.at(-1)!, /npm run doctor/, "the cause's fix, for the model to pass on if it matters");
-  const t2 = min(DAY, 220);
-  at(t2);
-  await w.look(conv, t2);
-  assert.doesNotMatch(seen.prompts.at(-1)!, /background looks failed/, "it worked: the streak is over, no 'back to normal'");
+  assert.ok(seen.prompts.every((p) => !/looks failed|npm run doctor|RUN_MAX_MINUTES_CHAT/.test(p)), "the log and the doctor have it");
 });
 
-test("a group's and a friend's failing looks never reach the owner's chat, and no group look is told of them", async () => {
+test("a group's and a friend's failing looks never reach the owner's chat, and no look is told of them", async () => {
   let mono = 0;
   const G = "hb-failing-group-0123456789";
   mkdirSync(group(G).notesDir, { recursive: true });
@@ -852,7 +846,7 @@ test("a group's and a friend's failing looks never reach the owner's chat, and n
     await w.idle();
   }
   assert.ok(seen.runs.filter((k) => k === "group").length >= 3, "the group's looks ran and failed");
-  assert.ok(seen.prompts.filter((_, i) => seen.runs[i] === "group").every((p) => !/background looks have failed/.test(p)));
+  assert.ok(seen.prompts.every((p) => !/looks failed|npm run doctor/.test(p)));
 });
 
 test("owner's look: browser steps leave no line of their own, so the look writes one short journal line; a look that only read writes none", async () => {
